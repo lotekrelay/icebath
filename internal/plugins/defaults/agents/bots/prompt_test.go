@@ -102,3 +102,26 @@ func TestTeammateRulesBelongToTheBotSessionAlone(t *testing.T) {
 		}
 	}
 }
+
+// TestABotRoleSaysWhatItDoes verifies that a bot's role is the opening sentence of its profile description, so a bot added with only a
+// title has no role that repeats the title, and that the description itself is listed in full.
+func TestABotRoleSaysWhatItDoes(t *testing.T) {
+	s, cfg, _ := teammates(t)
+	dir := cfg.ProfileDir(profiles.Default)
+	for _, c := range []struct{ title, description, name, role string }{
+		{"Reviewer", "", "Reviewer", ""},
+		{"Reviewer", "Reviewer.", "Reviewer", ""},
+		{"Reviewer", "Reviews pull requests for bugs.\nIt also checks the style.", "Reviewer",
+			"Reviews pull requests for bugs."},
+	} {
+		title, description := c.title, c.description
+		if err := profiles.WriteMeta(dir, profiles.MetaUpdate{BotTitle: &title, Description: &description}); err != nil {
+			t.Fatal(err)
+		}
+		bot, ok := s.bots.Here(profiles.Default)
+		if !ok || bot.Name != c.name || bot.Role != c.role || bot.Description != c.description {
+			t.Errorf("Here(title %q, description %q) = %+v, %v, want name %q, role %q and the description", c.title, c.description, bot,
+				ok, c.name, c.role)
+		}
+	}
+}

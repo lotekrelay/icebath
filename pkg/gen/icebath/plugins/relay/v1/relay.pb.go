@@ -78,7 +78,8 @@ type StatusResponse struct {
 	// True if a relay instance is listening at the address, and whether it belongs to this process.
 	Listening bool `protobuf:"varint,4,opt,name=listening,proto3" json:"listening,omitempty"`
 	Here      bool `protobuf:"varint,5,opt,name=here,proto3" json:"here,omitempty"`
-	// Startup or binding error while enabled, empty when healthy.
+	// Why the relay is enabled and does not listen, such as a binding error or no icebath process running it, empty while it listens or
+	// starts.
 	Problem string `protobuf:"bytes,6,opt,name=problem,proto3" json:"problem,omitempty"`
 	// Applications that hold a relay key.
 	Clients []*Client `protobuf:"bytes,7,rep,name=clients,proto3" json:"clients,omitempty"`
@@ -89,7 +90,10 @@ type StatusResponse struct {
 	// Path to the relay log file.
 	Log string `protobuf:"bytes,10,opt,name=log,proto3" json:"log,omitempty"`
 	// Base URL an application is configured with, such as http://127.0.0.1:8652/v1, built from the expanded address.
-	BaseUrl       string `protobuf:"bytes,11,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	BaseUrl string `protobuf:"bytes,11,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`
+	// True while the relay is enabled and this process opens its listener, which takes a moment after relay.enabled turns on. Then
+	// listening or problem says how it went, and Watch sends the answer again.
+	Starting      bool `protobuf:"varint,12,opt,name=starting,proto3" json:"starting,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -199,6 +203,13 @@ func (x *StatusResponse) GetBaseUrl() string {
 		return x.BaseUrl
 	}
 	return ""
+}
+
+func (x *StatusResponse) GetStarting() bool {
+	if x != nil {
+		return x.Starting
+	}
+	return false
 }
 
 // Registered external client using a relay API key.
@@ -853,7 +864,7 @@ const file_icebath_plugins_relay_v1_relay_proto_rawDesc = "" +
 	"\n" +
 	"$icebath/plugins/relay/v1/relay.proto\x12\x18icebath.plugins.relay.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a icebath/options/v1/options.proto\")\n" +
 	"\rStatusRequest\x12\x18\n" +
-	"\aprofile\x18\x01 \x01(\tR\aprofile\"\xef\x02\n" +
+	"\aprofile\x18\x01 \x01(\tR\aprofile\"\x8b\x03\n" +
 	"\x0eStatusResponse\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x18\n" +
 	"\aaddress\x18\x02 \x01(\tR\aaddress\x12\x1a\n" +
@@ -866,7 +877,8 @@ const file_icebath_plugins_relay_v1_relay_proto_rawDesc = "" +
 	"\x06notice\x18\t \x01(\tR\x06notice\x12\x10\n" +
 	"\x03log\x18\n" +
 	" \x01(\tR\x03log\x12\x19\n" +
-	"\bbase_url\x18\v \x01(\tR\abaseUrl\"\xe5\x02\n" +
+	"\bbase_url\x18\v \x01(\tR\abaseUrl\x12\x1a\n" +
+	"\bstarting\x18\f \x01(\bR\bstarting\"\xe5\x02\n" +
 	"\x06Client\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12.\n" +
 	"\x04made\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04made\x12\x1c\n" +
@@ -913,14 +925,15 @@ const file_icebath_plugins_relay_v1_relay_proto_rawDesc = "" +
 	"\rModelsRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\"(\n" +
 	"\x0eModelsResponse\x12\x16\n" +
-	"\x06models\x18\x01 \x03(\tR\x06models2\x8d\x05\n" +
+	"\x06models\x18\x01 \x03(\tR\x06models2\xf0\x05\n" +
 	"\fRelayService\x12`\n" +
 	"\x06Status\x12'.icebath.plugins.relay.v1.StatusRequest\x1a(.icebath.plugins.relay.v1.StatusResponse\"\x03\x90\x02\x01\x12g\n" +
 	"\tAddClient\x12*.icebath.plugins.relay.v1.AddClientRequest\x1a%.icebath.plugins.relay.v1.KeyResponse\"\a\xa0\xbb\x18\x02\x90\x02\x02\x12f\n" +
 	"\vRenewClient\x12'.icebath.plugins.relay.v1.ClientRequest\x1a%.icebath.plugins.relay.v1.KeyResponse\"\a\xa0\xbb\x18\x02\x90\x02\x02\x12v\n" +
 	"\fUpdateClient\x12-.icebath.plugins.relay.v1.UpdateClientRequest\x1a..icebath.plugins.relay.v1.UpdateClientResponse\"\a\xa0\xbb\x18\x02\x90\x02\x02\x12l\n" +
 	"\fRemoveClient\x12'.icebath.plugins.relay.v1.ClientRequest\x1a..icebath.plugins.relay.v1.RemoveClientResponse\"\x03\x90\x02\x02\x12d\n" +
-	"\x06Models\x12'.icebath.plugins.relay.v1.ModelsRequest\x1a(.icebath.plugins.relay.v1.ModelsResponse\"\a\xa0\xbb\x18\x02\x90\x02\x01B\xf8\x01\n" +
+	"\x06Models\x12'.icebath.plugins.relay.v1.ModelsRequest\x1a(.icebath.plugins.relay.v1.ModelsResponse\"\a\xa0\xbb\x18\x02\x90\x02\x01\x12a\n" +
+	"\x05Watch\x12'.icebath.plugins.relay.v1.StatusRequest\x1a(.icebath.plugins.relay.v1.StatusResponse\"\x03\x90\x02\x010\x01B\xf8\x01\n" +
 	"\x1ccom.icebath.plugins.relay.v1B\n" +
 	"RelayProtoP\x01ZIgithub.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/relay/v1;relayv1\xa2\x02\x03IPR\xaa\x02\x18Icebath.Plugins.Relay.V1\xca\x02\x18Icebath\\Plugins\\Relay\\V1\xe2\x02$Icebath\\Plugins\\Relay\\V1\\GPBMetadata\xea\x02\x1bIcebath::Plugins::Relay::V1b\x06proto3"
 
@@ -964,14 +977,16 @@ var file_icebath_plugins_relay_v1_relay_proto_depIdxs = []int32{
 	7,  // 8: icebath.plugins.relay.v1.RelayService.UpdateClient:input_type -> icebath.plugins.relay.v1.UpdateClientRequest
 	5,  // 9: icebath.plugins.relay.v1.RelayService.RemoveClient:input_type -> icebath.plugins.relay.v1.ClientRequest
 	10, // 10: icebath.plugins.relay.v1.RelayService.Models:input_type -> icebath.plugins.relay.v1.ModelsRequest
-	1,  // 11: icebath.plugins.relay.v1.RelayService.Status:output_type -> icebath.plugins.relay.v1.StatusResponse
-	6,  // 12: icebath.plugins.relay.v1.RelayService.AddClient:output_type -> icebath.plugins.relay.v1.KeyResponse
-	6,  // 13: icebath.plugins.relay.v1.RelayService.RenewClient:output_type -> icebath.plugins.relay.v1.KeyResponse
-	8,  // 14: icebath.plugins.relay.v1.RelayService.UpdateClient:output_type -> icebath.plugins.relay.v1.UpdateClientResponse
-	9,  // 15: icebath.plugins.relay.v1.RelayService.RemoveClient:output_type -> icebath.plugins.relay.v1.RemoveClientResponse
-	11, // 16: icebath.plugins.relay.v1.RelayService.Models:output_type -> icebath.plugins.relay.v1.ModelsResponse
-	11, // [11:17] is the sub-list for method output_type
-	5,  // [5:11] is the sub-list for method input_type
+	0,  // 11: icebath.plugins.relay.v1.RelayService.Watch:input_type -> icebath.plugins.relay.v1.StatusRequest
+	1,  // 12: icebath.plugins.relay.v1.RelayService.Status:output_type -> icebath.plugins.relay.v1.StatusResponse
+	6,  // 13: icebath.plugins.relay.v1.RelayService.AddClient:output_type -> icebath.plugins.relay.v1.KeyResponse
+	6,  // 14: icebath.plugins.relay.v1.RelayService.RenewClient:output_type -> icebath.plugins.relay.v1.KeyResponse
+	8,  // 15: icebath.plugins.relay.v1.RelayService.UpdateClient:output_type -> icebath.plugins.relay.v1.UpdateClientResponse
+	9,  // 16: icebath.plugins.relay.v1.RelayService.RemoveClient:output_type -> icebath.plugins.relay.v1.RemoveClientResponse
+	11, // 17: icebath.plugins.relay.v1.RelayService.Models:output_type -> icebath.plugins.relay.v1.ModelsResponse
+	1,  // 18: icebath.plugins.relay.v1.RelayService.Watch:output_type -> icebath.plugins.relay.v1.StatusResponse
+	12, // [12:19] is the sub-list for method output_type
+	5,  // [5:12] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name

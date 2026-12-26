@@ -222,21 +222,34 @@ func unanswered(err error, stage int32) error {
 }
 
 // prepare validates and parses a Camofox HTTP or HTTPS server URL.
-func prepare(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("Invalid Camofox URL %q. Provide an address such as http://localhost:9377.", raw)
+func prepare(raw string) (*url.URL, error) { return parse(raw, raw) }
+
+// parse validates and parses read, a Camofox HTTP or HTTPS server URL, and its errors show the URL as written. A value without a
+// scheme that is a host gets that host after http:// as its example, and any other value gets the default address.
+func parse(read, written string) (*url.URL, error) {
+	u, err := url.Parse(read)
+	if err == nil && strings.Contains(read, "://") {
+		if scheme := strings.ToLower(u.Scheme); scheme != "http" && scheme != "https" {
+			if written != read {
+				return nil, fmt.Errorf("Camofox URL %q must resolve to an http:// or https:// address.", written)
+			}
+			return nil, fmt.Errorf("Camofox URL %q starts with %s://. Start it with http:// or https:// instead.", written, u.Scheme)
+		}
+		if u.Hostname() == "" {
+			return nil, fmt.Errorf("Camofox URL %q has no host. Enter an address such as %s.", written, camofoxconfig.DefaultURL)
+		}
+		return u, nil
 	}
-	if u.Scheme == "" {
-		return nil, fmt.Errorf("Camofox URL %q is missing a scheme; use http:// or https:// (for example, https://%s).", raw, raw)
+	if read != "" && !strings.Contains(read, "://") {
+		if guess, gerr := url.Parse("http://" + read); gerr == nil && guess.Hostname() != "" && guess.User == nil {
+			if written != read {
+				return nil, fmt.Errorf("Camofox URL %q resolves to an address without a scheme. Start it with http:// or https://, for example %s.",
+					written, camofoxconfig.DefaultURL)
+			}
+			return nil, fmt.Errorf("Camofox URL %q has no scheme. Start it with http:// or https://, for example http://%s.", written, written)
+		}
 	}
-	if scheme := strings.ToLower(u.Scheme); scheme != "http" && scheme != "https" {
-		return nil, fmt.Errorf("Camofox URL %q uses unsupported scheme %s://; use http:// or https://.", raw, u.Scheme)
-	}
-	if u.Host == "" {
-		return nil, fmt.Errorf("Camofox URL %q is missing a host; provide an address such as http://localhost:9377.", raw)
-	}
-	return u, nil
+	return nil, fmt.Errorf("Camofox URL %q is not a web address. Enter an address such as %s.", written, camofoxconfig.DefaultURL)
 }
 
 // readIdle reads the response body up to maxCamofoxBody and aborts if no data arrives within limit.
@@ -260,7 +273,8 @@ func readIdle(body io.ReadCloser, limit time.Duration) ([]byte, error) {
 		}
 		if err != nil {
 			if !timer.Stop() {
-				return nil, fmt.Errorf("Camofox response stalled for %d seconds; aborted read.", int(limit.Seconds()))
+				return nil, fmt.Errorf("Camofox sent no data for %d seconds, so icebath aborted the request. Check that Camofox is running and try again.",
+					int(limit.Seconds()))
 			}
 			return nil, err
 		}

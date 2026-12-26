@@ -8,9 +8,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	sessionsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/sessions/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/jsonx"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 // payloadBase is 2026-01-01 12:00:00 UTC in Unix seconds.
@@ -547,5 +549,31 @@ func TestImportSettleTitle(t *testing.T) {
 		if f.Title != want {
 			t.Errorf("Settle title for %q = %q, want %q", text, f.Title, want)
 		}
+	}
+}
+
+// TestImportTitleIsShort verifies a long opening line gives its first sentence, or its leading words up to MaxTitle, and that a title
+// from the agent is held to one line within MaxTitle too, while the stored title fits the importer name in front of it.
+func TestImportTitleIsShort(t *testing.T) {
+	long := strings.Repeat("refactor the parser module ", 10)
+	words := wordsWithin(long, MaxTitle)
+	for _, c := range []struct{ title, text, want string }{
+		{"", "Rename the helper. " + long, "Rename the helper."},
+		{"", long, words},
+		{"Agent summary\nwith a second line", long, "Agent summary with a second line"},
+		{long, "Short ask", words},
+	} {
+		f := &Imported{Title: c.title, Messages: []*sessionsv1.Message{{Role: sessionsv1.Role_ROLE_USER, Text: c.text}}}
+		f.Settle()
+		if f.Title != c.want || utf8.RuneCountInString(f.Title) > MaxTitle {
+			t.Errorf("Settle title for (%q, %q) = %q, want %q", strs.Head(c.title, 30), strs.Head(c.text, 30), f.Title, c.want)
+		}
+		stored := f.Transcript("Agent A", "default").GetSession().GetTitle()
+		if !strings.HasPrefix(stored, "Imported from Agent A: ") || utf8.RuneCountInString(stored) > MaxTitle {
+			t.Errorf("stored title = %q, want the importer name and the title within %d characters", stored, MaxTitle)
+		}
+	}
+	if words == "" || utf8.RuneCountInString(words) > MaxTitle || strings.HasSuffix(words, " ") || !strings.HasPrefix(long, words) {
+		t.Fatalf("wordsWithin = %q, want leading whole words within %d characters", words, MaxTitle)
 	}
 }

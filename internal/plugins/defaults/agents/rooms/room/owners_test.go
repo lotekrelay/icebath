@@ -50,7 +50,7 @@ func testPushed(t *testing.T, id string) Pushed {
 	testOK(t, "computing work evidence digest", err)
 	work.Digest = digest
 	return Pushed{Room: id, Name: "Shared " + id, Members: testMembers(), Authority: "install:home", Epoch: 1, Latest: 1,
-		Events: []Event{{Room: id, Seq: 1, ID: "system:room-created", Actor: system(), Epoch: 1,
+		Events: []Event{{Room: id, Seq: 1, ID: "system:room-created", Actor: user(), Epoch: 1,
 			Payload: Creation{Name: "Shared " + id, Members: []string{"ann", "bob"}}, At: time.UnixMilli(1000)}},
 		Home: "install:home", Label: "Home", URL: "https://home.example", Profile: "default", Work: &work}
 }

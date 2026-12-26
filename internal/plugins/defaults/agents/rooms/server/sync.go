@@ -546,7 +546,9 @@ func (p *Pump) apply(ctx context.Context, t target, installation, called string,
 			return refuse(room.ErrInvalid, "Invalid room operation payload.")
 		}
 	}
-	from := From{Profile: t.profile}
+	// A change the user of the peer made is recorded under them, as their messages are.
+	from := From{Profile: t.profile, By: room.Actor{Kind: room.ActorUser, ID: room.PeerActor + installation,
+		Name: strs.Head(strings.TrimSpace(called), room.MaxName)}}
 	switch op.Op {
 	case room.OpSend:
 		return p.sendFrom(ctx, installation, called, op)

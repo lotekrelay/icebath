@@ -14,14 +14,14 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
-// Warning says what NeMo Relay plugins can do, for a person to read before turning NeMo Relay on and wherever its state shows.
+// Warning explains what NeMo Relay plugins can do before enabling NeMo Relay and in status output.
 const Warning = "NeMo Relay plugins are third-party code that can read and modify every prompt, reply, and tool call of this profile."
 
-// Restarting tells a person that a restart applies changes to the plugins file or to the plugins the profile keeps out.
+// Restarting reports that a restart is needed to apply changes to the plugins file or disabled plugins.
 const Restarting = "The plugins file or the plugins disabled for this profile changed since NeMo Relay started. Run /nemorelay restart " +
 	"to apply them."
 
-// SwitchedOff tells a person that NeMo Relay was turned off for the profile.
+// SwitchedOff confirms that NeMo Relay was disabled for the profile.
 const SwitchedOff = "NeMo Relay is disabled for this profile. Its runtime stopped, and sessions go ahead without its plugins."
 
 // phases maps runtime phases to their labels, built on first use.
@@ -30,9 +30,24 @@ var phases = sync.OnceValue(func() map[Phase]string {
 		Waiting: "Waiting to restart", Broken: "Failed to start"}
 })
 
-// PhaseSaid returns the label of a runtime phase.
-func PhaseSaid(phase Phase) string {
+// PhaseSaid returns the label of a runtime phase, returning "Off" when NeMo Relay is disabled for the profile.
+func PhaseSaid(on bool, phase Phase) string {
+	if !on {
+		return "Off"
+	}
 	return phases()[phase]
+}
+
+// PluginsSaid returns the sentence about the plugin activation of standing, where on says whether NeMo Relay is on for the profile:
+// while it is off, plugins do not run, and before a runtime starts, they are not activated yet.
+func PluginsSaid(on bool, standing Standing) string {
+	switch {
+	case !on:
+		return "NeMo Relay is off for this profile, so no plugin runs."
+	case standing.Plugins.State == "" && standing.Phase != Running:
+		return "Plugins activate when the runtime starts."
+	}
+	return Plugged(standing.Plugins)
 }
 
 // installs maps Python environment states to their labels, built on first use.
@@ -47,8 +62,7 @@ func InstalledSaid(installed packages.Standing) string {
 	return installs()[installed]
 }
 
-// Headline returns the short state of NeMo Relay for a person and how it reads at a glance, where on says whether NeMo Relay is on for
-// the profile and standing is the standing of its host.
+// Headline returns the short state label and status mark for NeMo Relay given on and host standing.
 func Headline(on bool, standing Standing) (string, status.Mark) {
 	switch {
 	case !on:
@@ -62,7 +76,7 @@ func Headline(on bool, standing Standing) (string, status.Mark) {
 	case standing.Phase == Stopped || standing.Phase == "":
 		return "On, starts with the next message", status.Plain
 	}
-	return "On, " + strings.ToLower(PhaseSaid(standing.Phase)), status.Warn
+	return "On, " + strings.ToLower(PhaseSaid(on, standing.Phase)), status.Warn
 }
 
 // Confirm returns the question a client asks before switching NeMo Relay to the other state: turning it on while on is false, or off
@@ -138,11 +152,10 @@ func (r *Runtimes) Snapshot(profile string) *Standing {
 	return &standing
 }
 
-// Said returns the status summary of NeMo Relay for cfg's profile, one sentence or fact per line, as /nemorelay status answers, where
-// standing is the standing of the profile's host, nil when icebath is shutting down.
+// Said returns a multi-line status summary of NeMo Relay for cfg's profile, using standing (nil during shutdown).
 func Said(cfg *config.Config, standing *Standing) string {
 	if !On(cfg) {
-		return "NeMo Relay is disabled for this profile. Turn it on with /nemorelay on, which installs the runtime first. " + Warning
+		return "NeMo Relay is disabled for this profile. Run /nemorelay on to install and start the runtime. " + Warning
 	}
 	if standing == nil {
 		return "NeMo Relay is enabled for this profile, and icebath is shutting down."
@@ -180,22 +193,21 @@ func Said(cfg *config.Config, standing *Standing) string {
 	return strings.Join(lines, "\n")
 }
 
-// Kept returns what a person is told after the plugin named name was disabled for the profile, or enabled again when off is false.
+// Kept returns the confirmation message after disabling or re-enabling plugin name for the profile.
 func Kept(name string, off bool) string {
 	if off {
 		return "Plugin " + name + " is disabled for this profile. A running NeMo Relay runtime restarts without it, and a runtime that " +
 			"still loads it is refused."
 	}
-	return "Plugin " + name + " is enabled for this profile as the plugins file sets it. A running NeMo Relay runtime restarts with it."
+	return "Plugin " + name + " is enabled for this profile according to the plugins file. A running NeMo Relay runtime restarts with it."
 }
 
-// Restarted returns what a person is told after the runtime restarted with standing.
+// Restarted returns the confirmation message after restarting the runtime with standing.
 func Restarted(standing Standing) string {
 	return "Restarted the NeMo Relay runtime. " + Plugged(standing.Plugins)
 }
 
-// Checked returns what a person is told about a plugins file the runtime validated: saved when Save wrote it, err when it was not
-// validated or not saved, followed by each finding the error does not already name.
+// Checked summarizes plugin validation results after checking or saving the plugins file.
 func Checked(validated bridge.Validated, saved bool, err error) string {
 	var said []string
 	errored := false
@@ -222,7 +234,7 @@ func Checked(validated bridge.Validated, saved bool, err error) string {
 	return strings.Join(said, " ")
 }
 
-// Unwritten returns what a person is told when the runtime has not written to its log at path yet.
+// Unwritten returns the message shown when the runtime has not yet written to its log at path.
 func Unwritten(path string) string {
 	return "The NeMo Relay runtime has not written to its log at " + path + " yet."
 }

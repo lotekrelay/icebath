@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package icebath.plugins.connector.v1;
 
+import "google/protobuf/timestamp.proto";
 import "icebath/options/v1/options.proto";
 
 service ConnectorService {
@@ -47,8 +48,8 @@ message Account {
   string user_id = 1;
   // Display name the connector reports for the account, or empty.
   string name = 2;
-  // When the account was linked, as the connector reports it, or empty.
-  string linked_at = 3;
+  // When the account was linked, as the connector reports it, or unset when the connector does not say.
+  google.protobuf.Timestamp linked_at = 3;
 }
 
 // One chat app the connector fronts for this agent.
@@ -118,8 +119,8 @@ message RequestLinkResponse {
   // One-time link code, and the message to send the shared bot to redeem it.
   string code = 2;
   string command = 3;
-  // Expiry the connector reported for the code, or empty.
-  string expires_at = 4;
+  // When the code expires, as the connector reports it, or unset when the connector does not say.
+  google.protobuf.Timestamp expires_at = 4;
   // Address that opens a direct chat with the shared bot, or empty.
   string bot_url = 5;
 }

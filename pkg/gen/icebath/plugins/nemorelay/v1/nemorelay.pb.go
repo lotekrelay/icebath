@@ -149,7 +149,8 @@ type Standing struct {
 	Unsupported string `protobuf:"bytes,9,opt,name=unsupported,proto3" json:"unsupported,omitempty"`
 	// Plugin activation of the runtime: "active", "disabled", "foreign", "failed", "refused", or empty before the runtime activated plugins.
 	PluginsState string `protobuf:"bytes,10,opt,name=plugins_state,json=pluginsState,proto3" json:"plugins_state,omitempty"`
-	// Sentence summarizing the plugin activation.
+	// Sentence summarizing the plugin activation. While on is false it says that no plugin runs, and before a runtime runs it says that
+	// plugins activate when the runtime starts.
 	PluginsSaid string `protobuf:"bytes,11,opt,name=plugins_said,json=pluginsSaid,proto3" json:"plugins_said,omitempty"`
 	// Plugins the runtime resolved from the plugins file, and every plugin the profile keeps out.
 	Plugins []*Plugin `protobuf:"bytes,12,rep,name=plugins,proto3" json:"plugins,omitempty"`
@@ -176,7 +177,8 @@ type Standing struct {
 	Headline string `protobuf:"bytes,22,opt,name=headline,proto3" json:"headline,omitempty"`
 	// How the headline reads at a glance.
 	Mark v1.Mark `protobuf:"varint,23,opt,name=mark,proto3,enum=icebath.status.v1.Mark" json:"mark,omitempty"`
-	// Label of the runtime phase, such as "Starts with the next message" or "Waiting to restart".
+	// Label of the runtime phase, such as "Starts with the next message" or "Waiting to restart". While on is false no runtime starts,
+	// and it reads "Off, starts when NeMo Relay is turned on".
 	PhaseSaid string `protobuf:"bytes,24,opt,name=phase_said,json=phaseSaid,proto3" json:"phase_said,omitempty"`
 	// Label of the Python environment state, such as "Installed at the pinned version".
 	InstalledSaid string `protobuf:"bytes,25,opt,name=installed_said,json=installedSaid,proto3" json:"installed_said,omitempty"`

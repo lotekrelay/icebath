@@ -34,6 +34,8 @@ const (
 	ProcessServiceKillProcedure = "/icebath.terminal.v1.ProcessService/Kill"
 	// ProcessServiceStopProcedure is the procedure name of the ProcessService's Stop RPC.
 	ProcessServiceStopProcedure = "/icebath.terminal.v1.ProcessService/Stop"
+	// ProcessServiceInputProcedure is the procedure name of the ProcessService's Input RPC.
+	ProcessServiceInputProcedure = "/icebath.terminal.v1.ProcessService/Input"
 	// ProcessServiceFollowProcedure is the procedure name of the ProcessService's Follow RPC.
 	ProcessServiceFollowProcedure = "/icebath.terminal.v1.ProcessService/Follow"
 	// ProcessServiceWatchProcedure is the procedure name of the ProcessService's Watch RPC.
@@ -75,6 +77,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyIdempotent,
 		}
 	})
+	processServiceInputSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_icebath_terminal_v1_terminal_proto.Services().ByName("ProcessService").Methods().ByName("Input"),
+			Procedure:        ProcessServiceInputProcedure,
+			IdempotencyLevel: connect.IdempotencyIdempotent,
+		}
+	})
 	processServiceFollowSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType:       connect.StreamTypeServer,
@@ -102,6 +112,10 @@ type ProcessServiceClient interface {
 	// Kills every running background process of a session, with those of the sessions it continues and of its subagents. A request sent
 	// again with the same request_id gets the first answer and does nothing twice.
 	Stop(context.Context, *v1.StopRequest) (*v1.StopResponse, error)
+	// Types text into a running background process that was started with a terminal, and ends its input when asked to. The user wrote
+	// the text, so no approval is asked for it. A request sent again with the same request_id gets the first answer and types nothing
+	// twice.
+	Input(context.Context, *v1.InputRequest) (*v1.InputResponse, error)
 	// Streams the output a background process writes from an offset on, ending when the process ends or when the agent asks clients to
 	// stop showing it. A client that disconnects ends the stream.
 	Follow(context.Context, *v1.FollowRequest) (ProcessServiceFollowClientStream, error)
@@ -166,6 +180,10 @@ type ProcessServiceHandler interface {
 	// Kills every running background process of a session, with those of the sessions it continues and of its subagents. A request sent
 	// again with the same request_id gets the first answer and does nothing twice.
 	Stop(context.Context, *v1.StopRequest) (*v1.StopResponse, error)
+	// Types text into a running background process that was started with a terminal, and ends its input when asked to. The user wrote
+	// the text, so no approval is asked for it. A request sent again with the same request_id gets the first answer and types nothing
+	// twice.
+	Input(context.Context, *v1.InputRequest) (*v1.InputResponse, error)
 	// Streams the output a background process writes from an offset on, ending when the process ends or when the agent asks clients to
 	// stop showing it. A client that disconnects ends the stream.
 	Follow(context.Context, *v1.FollowRequest, ProcessServiceFollowServerStream) error
@@ -183,6 +201,7 @@ func RegisterProcessServiceHandler(server *connect.Server, svc ProcessServiceHan
 		connect.Method{Spec: processServiceListSpec(), Handler: adapter.list},
 		connect.Method{Spec: processServiceKillSpec(), Handler: adapter.kill},
 		connect.Method{Spec: processServiceStopSpec(), Handler: adapter.stop},
+		connect.Method{Spec: processServiceInputSpec(), Handler: adapter.input},
 		connect.Method{Spec: processServiceFollowSpec(), Handler: adapter.follow},
 		connect.Method{Spec: processServiceWatchSpec(), Handler: adapter.watch},
 	)
@@ -233,6 +252,10 @@ func (UnimplementedProcessServiceHandler) Stop(context.Context, *v1.StopRequest)
 	return nil, connect.NewError(connect.CodeUnimplemented, "icebath.terminal.v1.ProcessService.Stop is not implemented")
 }
 
+func (UnimplementedProcessServiceHandler) Input(context.Context, *v1.InputRequest) (*v1.InputResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "icebath.terminal.v1.ProcessService.Input is not implemented")
+}
+
 func (UnimplementedProcessServiceHandler) Follow(context.Context, *v1.FollowRequest, ProcessServiceFollowServerStream) error {
 	return connect.NewError(connect.CodeUnimplemented, "icebath.terminal.v1.ProcessService.Follow is not implemented")
 }
@@ -264,6 +287,14 @@ func (c *processServiceClient) Kill(ctx context.Context, req *v1.KillRequest) (*
 func (c *processServiceClient) Stop(ctx context.Context, req *v1.StopRequest) (*v1.StopResponse, error) {
 	var res v1.StopResponse
 	if err := c.client.CallUnary(ctx, processServiceStopSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *processServiceClient) Input(ctx context.Context, req *v1.InputRequest) (*v1.InputResponse, error) {
+	var res v1.InputResponse
+	if err := c.client.CallUnary(ctx, processServiceInputSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -317,6 +348,18 @@ func (h processServiceHandler) stop(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Stop(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h processServiceHandler) input(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.InputRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Input(ctx, &req)
 	if err != nil {
 		return err
 	}

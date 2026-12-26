@@ -51,7 +51,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(hassconfig.URL)) != "" && strings.TrimSpace(cfg.GetString(hassconfig.Token)) != ""
 		},
-		Connect: connect,
+		Requires: []string{hassconfig.URL, hassconfig.Token},
+		Connect:  connect,
 	})
 }
 

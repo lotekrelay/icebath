@@ -184,6 +184,24 @@ func unclaim(set *Set, kind, claim string) bool {
 type Set struct {
 	Loop      *Loop      `json:"loop,omitempty"`
 	Heartbeat *Heartbeat `json:"heartbeat,omitempty"`
+	// Changed records the last time a write updated this session's loop or heartbeat (set, paused, resumed, stopped, writable folders
+	// updated, wakeup started or ended, migrated, or removed). An empty set retains Changed as a tombstone until the session is deleted.
+	Changed time.Time `json:"changed_at,omitzero"`
+}
+
+// empty reports whether the set holds neither a loop nor a heartbeat.
+func (s *Set) empty() bool {
+	return s == nil || s.Loop == nil && s.Heartbeat == nil
+}
+
+// entered reports whether sets contains at least one loop or heartbeat, ignoring empty tombstone entries.
+func entered(sets map[string]*Set) bool {
+	for _, set := range sets {
+		if !set.empty() {
+			return true
+		}
+	}
+	return false
 }
 
 // Store persists loop and heartbeat state for one profile in loops/loops.json under a file lock.
@@ -193,7 +211,7 @@ type Store struct {
 	files *shelf
 	// Signaled whenever a write updates loops.json.
 	woken chan struct{}
-	// changed is told about each session whose loop or heartbeat a write changed, or nil.
+	// changed is invoked for each session with modified loop or heartbeat entries, or nil.
 	changed func(session string)
 }
 
@@ -234,8 +252,7 @@ func (s *Store) Load() (map[string]*Set, error) {
 	return sets, nil
 }
 
-// decode unmarshals loops.json bytes into session sets. A person may edit the file, so a null document reads as no sets and a session
-// set to null is left out, as a write prunes it, and no reader meets a nil map or a nil set.
+// decode unmarshals loops.json bytes into session sets, treating a null document as empty and dropping null session entries.
 func (s *Store) decode(data []byte) (map[string]*Set, error) {
 	sets := map[string]*Set{}
 	if err := json.Unmarshal(data, &sets); err != nil {
@@ -248,9 +265,9 @@ func (s *Store) decode(data []byte) (map[string]*Set, error) {
 	return sets, nil
 }
 
-// Change applies a locked read-modify-write update to loops.json, pruning empty sets
-// and skipping writes when the serialized content is unchanged. Once the lock is released, each session whose entries the write
-// changed is reported, so clients showing that session's controls stay current.
+// Change applies a locked read-modify-write update to loops.json, pruning empty sets without timestamps and skipping writes when the
+// serialized content is unchanged. Every session with modified or removed entries updates its Changed timestamp and notifies listeners
+// after the lock is released.
 func (s *Store) Change(ctx context.Context, change func(sets map[string]*Set) error) error {
 	changed, err := s.write(ctx, change)
 	if s.changed != nil {
@@ -261,7 +278,7 @@ func (s *Store) Change(ctx context.Context, change func(sets map[string]*Set) er
 	return err
 }
 
-// write performs Change under the file lock and returns the sessions whose entries it changed.
+// write performs Change under the file lock and returns the session IDs with modified entries.
 func (s *Store) write(ctx context.Context, change func(sets map[string]*Set) error) ([]string, error) {
 	release, err := fsx.Lock(ctx, filepath.Join(s.dir, ".loops.lock"), lockWait)
 	if err != nil {
@@ -285,8 +302,16 @@ func (s *Store) write(ctx context.Context, change func(sets map[string]*Set) err
 	if err := change(sets); err != nil {
 		return nil, err
 	}
+	changed := differing(before, sets)
+	now := time.Now()
+	for _, session := range changed {
+		if set := sets[session]; set != nil {
+			set.Changed = now
+		}
+	}
+	// Keep an empty set only when it has a Changed timestamp, until the session no longer exists.
 	for session, set := range sets {
-		if set == nil || (set.Loop == nil && set.Heartbeat == nil) {
+		if set.empty() && (set == nil || set.Changed.IsZero()) {
 			delete(sets, session)
 		}
 	}
@@ -309,21 +334,27 @@ func (s *Store) write(ctx context.Context, change func(sets map[string]*Set) err
 	case s.woken <- struct{}{}:
 	default:
 	}
-	return differing(before, sets), nil
+	return changed, nil
 }
 
-// differing returns the sessions whose entries differ between before and after, in sorted order.
+// differing returns sorted session IDs with loop or heartbeat differences between before and after. Changed timestamps are ignored, and
+// empty sets compare equal to absent entries.
 func differing(before, after map[string]*Set) []string {
 	seen := make(map[string]bool, len(after))
 	var out []string
+	entries := func(set *Set) []byte {
+		if set.empty() {
+			return nil
+		}
+		held, _ := json.Marshal(Set{Loop: set.Loop, Heartbeat: set.Heartbeat})
+		return held
+	}
 	look := func(session string) {
 		if seen[session] {
 			return
 		}
 		seen[session] = true
-		was, _ := json.Marshal(before[session])
-		now, _ := json.Marshal(after[session])
-		if !bytes.Equal(was, now) {
+		if !bytes.Equal(entries(before[session]), entries(after[session])) {
 			out = append(out, session)
 		}
 	}
@@ -391,7 +422,7 @@ func copied(sets map[string]*Set) map[string]*Set {
 			out[session] = nil
 			continue
 		}
-		own := &Set{}
+		own := &Set{Changed: set.Changed}
 		if set.Loop != nil {
 			loop := *set.Loop
 			own.Loop = &loop

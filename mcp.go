@@ -2,14 +2,21 @@ package icebath
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
+	"html"
 	"io"
+	"log"
 	"net"
+	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/lotekrelay/icebath/v2/internal/credentials"
 	mcpv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/mcp/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/mcp/v1/mcpv1connect"
 )
@@ -176,4 +183,84 @@ func (s *mcpStream) relay(in io.Reader, cancel context.CancelFunc) error {
 			return err
 		}
 	}
+}
+
+// RemoteShell reports whether this process runs in a remote shell without a local browser, such as over SSH or in a cloud workspace.
+func RemoteShell() bool {
+	return credentials.Remote()
+}
+
+// LoopbackCatch listens on a local loopback HTTP address to receive an OAuth browser redirect for a client connected to a remote
+// server, then passes the callback URL back to the sign-in flow.
+type LoopbackCatch struct {
+	address string
+	server  *http.Server
+}
+
+// Address returns the full loopback callback URL where this listener waits for the browser redirect.
+func (c *LoopbackCatch) Address() string {
+	if c == nil {
+		return ""
+	}
+	return c.address
+}
+
+// Close stops the loopback HTTP listener.
+func (c *LoopbackCatch) Close() error {
+	if c == nil || c.server == nil {
+		return nil
+	}
+	return c.server.Close()
+}
+
+// ListenLoopback starts a loopback HTTP listener for the redirect URL, binding a free port when the URL specifies port 0 or omits
+// the port. When the browser returns, hear receives the full callback URL and page formats the confirmation text shown in the
+// browser tab.
+func ListenLoopback(redirect string, hear func(returned string) error, page func(err error) string) (*LoopbackCatch, error) {
+	where, err := url.Parse(redirect)
+	if err != nil || where.Scheme != "http" {
+		return nil, errors.New("The address is not a loopback http address.")
+	}
+	host := where.Hostname()
+	if host == "localhost" || host == "" {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return nil, errors.New("The address is not a loopback http address.")
+	}
+	listener, err := net.Listen("tcp", net.JoinHostPort(host, cmp.Or(where.Port(), "0")))
+	if err != nil {
+		return nil, err
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	path := cmp.Or(where.Path, "/callback")
+	base := "http://" + net.JoinHostPort(cmp.Or(where.Hostname(), host), port)
+	catch := &LoopbackCatch{address: base + path}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(answer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || request.URL.Path != path {
+			http.NotFound(answer, request)
+			return
+		}
+		var err error
+		if hear != nil {
+			err = hear(base + request.URL.RequestURI())
+		}
+		body := "You may close this tab and return to icebath."
+		if err != nil {
+			body = "Sign-in failed. Return to icebath for details."
+		}
+		if page != nil {
+			body = page(err)
+		}
+		answer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		answer.Header().Set("Cache-Control", "no-store")
+		if err != nil {
+			answer.WriteHeader(http.StatusBadGateway)
+		}
+		_, _ = io.WriteString(answer, "<!doctype html><meta charset=\"utf-8\"><title>icebath</title><p>"+html.EscapeString(body)+"</p>")
+	})
+	catch.server = &http.Server{Handler: mux, ReadHeaderTimeout: signInHeaderWait, ErrorLog: log.New(io.Discard, "", 0)}
+	go func() { _ = catch.server.Serve(listener) }()
+	return catch, nil
 }

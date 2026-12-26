@@ -74,3 +74,9 @@ func badFormat(err error) bool { return errors.Is(err, windows.ERROR_BAD_EXE_FOR
 
 // usable reports whether path exists as a regular file on Windows.
 func usable(path string, _ bool) bool { return fsx.IsFile(path) }
+
+// execFix returns Windows permission guidance for making a hook command executable.
+func execFix() string { return "Grant execute permission on the file" }
+
+// readFix returns Windows permission guidance for making a hook script readable.
+func readFix() string { return "Grant read permission on the file" }

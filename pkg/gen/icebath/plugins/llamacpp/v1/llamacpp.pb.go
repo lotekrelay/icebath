@@ -995,7 +995,8 @@ type OverviewResponse struct {
 	Folder string `protobuf:"bytes,16,opt,name=folder,proto3" json:"folder,omitempty"`
 	// Bytes the local models folder holds.
 	FolderSize int64 `protobuf:"varint,17,opt,name=folder_size,json=folderSize,proto3" json:"folder_size,omitempty"`
-	// Free disk space in bytes on the volume of the local models folder.
+	// Free disk space in bytes on the volume of the local models folder, measured at the nearest folder above it that exists while the
+	// folder is not made yet, so it shows the room left before the first download. 0 when the volume reports no size.
 	Free int64 `protobuf:"varint,18,opt,name=free,proto3" json:"free,omitempty"`
 	// The server starts by itself when a session uses a local model.
 	Enabled bool `protobuf:"varint,19,opt,name=enabled,proto3" json:"enabled,omitempty"`

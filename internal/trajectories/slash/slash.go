@@ -19,7 +19,8 @@ func Register(host *slash.Slash, verbs *trajectoriesserver.Verbs) {
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: "trajectory", Aliases: []string{"trajectories"}, UiAction: slash.OpenView("trajectory"), Usage: "[list|save|upload|compress|jobs|show|stop|continue|remove|help ...]",
-			Help: "Save sessions as training trajectories and compress them to a token budget", Run: c.trajectory},
+			Help: "Save sessions as training trajectories and compress them to a token budget", Run: c.trajectory,
+			Shows: []string{"list", "jobs", "show"}},
 	}
 }
 

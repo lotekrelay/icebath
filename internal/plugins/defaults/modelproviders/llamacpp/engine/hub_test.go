@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
+	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/llamacpp/gguf"
 )
 
 func TestNextPageReadsTheLinkHeader(t *testing.T) {
@@ -181,5 +182,29 @@ func TestDraftBuildFitsAnEighthOfTheModel(t *testing.T) {
 	}
 	if got := draftBuild(builds, 400); got.Size != 70 {
 		t.Fatalf("draftBuild(400) = %+v, want Size 70", got)
+	}
+}
+
+// TestABuildIsNeverSmallerThanItsFiles verifies that when a header lists fewer tensor bytes than its backing files (such as a single
+// split part), the sketch uses the file size so a 355 GB build is rejected on a 12 GB GPU with 44 GB of RAM.
+func TestABuildIsNeverSmallerThanItsFiles(t *testing.T) {
+	h := &gguf.Header{Path: "model-a-BF16-00001-of-00008.gguf", Metadata: map[string]any{}, Digests: map[string]string{},
+		FFN: map[int]int64{}, Recurrent: map[int]bool{}, TensorBytes: 2 << 30, HeaderBytes: 8 << 20}
+	size := int64(354_900_000_000)
+	sketch := sketchOf(h, size)
+	if want := size - h.HeaderBytes; sketch.Profile.Weights != want {
+		t.Fatalf("sketch weights = %d, want the %d bytes of tensor data in the files", sketch.Profile.Weights, want)
+	}
+	build := remoteFile{Repo: "vendor/model-a", Revision: "main", Paths: []string{h.Path}, Digests: []string{"digest-a"}, Size: size}
+	offer := Offer{Repo: Repo{ID: "vendor/model-a"}, Builds: []remoteFile{build}, Sketch: &sketch}
+	budget := Budget{Usable: 12 << 30, Device: 12 << 30, RAM: 44 << 30, GPU: "gpu-a"}
+	picked, ok := (&Engine{}).choose(offer, map[string]Sketch{build.key(): sketch}, budget, nil, false)
+	if !ok || picked.plan.Decision != nil {
+		t.Fatalf("choose(a 355 GB build) = %+v, %v, want it to fit neither the GPU nor the memory", picked.plan.Decision, ok)
+	}
+	small := sketchOf(&gguf.Header{Path: "model-a-Q4.gguf", Metadata: map[string]any{}, Digests: map[string]string{},
+		FFN: map[int]int64{}, Recurrent: map[int]bool{}, TensorBytes: 4 << 30, HeaderBytes: 8 << 20}, 3<<30)
+	if small.Profile.Weights != 4<<30 {
+		t.Fatalf("sketch weights = %d, want the header's %d when the files are smaller", small.Profile.Weights, int64(4<<30))
 	}
 }

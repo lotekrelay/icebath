@@ -40,6 +40,7 @@ func Register(registry *slash.Registry, verbs *cuserver.Verbs) {
 	c := commands{verbs: verbs}
 	registry.Register(slash.Commands{{Name: "computer", Usage: usage, Help: "Let the agent use the apps on the server's computer",
 		LocalOnly: true, Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("computer"), Run: c.run,
+		Shows: []string{"status", "drivers", "health", "permissions"},
 		Who: []slash.Who{{Verbs: []string{"grant"}, Grant: server.CanLower,
 			Because: "asks macOS to let the computer use driver see and operate every app"}}}})
 }

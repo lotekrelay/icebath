@@ -163,7 +163,7 @@ type Item struct {
 	Question string `protobuf:"bytes,12,opt,name=question,proto3" json:"question,omitempty"`
 	// Sentence about why the item is never deleted or is missing on disk, and what the next run does with it. Empty otherwise.
 	Note string `protobuf:"bytes,13,opt,name=note,proto3" json:"note,omitempty"`
-	// Size and age in words, such as "1.2 MB, 3 days old".
+	// Size and age in words, such as "1.2 MB, 3 days old", or "8 bytes, less than a day old" for a path tracked within the last day.
 	About string `protobuf:"bytes,14,opt,name=about,proto3" json:"about,omitempty"`
 	// When the path was first tracked.
 	Tracked *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=tracked,proto3" json:"tracked,omitempty"`

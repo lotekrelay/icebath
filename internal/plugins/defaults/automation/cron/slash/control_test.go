@@ -22,10 +22,10 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/terminal"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
 	sessionsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/sessions/v1"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 )
 
-// testCommands returns the /cron commands of a profile of the test's own with a session of a chat, the settings, the session's ID and
-// the runner the scheduler runs on.
+// testCommands creates a test profile with a chat session and returns its /cron commands, config, session ID, and runner.
 func testCommands(t *testing.T) (commands, *config.Config, string, *runner.Runner) {
 	t.Helper()
 	dir := t.TempDir()
@@ -133,9 +133,8 @@ func TestBlueprintWithValuesBindsChatterAuthorAndPlace(t *testing.T) {
 	}
 }
 
-// TestEditSetsThePinToolsetsFoldersReadsAndTriage verifies that /cron edit sets the model a job is pinned to and lifts the pin again,
-// sets the toolsets (none for no toolsets, default to lift the restriction), the folders runs write without asking and the jobs whose
-// answers each run reads, and sets the triage stage with its threshold and format, removed again with an empty rule.
+// TestEditSetsThePinToolsetsFoldersReadsAndTriage verifies that /cron edit sets and clears model pinning, toolsets, writable folders,
+// upstream job reads, and triage configuration.
 func TestEditSetsThePinToolsetsFoldersReadsAndTriage(t *testing.T) {
 	c, cfg, _, _ := testCommands(t)
 	ctx := t.Context()
@@ -274,6 +273,59 @@ func TestOutputsListAndShowTheSavedOutputs(t *testing.T) {
 	}
 }
 
+// TestEveryVerbTakesAJobNameWithSpaces verifies that the /cron verbs that take a job read a name with spaces in it, unquoted and followed
+// by more words or quoted, take the longest run of words that is a job's name in any case, refuse words left over after the name where
+// a verb takes nothing more, and refuse an unknown name, quoting the words given.
+func TestEveryVerbTakesAJobNameWithSpaces(t *testing.T) {
+	c, cfg, session, _ := testCommands(t)
+	ctx := t.Context()
+	spaced, err := c.scheduler.Create(ctx, cfg, server.Spec{Name: new("QA hello job"), Schedule: new("every 2h"),
+		Prompt: new("Say hello.")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.scheduler.Create(ctx, cfg, server.Spec{Name: new("QA"), Schedule: new("every 2h"), Prompt: new("Check.")}); err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(cfg.ProfileDir(cfg.Profile()), "cron", "output", spaced.ID)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "2026-12-01_09-00-00.md"), []byte("# Hello run"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.outputs(ctx, cfg, "QA hello job 1"); err != nil || got != "# Hello run" {
+		t.Errorf("/cron outputs QA hello job 1 = %q, %v, want the saved output", got, err)
+	}
+	if got, err := c.outputs(ctx, cfg, `"QA" 1`); err != nil || got != "QA has no saved output yet." {
+		t.Errorf(`/cron outputs "QA" 1 = %q, %v, want the job named QA alone`, got, err)
+	}
+	if _, err := c.notepad(ctx, cfg, "qa HELLO job set tone short and kind"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, err := c.scheduler.Entries(ctx, cfg, spaced.ID); err != nil || entries["tone"].Value != "short and kind" {
+		t.Errorf("the notepad after /cron notepad qa HELLO job set tone short and kind = %+v, %v, want tone set", entries, err)
+	}
+	run := func(argument string) (string, error) {
+		return c.run(ctx, &slash.Call{SessionID: session, Argument: argument})
+	}
+	if said, err := run("pause QA hello job until 3h"); err != nil || !strings.HasPrefix(said, "Paused QA hello job until ") {
+		t.Errorf("/cron pause QA hello job until 3h = %q, %v, want it paused until then", said, err)
+	}
+	if said, err := run("resume 'QA hello job'"); err != nil || !strings.HasPrefix(said, "Resumed QA hello job.") {
+		t.Errorf("/cron resume 'QA hello job' = %q, %v, want it resumed", said, err)
+	}
+	if _, err := run("remove QA hello job please"); err == nil || !strings.Contains(err.Error(), `"please" after QA hello job`) {
+		t.Errorf("/cron remove QA hello job please = %v, want the leftover word refused", err)
+	}
+	if _, err := run("runs Nobody here"); err == nil || !strings.Contains(err.Error(), `No job has the ID or name "Nobody here"`) {
+		t.Errorf("/cron runs Nobody here = %v, want it refused, quoting the words", err)
+	}
+	if jobs, err := c.scheduler.List(cfg); err != nil || len(jobs) != 2 {
+		t.Errorf("the jobs after the refused remove = %d, %v, want both jobs", len(jobs), err)
+	}
+}
+
 // TestInboxListsAndMarksTheResults verifies that /cron inbox lists a result filed into the inbox as unread, and marks it read and unread
 // again by its session.
 func TestInboxListsAndMarksTheResults(t *testing.T) {
@@ -315,7 +367,7 @@ func TestIncidentsOfAJobCountItsFailedRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if said, err := c.incidents(cfg, "Digest"); err != nil || said != "No incidents." {
+	if said, err := c.incidents(lang.English(), cfg, "Digest"); err != nil || said != "No incidents." {
 		t.Errorf("/cron incidents before any failure = %q, %v, want no incidents", said, err)
 	}
 	for range 2 {
@@ -327,7 +379,7 @@ func TestIncidentsOfAJobCountItsFailedRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if said, err := c.incidents(cfg, "Digest"); err != nil || !strings.Contains(said, "The run ledger records 2 failed runs of Digest") {
+	if said, err := c.incidents(lang.English(), cfg, "Digest"); err != nil || !strings.Contains(said, "The run ledger records 2 failed runs of Digest") {
 		t.Errorf("/cron incidents after two failed runs = %q, %v, want the two failed runs counted", said, err)
 	}
 }

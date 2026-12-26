@@ -68,8 +68,8 @@ type Unreadable struct {
 }
 
 func (u *Unreadable) Error() string {
-	return "The saved server of profile " + u.Profile + " cannot be read from " + u.Path + ". Clear it with /server disconnect, then " +
-		"save the server again with /server connect."
+	return "The saved server of profile " + u.Profile + " cannot be read from " + u.Path + ". Clear the saved server, then save the " +
+		"server again."
 }
 
 // Read returns the saved server of profile in the settings folder dir, with the password it carries, or "" when the profile's clients
@@ -112,7 +112,7 @@ func Write(dir, profile, address string) error {
 		return err
 	}
 	if !fsx.IsDir(filepath.Dir(path)) {
-		return fmt.Errorf("Profile %s does not exist. View profiles with /profiles.", profile)
+		return fmt.Errorf("Profile %s does not exist. Choose an existing profile on this server.", profile)
 	}
 	if address == "" {
 		return remove(path)
@@ -244,12 +244,12 @@ func (u *Unreached) Error() string {
 	return "icebath cannot reach the server at " + u.Address + "."
 }
 
-// Fix says what to do about it in one sentence.
+// Fix says what to do about it in one sentence, in words that hold for a server already saved and for one being entered.
 func (u *Unreached) Fix() string {
 	if u.Rejected {
-		return "Send /server link on that computer and save the link it shows with /server connect."
+		return "Use that server's password, or paste the connection link shown on that computer."
 	}
-	return "Start icebath on that computer, or change the server with /server connect."
+	return "Start icebath on that computer, and check that the address is right and that this computer can reach it."
 }
 
 // roundTripFunc adapts a function to http.RoundTripper.
@@ -388,7 +388,7 @@ func New(cfg *config.Config) *Remote {
 // Saved returns the saved server of profile, with its password, or "" when the profile's clients use the server of this computer.
 func (r *Remote) Saved(profile string) (string, error) {
 	if !r.config.Exists(profile) {
-		return "", fmt.Errorf("Profile %s does not exist. View profiles with /profiles.", profile)
+		return "", fmt.Errorf("Profile %s does not exist. Choose an existing profile on this server.", profile)
 	}
 	return Read(r.config.Dir(), profile)
 }
@@ -396,7 +396,7 @@ func (r *Remote) Saved(profile string) (string, error) {
 // Save saves address as the server of profile, or clears it when address is empty, and wakes this host's followers at once.
 func (r *Remote) Save(profile, address string) error {
 	if !r.config.Exists(profile) {
-		return fmt.Errorf("Profile %s does not exist. View profiles with /profiles.", profile)
+		return fmt.Errorf("Profile %s does not exist. Choose an existing profile on this server.", profile)
 	}
 	if err := Write(r.config.Dir(), profile, address); err != nil {
 		return err

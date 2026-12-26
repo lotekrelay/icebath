@@ -63,7 +63,8 @@ service SkillsService {
     option idempotency_level = IDEMPOTENT;
   }
 
-  // Searches hub registries for skills matching a query, ordered by trust level.
+  // Searches hub registries for skills matching a query, ordered by trust level. A skill is listed once, also when skills.sh and GitHub
+  // both index its folder in one repository, and HubSkill.repo distinguishes skills with the same name.
   rpc Search(SearchRequest) returns (SearchResponse) {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = IDEMPOTENT;
@@ -274,6 +275,9 @@ message HubSkill {
   bool installed = 9;
   // Registry category, or empty if uncategorized.
   string category = 10;
+  // GitHub repository the skill comes from, as owner/name, or empty when the registry works without repositories. It distinguishes skills with
+  // the same name in one registry, such as pdf from anthropics/skills and pdf from openai/skills.
+  string repo = 11;
 }
 
 // Searches the hub registries.
@@ -326,7 +330,8 @@ message BrowsePage {
   int32 pages = 3;
   // Total matching skills across all pages.
   int32 total = 4;
-  // 1-based offset of the first item on this page.
+  // 1-based position of the first skill on this page in the whole list, so a page shows skills start to start+len(skills)-1 out of
+  // total. 0 when the page is empty.
   int32 start = 5;
   // Per-registry result counts in response order.
   repeated SourceCount counts = 6;

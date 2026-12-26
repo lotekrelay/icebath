@@ -6,8 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lotekrelay/icebath/v2/internal/config"
 )
 
 // dangerous reports whether text contains an escape sequence or control character other than tab or newline.
@@ -91,5 +95,36 @@ func TestAnswersShowPeerTextSafely(t *testing.T) {
 	failure := failed(t, "http://"+listener.Addr().String())
 	if said := failure.Error(); failure.Status != 0 || dangerous(said) || strings.Contains(said, "PWNED\x07") {
 		t.Errorf("malformed status line error = %q", said)
+	}
+}
+
+// TestAPeerWithoutAKeyIsToldWhereItGoes verifies that a peer with no API key is refused in words that hold in any client: editing the
+// peer, or the variable and the profile's .env file by its path, and no slash command.
+func TestAPeerWithoutAKeyIsToldWhereItGoes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	t.Setenv(KeyVariable("qa-peer"), "")
+	cfg := config.New(dir)
+	t.Cleanup(func() { cfg.Close() })
+	p := New(cfg)
+	t.Cleanup(func() { p.Close() })
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.ProfileDir("default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Save(cfg, Peer{Name: "qa-peer", URL: "https://qa.example"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.Target(cfg, "qa-peer")
+	want := "Peer qa-peer has no API key. Edit the peer to set its API key, or add " + KeyVariable("qa-peer") + " to " +
+		filepath.Join(cfg.ProfileDir("default"), ".env") + "."
+	if err == nil || err.Error() != want {
+		t.Fatalf("Target(qa-peer) = %v, want %q", err, want)
 	}
 }

@@ -38,6 +38,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			LocalOnly:   true,
 			Sessionless: true,
 			UiAction:    slash.OpenView("sandbox"),
+			Shows:       []string{"status", "list"},
 		},
 	}
 }

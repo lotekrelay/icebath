@@ -520,7 +520,9 @@ func TestUsageAnalyticsOfAProfile(t *testing.T) {
 	totals, _ := told["totals"].(map[string]any)
 	if status != http.StatusOK || told["object"] != "icebath.analytics.usage" || told["profile"] != "default" || told["period_days"] != float64(30) ||
 		len(daily) != 1 || daily[0].(map[string]any)["day"] != time.Unix(int64(started), 0).Local().Format(time.DateOnly) ||
-		daily[0].(map[string]any)["sessions"] != float64(1) || totals["total_sessions"] != float64(1) || totals["total_input"] != float64(0) {
+		daily[0].(map[string]any)["sessions"] != float64(1) || daily[0].(map[string]any)["tool_calls"] != float64(0) ||
+		totals["total_sessions"] != float64(1) || totals["total_input"] != float64(0) || totals["total_tool_calls"] != float64(0) ||
+		totals["total_cache_write"] != float64(0) {
 		t.Fatalf("GET usage analytics returned %d %v", status, told)
 	}
 	for _, list := range []string{"by_model", "routes", "route_tool_calls", "call_routes", "by_task"} {

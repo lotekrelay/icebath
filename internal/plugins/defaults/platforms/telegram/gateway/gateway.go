@@ -150,6 +150,13 @@ func Register(registry *gateway.Registry, hosts *Hosts) {
 		Ready: func(cfg *config.Config) bool {
 			return tokenShape().MatchString(strings.TrimSpace(cfg.GetString(telegramconfig.Token)))
 		},
+		Requires: []string{telegramconfig.Token},
+		Lacks: func(cfg *config.Config) string {
+			if token := strings.TrimSpace(cfg.GetString(telegramconfig.Token)); token == "" || tokenShape().MatchString(token) {
+				return ""
+			}
+			return "The Telegram bot token is invalid. Paste the token from @BotFather into Token under Telegram settings."
+		},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, hosts)
 		},

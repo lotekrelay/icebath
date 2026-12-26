@@ -64,12 +64,15 @@ service HooksService {
   rpc Match(MatchRequest) returns (MatchResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // Adds an outbound webhook endpoint. A request sent again with the same request_id gets the first answer and does nothing twice.
+  // Adds an outbound webhook endpoint. It refuses, with FailedPrecondition and a sentence that says which addresses work, an address
+  // where the web settings refuse to post, such as a local or private address while web.allow_private_urls is off. A request sent again
+  // with the same request_id gets the first answer and does nothing twice.
   rpc AddWebhook(AddWebhookRequest) returns (ChangeResponse) {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = IDEMPOTENT;
   }
-  // Updates fields on an outbound webhook. A request sent again with the same request_id gets the first answer and does nothing twice.
+  // Updates fields on an outbound webhook. It refuses a new address the way AddWebhook does. A request sent again with the same
+  // request_id gets the first answer and does nothing twice.
   rpc EditWebhook(EditWebhookRequest) returns (ChangeResponse) {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = IDEMPOTENT;
@@ -308,8 +311,12 @@ message Hook {
   bool pending = 20;
   // True if its last runs failed or timed out three times or more in a row.
   bool failing = 21;
-  // True if the script the command runs exists and has the permissions it needs.
+  // True if the command can start: its program is at the path the command gives or, given by name, on the PATH a hook in the profile
+  // gets, and a script it passes to its program can be read.
   bool runnable = 22;
+  // Why the command cannot start, in a sentence that says what to do, such as which program is not on the PATH. Empty when runnable is
+  // true.
+  string unrunnable = 23;
 }
 
 // Configured outbound webhook destination.
@@ -548,7 +555,7 @@ message Checked {
   string command = 2;
   // Timeout in seconds.
   int32 timeout = 3;
-  // True if the referenced script exists and is executable.
+  // True if the command can start (Hook.runnable).
   bool runnable = 4;
   // True if the hook may run: approved, held in memory, or approved automatically.
   bool allowed = 5;
@@ -570,6 +577,8 @@ message Checked {
   int32 problems = 13;
   // True if explicitly listed on the allowlist; false when running via automatic approval or an approval held in memory.
   bool listed = 14;
+  // Why the command cannot start, in a sentence that says what to do. Empty when runnable is true.
+  string unrunnable = 15;
 }
 
 // Hooks checked.
@@ -713,7 +722,7 @@ message TestWebhookRequest {
 message TestWebhookResponse {
   // True if the webhook endpoint accepted the sample request.
   bool ok = 1;
-  // HTTP response status code; 0 if unreachable or paused.
+  // HTTP response status code; 0 when no response came: the webhook is unreachable, paused, or refused by the web settings.
   int32 status = 2;
   // User-facing result summary.
   string said = 3;

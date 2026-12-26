@@ -92,8 +92,10 @@ func Register(registry *gateway.Registry) {
 		Render:       func(markdown string) string { return markup.Render(markdown, markup.Tableless) },
 		Hint:         hint,
 		Access:       wecomconfig.Shape,
-		// Auto-provisioning creates a bot via QR scan when credentials are omitted.
-		Ready:   func(*config.Config) bool { return true },
+		// Auto-provisioning creates a bot via QR scan when credentials are omitted, so only a half-filled pair of settings keeps it
+		// from connecting.
+		Ready:   func(cfg *config.Config) bool { return unpaired(cfg) == "" },
+		Lacks:   lacks,
 		Connect: connect,
 	})
 	registry.Register(gateway.Platform{
@@ -110,8 +112,44 @@ func Register(registry *gateway.Registry) {
 		Hint:         callbackHint,
 		Access:       wecomconfig.CallbackShape,
 		Ready:        func(cfg *config.Config) bool { return len(declared(cfg)) > 0 },
-		Connect:      connectApp,
+		Lacks: func(cfg *config.Config) string {
+			if len(declared(cfg)) > 0 {
+				return ""
+			}
+			return "WeCom app needs Organization ID, App secret, Agent ID, Token, and Encryption key (or an entry under Additional apps) filled " +
+				"in under WeCom app settings before it can connect."
+		},
+		Connect: connectApp,
 	})
+}
+
+// unpaired says which of Bot ID and Secret is missing when only the other is set, which keeps WeCom from connecting, or returns "".
+func unpaired(cfg *config.Config) string {
+	id, secret := strings.TrimSpace(cfg.GetString(wecomconfig.BotID)), strings.TrimSpace(cfg.GetString(wecomconfig.Secret))
+	switch {
+	case id == "" && secret != "":
+		return "WeCom Bot ID is missing. Fill in Bot ID in WeCom settings, or clear Secret to create a bot by QR scan."
+	case id != "" && secret == "":
+		return "WeCom Secret is missing. Fill in Secret in WeCom settings, or clear Bot ID to create a bot by QR scan."
+	}
+	return ""
+}
+
+// lacks reports what WeCom still needs before connecting: either the missing half of Bot ID and Secret, or a QR-provisioned bot.
+// Returns "" once credentials are available.
+func lacks(cfg *config.Config) string {
+	if half := unpaired(cfg); half != "" {
+		return half
+	}
+	if strings.TrimSpace(cfg.GetString(wecomconfig.BotID)) != "" {
+		return ""
+	}
+	var kept made
+	if data, err := os.ReadFile(filepath.Join(gateway.Folder(cfg, wecomconfig.Name), "bot.json")); err == nil &&
+		json.Unmarshal(data, &kept) == nil && strings.TrimSpace(kept.ID) != "" && strings.TrimSpace(kept.Secret) != "" {
+		return ""
+	}
+	return "No WeCom bot is set up yet. Turn WeCom on, then scan the QR code it shows with WeCom on your phone to create one."
 }
 
 // frame represents a WeCom WebSocket protocol envelope.
@@ -191,11 +229,8 @@ func connect(ctx context.Context, link *gateway.Link) (gateway.Connection, error
 	b.address = strings.TrimSpace(cfg.GetString(wecomconfig.SocketURL))
 	b.textWait, b.longWait = cfg.GetDuration(wecomconfig.TextWait), cfg.GetDuration(wecomconfig.LongTextWait)
 	b.id, b.secret = strings.TrimSpace(cfg.GetString(wecomconfig.BotID)), strings.TrimSpace(cfg.GetString(wecomconfig.Secret))
-	if (b.id == "") != (b.secret == "") {
-		if b.id == "" {
-			return nil, gateway.Stop(errors.New("WeCom Bot ID is missing. Fill in Bot ID in WeCom settings, or clear Secret to create a bot by QR scan."))
-		}
-		return nil, gateway.Stop(errors.New("WeCom Secret is missing. Fill in Secret in WeCom settings, or clear Bot ID to create a bot by QR scan."))
+	if half := unpaired(cfg); half != "" {
+		return nil, gateway.Stop(errors.New(half))
 	}
 	if b.id == "" && b.secret == "" {
 		var kept made

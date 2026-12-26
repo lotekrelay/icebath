@@ -83,7 +83,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return server(cfg) != "" && strings.TrimSpace(cfg.GetString(mattermostconfig.Token)) != ""
 		},
-		Connect: connect,
+		Requires: []string{mattermostconfig.URL, mattermostconfig.Token},
+		Connect:  connect,
 	})
 }
 

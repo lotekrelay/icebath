@@ -56,12 +56,20 @@ type Stop struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// Scope returns a human-readable label for the stop target.
+// Scope names the stop target inside a sentence: "icebath" for a global stop, or "the profile <name>".
 func (s Stop) Scope() string {
 	if s.Profile == "" {
 		return "icebath"
 	}
 	return "the profile " + s.Profile
+}
+
+// Label names the stop target on its own, as a list or a status row shows it: "icebath" for a global stop, or "Profile <name>".
+func (s Stop) Label() string {
+	if s.Profile == "" {
+		return "icebath"
+	}
+	return "Profile " + s.Profile
 }
 
 // Since formats who triggered the stop, when it started, and the reason.

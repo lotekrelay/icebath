@@ -849,8 +849,9 @@ type Setting struct {
 	Most string `protobuf:"bytes,25,opt,name=most,proto3" json:"most,omitempty"`
 	// Human-readable bounds label (such as "1 to 8" or "at least 1"), or empty if unbounded.
 	Bounds string `protobuf:"bytes,26,opt,name=bounds,proto3" json:"bounds,omitempty"`
-	// The value in force as a client shows it. `shown` of a value that is the default, like `default_shown`, is the program's own text
-	// as the server formats it. A value a person wrote is said as /settings says it, by these rules:
+	// The value in force as a client shows it, never empty: for a setting with no value it holds the `zero` words. `shown` of a value
+	// that is the default, like `default_shown`, is the program's own text as the server formats it. A value a person wrote is said as
+	// /settings says it, by these rules:
 	//   - A ${VAR} reference is said as written.
 	//   - A table or a list of records is said as a count.
 	//   - An address, or each address of a list, loses its user, password and fragment. Each path segment of 32 or more characters is
@@ -866,7 +867,8 @@ type Setting struct {
 	//
 	// `value` keeps the written text a client edits.
 	Shown string `protobuf:"bytes,27,opt,name=shown,proto3" json:"shown,omitempty"`
-	// The default as a client shows it, said as shown says a default.
+	// The default as a client shows it, said as shown says a default, and the `zero` words for a default without a value. Empty for a
+	// secret and for a setting with a default that follows another setting.
 	DefaultShown string `protobuf:"bytes,28,opt,name=default_shown,json=defaultShown,proto3" json:"default_shown,omitempty"`
 	// Schema for structured table entries, unset for free-form tables.
 	Entry *Entry `protobuf:"bytes,29,opt,name=entry,proto3" json:"entry,omitempty"`
@@ -924,7 +926,11 @@ type Setting struct {
 	// (Section.into), else the setting's own section. Empty for a declared field of a table entry.
 	Place string `protobuf:"bytes,52,opt,name=place,proto3" json:"place,omitempty"`
 	// True when the value in force is not the default, or the value of a setting this one's picker sets beside it (Picker.beside) is not.
-	Changed       bool `protobuf:"varint,53,opt,name=changed,proto3" json:"changed,omitempty"`
+	Changed bool `protobuf:"varint,53,opt,name=changed,proto3" json:"changed,omitempty"`
+	// Words for the setting's empty value: an empty text, list or table, an unset number, duration or secret, or zero on an empty
+	// setting, such as "Server time zone", "No aliases", "None" or "Not set". shown and default_shown carry these words when nothing is
+	// set, and a client shows them in an empty editor.
+	Zero          string `protobuf:"bytes,54,opt,name=zero,proto3" json:"zero,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1300,6 +1306,13 @@ func (x *Setting) GetChanged() bool {
 		return x.Changed
 	}
 	return false
+}
+
+func (x *Setting) GetZero() string {
+	if x != nil {
+		return x.Zero
+	}
+	return ""
 }
 
 // Local filesystem path constraint and existence check for a setting value.
@@ -4623,7 +4636,7 @@ const file_icebath_config_v1_config_proto_rawDesc = "" +
 	"searchable\x18\x05 \x01(\bR\n" +
 	"searchable\x12=\n" +
 	"\blocality\x18\x06 \x01(\x0e2!.icebath.config.v1.PickerLocalityR\blocality\x12\x16\n" +
-	"\x06beside\x18\a \x03(\tR\x06beside\"\xb9\v\n" +
+	"\x06beside\x18\a \x03(\tR\x06beside\"\xcd\v\n" +
 	"\aSetting\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x18\n" +
 	"\asection\x18\x02 \x01(\tR\asection\x12\x14\n" +
@@ -4675,7 +4688,8 @@ const file_icebath_config_v1_config_proto_rawDesc = "" +
 	"\x05input\x182 \x01(\tR\x05input\x12\x1b\n" +
 	"\tinput_tag\x183 \x01(\tR\binputTag\x12\x14\n" +
 	"\x05place\x184 \x01(\tR\x05place\x12\x18\n" +
-	"\achanged\x185 \x01(\bR\achanged\"O\n" +
+	"\achanged\x185 \x01(\bR\achanged\x12\x12\n" +
+	"\x04zero\x186 \x01(\tR\x04zero\"O\n" +
 	"\x04Path\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.icebath.config.v1.PathKindR\x04kind\x12\x16\n" +
 	"\x06exists\x18\x02 \x01(\bR\x06exists\"\xe8\x01\n" +

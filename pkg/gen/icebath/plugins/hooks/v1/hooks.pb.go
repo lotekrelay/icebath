@@ -912,8 +912,12 @@ type Hook struct {
 	Pending bool `protobuf:"varint,20,opt,name=pending,proto3" json:"pending,omitempty"`
 	// True if its last runs failed or timed out three times or more in a row.
 	Failing bool `protobuf:"varint,21,opt,name=failing,proto3" json:"failing,omitempty"`
-	// True if the script the command runs exists and has the permissions it needs.
-	Runnable      bool `protobuf:"varint,22,opt,name=runnable,proto3" json:"runnable,omitempty"`
+	// True if the command can start: its program is at the path the command gives or, given by name, on the PATH a hook in the profile
+	// gets, and a script it passes to its program can be read.
+	Runnable bool `protobuf:"varint,22,opt,name=runnable,proto3" json:"runnable,omitempty"`
+	// Why the command cannot start, in a sentence that says what to do, such as which program is not on the PATH. Empty when runnable is
+	// true.
+	Unrunnable    string `protobuf:"bytes,23,opt,name=unrunnable,proto3" json:"unrunnable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1100,6 +1104,13 @@ func (x *Hook) GetRunnable() bool {
 		return x.Runnable
 	}
 	return false
+}
+
+func (x *Hook) GetUnrunnable() string {
+	if x != nil {
+		return x.Unrunnable
+	}
+	return ""
 }
 
 // Configured outbound webhook destination.
@@ -2363,7 +2374,7 @@ type Checked struct {
 	Command string `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
 	// Timeout in seconds.
 	Timeout int32 `protobuf:"varint,3,opt,name=timeout,proto3" json:"timeout,omitempty"`
-	// True if the referenced script exists and is executable.
+	// True if the command can start (Hook.runnable).
 	Runnable bool `protobuf:"varint,4,opt,name=runnable,proto3" json:"runnable,omitempty"`
 	// True if the hook may run: approved, held in memory, or approved automatically.
 	Allowed bool `protobuf:"varint,5,opt,name=allowed,proto3" json:"allowed,omitempty"`
@@ -2384,7 +2395,9 @@ type Checked struct {
 	// Number of problems found.
 	Problems int32 `protobuf:"varint,13,opt,name=problems,proto3" json:"problems,omitempty"`
 	// True if explicitly listed on the allowlist; false when running via automatic approval or an approval held in memory.
-	Listed        bool `protobuf:"varint,14,opt,name=listed,proto3" json:"listed,omitempty"`
+	Listed bool `protobuf:"varint,14,opt,name=listed,proto3" json:"listed,omitempty"`
+	// Why the command cannot start, in a sentence that says what to do. Empty when runnable is true.
+	Unrunnable    string `protobuf:"bytes,15,opt,name=unrunnable,proto3" json:"unrunnable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2515,6 +2528,13 @@ func (x *Checked) GetListed() bool {
 		return x.Listed
 	}
 	return false
+}
+
+func (x *Checked) GetUnrunnable() string {
+	if x != nil {
+		return x.Unrunnable
+	}
+	return ""
 }
 
 // Hooks checked.
@@ -3311,7 +3331,7 @@ type TestWebhookResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// True if the webhook endpoint accepted the sample request.
 	Ok bool `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	// HTTP response status code; 0 if unreachable or paused.
+	// HTTP response status code; 0 when no response came: the webhook is unreachable, paused, or refused by the web settings.
 	Status int32 `protobuf:"varint,2,opt,name=status,proto3" json:"status,omitempty"`
 	// User-facing result summary.
 	Said string `protobuf:"bytes,3,opt,name=said,proto3" json:"said,omitempty"`
@@ -3448,7 +3468,7 @@ const file_icebath_plugins_hooks_v1_hooks_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x04 \x01(\tR\trequestId\"'\n" +
 	"\vListRequest\x12\x18\n" +
-	"\aprofile\x18\x01 \x01(\tR\aprofile\"\xf0\x05\n" +
+	"\aprofile\x18\x01 \x01(\tR\aprofile\"\x90\x06\n" +
 	"\x04Hook\x12\x14\n" +
 	"\x05event\x18\x01 \x01(\tR\x05event\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x18\n" +
@@ -3476,7 +3496,10 @@ const file_icebath_plugins_hooks_v1_hooks_proto_rawDesc = "" +
 	"\x04runs\x18\x13 \x01(\bR\x04runs\x12\x18\n" +
 	"\apending\x18\x14 \x01(\bR\apending\x12\x18\n" +
 	"\afailing\x18\x15 \x01(\bR\afailing\x12\x1a\n" +
-	"\brunnable\x18\x16 \x01(\bR\brunnable\"\xf8\x02\n" +
+	"\brunnable\x18\x16 \x01(\bR\brunnable\x12\x1e\n" +
+	"\n" +
+	"unrunnable\x18\x17 \x01(\tR\n" +
+	"unrunnable\"\xf8\x02\n" +
 	"\aWebhook\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x10\n" +
 	"\x03url\x18\x02 \x01(\tR\x03url\x12\x16\n" +
@@ -3588,7 +3611,7 @@ const file_icebath_plugins_hooks_v1_hooks_proto_rawDesc = "" +
 	"\x05event\x18\x02 \x01(\tR\x05event\x12\x18\n" +
 	"\acommand\x18\x03 \x01(\tR\acommand\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x04 \x01(\tR\trequestId\"\xf3\x03\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\"\x93\x04\n" +
 	"\aChecked\x12\x14\n" +
 	"\x05event\x18\x01 \x01(\tR\x05event\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x18\n" +
@@ -3607,7 +3630,10 @@ const file_icebath_plugins_hooks_v1_hooks_proto_rawDesc = "" +
 	"\x03run\x18\v \x01(\v2\x1d.icebath.plugins.hooks.v1.RunR\x03run\x12\x16\n" +
 	"\x06output\x18\f \x01(\tR\x06output\x12\x1a\n" +
 	"\bproblems\x18\r \x01(\x05R\bproblems\x12\x16\n" +
-	"\x06listed\x18\x0e \x01(\bR\x06listed\"J\n" +
+	"\x06listed\x18\x0e \x01(\bR\x06listed\x12\x1e\n" +
+	"\n" +
+	"unrunnable\x18\x0f \x01(\tR\n" +
+	"unrunnable\"J\n" +
 	"\rCheckResponse\x129\n" +
 	"\x06checks\x18\x01 \x03(\v2!.icebath.plugins.hooks.v1.CheckedR\x06checks\")\n" +
 	"\rAcceptRequest\x12\x18\n" +

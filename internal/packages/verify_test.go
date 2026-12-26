@@ -52,6 +52,82 @@ func TestVerifyRepairStaysReadOnly(t *testing.T) {
 	}
 }
 
+// TestTheComputersOwnGitIsNotUnsupported verifies that git, which icebath runs from the computer itself everywhere but on Windows, is
+// listed and verified as the computer's own program with where it is, and that a computer without one is told how to install it.
+func TestTheComputersOwnGitIsNotUnsupported(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(RuntimeDirEnv, filepath.Join(dir, "runtime"))
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(dir)
+	t.Cleanup(func() { cfg.Close() })
+	h := New(cfg)
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.ProfileDir("default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(bin, "git")
+	if err := os.WriteFile(own, []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := bin
+	h.Spawning(func(*config.Config, map[string]string) map[string]string { return map[string]string{"PATH": path} })
+	git := func() Program {
+		t.Helper()
+		listed, err := h.List(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(listed, func(p Program) bool { return p.Name == Git })
+		if i < 0 {
+			t.Fatal("List does not list git")
+		}
+		return listed[i]
+	}
+	p, err := h.Package(Git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := CurrentTarget()
+	f, err := readFacts(h.store().root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		if got := git(); got.Standing == FromSystem || got.Standing == Unsupported {
+			t.Errorf("git on Windows is %v, want the PortableGit icebath installs", got.Standing)
+		}
+		return
+	}
+	if got := git(); got.Standing != FromSystem || got.System != own || got.Unsupported != "" || got.Lacking != "" {
+		t.Errorf("git = %+v, want the computer's own at %s", got, own)
+	}
+	if row := h.verifyOne(cfg, p, h.lock(), f, h.store(), target); row.Verdict != VerifiedSystem ||
+		row.Detail != "icebath uses the git installed on this computer at "+own+"." {
+		t.Errorf("verifying git = %+v, want the computer's own at %s", row, own)
+	}
+	path = ""
+	if got := git(); got.Standing != FromSystem || got.System != "" || got.Lacking != p.lacking() {
+		t.Errorf("git on a computer without one = %+v, want how to install it", got)
+	}
+	if row := h.verifyOne(cfg, p, h.lock(), f, h.store(), target); row.Verdict != VerifiedAbsent ||
+		row.Detail != "This computer does not have git, and icebath does not install its own copy. "+p.lacking() {
+		t.Errorf("verifying git on a computer without one = %+v, want it absent with how to install it", row)
+	}
+	if how, system := h.Lacking(Git); !system || how != p.lacking() {
+		t.Errorf("Lacking(git) = %q, %v, want how to install the computer's own", how, system)
+	}
+}
+
 // TestPackageFullNameAndAliasRouting verifies Windows package path classification and per-package alias path derivation.
 func TestPackageFullNameAndAliasRouting(t *testing.T) {
 	const full = "Contoso.SampleTool_1.2.3.0_x64__8wekyb3d8bbwe"

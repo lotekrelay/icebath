@@ -26,6 +26,15 @@ func TestConsentShowsTheCodeAnInterpreterRuns(t *testing.T) {
 	}
 }
 
+// TestConsentSplitsArgumentsWrittenAsALine verifies that the consent line splits arguments written as one line of text the way a shell
+// does, so an argument with spaces shows as one word and a secret among the arguments is masked.
+func TestConsentSplitsArgumentsWrittenAsALine(t *testing.T) {
+	got := launchTarget(map[string]any{"command": "server-a", "args": "--root '/srv/my dir' API_TOKEN=abc"})
+	if want := "server-a --root '/srv/my dir' API_TOKEN=***"; got == nil || got.Target != want {
+		t.Errorf("launchTarget() = %+v, want target %q", got, want)
+	}
+}
+
 func TestConsentKeepsCodeThroughNestedAndDeepWrappers(t *testing.T) {
 	deep := make([]any, 0, 1105)
 	for range 1100 {

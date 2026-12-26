@@ -45,6 +45,10 @@ type App struct {
 	Name, Title, About string
 	Status             string
 	Enabled, Ready     bool
+	// What the app lacks before it can connect and how to get it, empty when Ready, and whether turning the app on gets it, such as
+	// by a QR code to scan
+	Missing string
+	Links   bool
 	// Home is the default destination chat, or empty when none is set.
 	Home string
 	// Settings is the settings section that configures the app.
@@ -101,8 +105,9 @@ func (a *Apps) List(cfg *config.Config) []App {
 	}
 	var out []App
 	for _, platform := range a.gateway.Platforms(cfg) {
+		missing, links := gateway.Missing(cfg, platform)
 		app := App{Name: platform.Name, Title: platform.Title, About: platform.About, Enabled: cfg.GetBool(gatewayconfig.Enabled(platform.Name)),
-			Ready: platform.Ready == nil || platform.Ready(cfg), Home: cfg.GetString(gatewayconfig.Home(platform.Name)),
+			Ready: missing == "", Missing: missing, Links: links, Home: cfg.GetString(gatewayconfig.Home(platform.Name)),
 			Settings: gatewayconfig.Platform(platform.Name), Status: Off}
 		switch {
 		case gateway.Wanted(cfg, platform):
@@ -372,8 +377,8 @@ func (a *Apps) served(cfg *config.Config) map[string]bool {
 func (a *Apps) Signature(cfg *config.Config, apps []App, offers []Offer, notices []string) string {
 	sum := sha256.New()
 	for _, app := range apps {
-		fmt.Fprintf(sum, "app\x00%s\x00%s\x00%t\x00%t\x00%s\x00%s\x00%s\n", app.Name, app.Status, app.Enabled, app.Ready, app.Home,
-			app.Connection, app.Problem)
+		fmt.Fprintf(sum, "app\x00%s\x00%s\x00%t\x00%t\x00%s\x00%t\x00%s\x00%s\x00%s\n", app.Name, app.Status, app.Enabled, app.Ready,
+			app.Missing, app.Links, app.Home, app.Connection, app.Problem)
 	}
 	for _, e := range a.extensions.Installed(cfg) {
 		fmt.Fprintf(sum, "extension\x00%s\x00%t\x00%s\n", e.Name, e.On, e.Problem)

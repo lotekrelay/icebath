@@ -69,7 +69,7 @@ func sessionIn(t *testing.T, w *Worktrees, cfg *config.Config, dir string) *sess
 // ownedTree makes a worktree named name in s's repository for a new session working in it, and returns both.
 func ownedTree(t *testing.T, w *Worktrees, cfg *config.Config, s *scratch, name string) (Owned, *sessionsv1.Session) {
 	t.Helper()
-	made := w.create(t.Context(), cfg, s.dir, Request{Name: name, Started: true}, false, func(string) {})
+	made, _ := w.create(t.Context(), cfg, s.dir, Request{Name: name, Started: true}, false, func(string) {})
 	if made == nil {
 		t.Fatalf("create(%s) returned nil", name)
 	}
@@ -216,7 +216,7 @@ func TestEndedHandsTheTreeToTheSessionThatTookItsPlace(t *testing.T) {
 func TestFinishLeavesChangedTreesPending(t *testing.T) {
 	w, cfg, s := ownedRepo(t)
 	first, session := ownedTree(t, w, cfg, s, "first")
-	second := w.create(t.Context(), cfg, s.dir, Request{Name: "second", Session: session.GetId()}, false, func(string) {})
+	second, _ := w.create(t.Context(), cfg, s.dir, Request{Name: "second", Session: session.GetId()}, false, func(string) {})
 	if second == nil {
 		t.Fatal("create(second) returned nil")
 	}
@@ -283,7 +283,7 @@ func TestDeletedSessionsOwnNothing(t *testing.T) {
 // a branch an earlier worktree left stays.
 func TestAbandonRemovesTheTreeAndItsNewBranch(t *testing.T) {
 	w, cfg, s := ownedRepo(t)
-	fresh := w.create(t.Context(), cfg, s.dir, Request{Name: "fresh", Started: true}, false, func(string) {})
+	fresh, _ := w.create(t.Context(), cfg, s.dir, Request{Name: "fresh", Started: true}, false, func(string) {})
 	if fresh == nil {
 		t.Fatal("create(fresh) returned nil")
 	}
@@ -294,7 +294,7 @@ func TestAbandonRemovesTheTreeAndItsNewBranch(t *testing.T) {
 	s.branches(nil, []string{"icebath/fresh"})
 
 	s.point("refs/heads/icebath/earlier", s.commit("earlier work", s.git("rev-parse", "main"), time.Hour))
-	earlier := w.create(t.Context(), cfg, s.dir, Request{Name: "earlier", Started: true}, false, func(string) {})
+	earlier, _ := w.create(t.Context(), cfg, s.dir, Request{Name: "earlier", Started: true}, false, func(string) {})
 	if earlier == nil {
 		t.Fatal("create(earlier) returned nil")
 	}

@@ -44,3 +44,25 @@ func TestInstallFromReadsWhatTheTextNames(t *testing.T) {
 		}
 	}
 }
+
+// TestTheCatalogListsEachPetOnce checks that the catalog lists a pet submitted again under another name once, by its curated entry,
+// while pets with the same title from another author or from no named author stay, and ParseIndex keeps every entry installable.
+func TestTheCatalogListsEachPetOnce(t *testing.T) {
+	entries, err := ParseIndex([]byte(`{"pets": [
+		{"slug": "eddy", "displayName": "Eddy", "kind": "creature", "submittedBy": "Alex S.", "spritesheetUrl": "https://pets.example/eddy/s.webp"},
+		{"slug": "eddy-2", "displayName": "Eddy", "kind": "creature", "submittedBy": "alex s.",
+			"spritesheetUrl": "https://pets.example/curated/eddy-2/s.webp"},
+		{"slug": "eddy-3", "displayName": "Eddy", "kind": "creature", "submittedBy": "Sam", "spritesheetUrl": "https://pets.example/eddy-3/s.webp"},
+		{"slug": "cat", "displayName": "Cat", "spritesheetUrl": "https://pets.example/cat/s.webp"},
+		{"slug": "cat-2", "displayName": "Cat", "spritesheetUrl": "https://pets.example/cat-2/s.webp"}]}`))
+	if err != nil || len(entries) != 5 {
+		t.Fatalf("ParseIndex = %d entries, %v, want all 5", len(entries), err)
+	}
+	var names []string
+	for _, e := range Listed(entries) {
+		names = append(names, e.Name)
+	}
+	if got := strings.Join(names, " "); got != "eddy-2 eddy-3 cat cat-2" {
+		t.Errorf("Listed = %s, want eddy-2 eddy-3 cat cat-2", got)
+	}
+}

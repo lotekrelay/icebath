@@ -16,7 +16,7 @@ import (
 // stocked is a mock Store for testing Insights message and tool stat collection.
 type stocked struct {
 	Store
-	listed                   []*sessionsv1.Session
+	listed, unlisted         []*sessionsv1.Session
 	results                  map[string]map[string]int64
 	stored                   MessageStats
 	toolsFail, callsFail     bool
@@ -31,6 +31,10 @@ func (s *stocked) Bare(context.Context, *sessionsv1.Filter) ([]*sessionsv1.Sessi
 
 func (s *stocked) Usages(context.Context, []string) ([]insights.Row, error) {
 	return nil, nil
+}
+
+func (s *stocked) Unlisted(context.Context, string, time.Time) ([]*sessionsv1.Session, error) {
+	return s.unlisted, nil
 }
 
 func (s *stocked) ToolCalls(_ context.Context, ids []string) (map[string]int64, int, error) {
@@ -103,5 +107,38 @@ func TestInsightsCarryWhatIsStored(t *testing.T) {
 	}
 	if len(r.Results) != 0 || store.resultsAsked != nil || r.ToolsRead != 0 {
 		t.Fatalf("when ToolCalls fails: Results=%+v resultsAsked=%v ToolsRead=%d", r.Results, store.resultsAsked, r.ToolsRead)
+	}
+}
+
+// TestInsightsCountTheSegmentsUsageButNotAsSessions verifies that the segment a compression closed in the window adds its tokens,
+// messages and tool calls to the report and is read for message statistics, while only the listed session counts as a session, the
+// same way the usage analytics count them.
+func TestInsightsCountTheSegmentsUsageButNotAsSessions(t *testing.T) {
+	cfg, _ := filesIn(t)
+	now := time.Now()
+	store := &stocked{
+		listed: []*sessionsv1.Session{{Id: "tip", Source: "cli", Created: timestamppb.New(now), Messages: 2, ToolCalls: 1,
+			Usage: &sessionsv1.Usage{ApiCalls: 1, Input: 10, EstimatedCost: 0.5, CostStatus: insights.Estimated}}},
+		unlisted: []*sessionsv1.Session{{Id: "segment", Source: "cli", Created: timestamppb.New(now), Messages: 3, ToolCalls: 4,
+			Usage: &sessionsv1.Usage{ApiCalls: 2, Input: 5, EstimatedCost: 0.25, CostStatus: insights.Estimated}}},
+	}
+	// Two days keep both records in the window when the test runs across midnight.
+	r, err := (&Sessions{}).Insights(t.Context(), store, cfg, 2, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Sessions != 1 || r.Messages != 5 || r.ToolCalls != 5 || r.Usage.Input != 15 || r.Usage.Calls != 3 || r.Usage.Cost != 0.75 {
+		t.Fatalf("report = %d sessions, %d messages, %d tool calls, usage %+v; want 1 session, 5 messages, 5 tool calls, 15 input "+
+			"tokens over 3 calls costing 0.75", r.Sessions, r.Messages, r.ToolCalls, r.Usage)
+	}
+	at := slices.IndexFunc(r.PerDay, func(day insights.Tally) bool { return day.Name == now.Local().Format(time.DateOnly) })
+	if at < 0 || r.PerDay[at].Count != 1 || r.PerDay[at].Tokens != 15 || r.PerDay[at].ToolCalls != 5 || r.ActiveDays != 1 {
+		t.Fatalf("days = %+v, active days %d; want 1 session with 15 tokens and 5 tool calls on the only active day", r.PerDay, r.ActiveDays)
+	}
+	if len(r.Sources) != 1 || r.Sources[0].Count != 1 || r.Sources[0].Messages != 5 {
+		t.Fatalf("sources = %+v, want cli with 1 session and 5 messages", r.Sources)
+	}
+	if !slices.Equal(store.statsAsked, []string{"tip", "segment"}) {
+		t.Fatalf("message statistics read %v, want the session and its segment, newest first", store.statsAsked)
 	}
 }

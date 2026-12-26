@@ -128,7 +128,7 @@ func (v *Verbs) List(ctx context.Context, cfg *config.Config, bare bool) (*vault
 	}
 	for _, source := range sources {
 		response.Sources = append(response.Sources, &vaultv1.Source{Name: source.Name, DisplayName: source.Title, State: source.State,
-			Locked: source.Locked, Ready: source.Ready, Missing: source.Missing})
+			Locked: source.Locked, Ready: source.Ready, Missing: source.Missing, Needs: source.Needs})
 	}
 	for _, each := range vault.ItemFields() {
 		response.ItemFields = append(response.ItemFields, field(each))
@@ -214,7 +214,11 @@ func (v *Verbs) SetSource(cfg *config.Config, name string, on bool) (*vaultv1.Se
 	}
 	response.Note = title + " is in use. The agent fills its accounts, after it is unlocked when it needs to be."
 	for _, source := range v.vault.Sources(cfg) {
-		if source.Name == backend.Name && source.State == "missing" {
+		switch {
+		case source.Name != backend.Name:
+		case source.State == vault.SourceSetting:
+			response.Note = title + " is in use once a setting changes. " + strs.Full(source.Needs)
+		case source.State == vault.SourceMissing:
 			response.Note = title + " is in use once it is installed. " + strs.Full(cmp.Or(source.Missing, "Its program was not found."))
 		}
 	}

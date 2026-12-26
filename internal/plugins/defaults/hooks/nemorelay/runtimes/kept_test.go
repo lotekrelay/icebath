@@ -80,3 +80,25 @@ func TestProfileDeleteAndMoveRemoveExternalFilteredCopies(t *testing.T) {
 		t.Fatalf("source plugins file %s was removed by MoveProfile", external)
 	}
 }
+
+// Verify that while NeMo Relay is off the phase and the plugins say that it is off, that before a runtime runs the plugins say they
+// activate when it starts, and that a running runtime says its plugin activation.
+func TestThePhaseAndThePluginsSayWhenNeMoRelayIsOff(t *testing.T) {
+	stopped := Standing{Phase: Stopped}
+	if said := PhaseSaid(false, Stopped); said != "Off" {
+		t.Errorf("PhaseSaid(off) = %q, want Off", said)
+	}
+	if said := PluginsSaid(false, stopped); said != "NeMo Relay is off for this profile, so no plugin runs." {
+		t.Errorf("PluginsSaid(off) = %q, want no plugin running", said)
+	}
+	if said := PhaseSaid(true, Stopped); said != "Starts with the next message" {
+		t.Errorf("PhaseSaid(on, stopped) = %q, want it to start with the next message", said)
+	}
+	if said := PluginsSaid(true, stopped); said != "Plugins activate when the runtime starts." {
+		t.Errorf("PluginsSaid(on, stopped) = %q, want them activated at the start", said)
+	}
+	running := Standing{Phase: Running, Plugins: bridge.Activated{State: bridge.Disabled}}
+	if said := PluginsSaid(true, running); said != Plugged(running.Plugins) {
+		t.Errorf("PluginsSaid(on, running) = %q, want %q", said, Plugged(running.Plugins))
+	}
+}

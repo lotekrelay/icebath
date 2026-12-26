@@ -97,7 +97,8 @@ func Register(registry *gateway.Registry, offered *tools.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return len(tokens(cfg.GetString(slackconfig.BotToken))) > 0 && strings.TrimSpace(cfg.GetString(slackconfig.AppToken)) != ""
 		},
-		Connect: connect,
+		Requires: []string{slackconfig.BotToken, slackconfig.AppToken},
+		Connect:  connect,
 	})
 }
 

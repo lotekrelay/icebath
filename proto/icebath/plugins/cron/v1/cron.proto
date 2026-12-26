@@ -658,7 +658,8 @@ message Blueprint {
   // Title and description for a person.
   string title = 2;
   string description = 3;
-  // Category the blueprint is listed under, such as "daily".
+  // Category key that groups the blueprint in the catalog, such as "daily": a built-in key, a key an extension gives, or "general"
+  // for a blueprint without one.
   string category = 4;
   // Values the blueprint asks for.
   repeated Slot slots = 5;
@@ -668,6 +669,8 @@ message Blueprint {
   repeated string skills = 7;
   // Title of the extension that offers it, empty for built-in blueprints.
   string plugin = 8;
+  // The category in words for a person, such as "Daily" for daily or "Home lab" for home-lab.
+  string category_title = 9;
 }
 
 // Lists blueprints.
@@ -712,6 +715,8 @@ message Suggestion {
   // Schedule and prompt of the job it would create.
   string schedule = 5;
   string prompt = 6;
+  // The schedule in words, read in the profile's time zone, such as "At 08:00, every day.".
+  string meaning = 7;
 }
 
 // Lists pending suggestions.

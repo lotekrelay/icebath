@@ -8,10 +8,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -122,6 +124,16 @@ func rank(category string) (int, string) {
 		return idx, cat
 	}
 	return len(categoryOrder), cat
+}
+
+// CategoryTitle formats a blueprint category key for display (for example, "Daily" for daily and "Home lab" for home-lab), preserving
+// uppercase words and defaulting empty keys to "General".
+func CategoryTitle(category string) string {
+	words := strings.FieldsFunc(strings.TrimSpace(category), func(r rune) bool { return r == '-' || r == '_' || unicode.IsSpace(r) })
+	if len(words) == 0 {
+		return "General"
+	}
+	return strs.Capital(strings.Join(words, " "))
 }
 
 // Catalog returns every blueprint offered for cfg, built in and from plugins, grouped contiguously by category.
@@ -262,7 +274,7 @@ func matched(a, b []rune) int {
 }
 
 // BlueprintMeaning describes when a blueprint runs with its default values, such as "Every day at 08:00.".
-func BlueprintMeaning(cfg *config.Config, b runner.Blueprint) string {
+func BlueprintMeaning(said *lang.Language, cfg *config.Config, b runner.Blueprint) string {
 	schedule, _, err := fill(b, nil)
 	if err != nil {
 		return "On a schedule you choose."
@@ -272,7 +284,7 @@ func BlueprintMeaning(cfg *config.Config, b runner.Blueprint) string {
 		return "On a schedule you choose."
 	}
 	parsed.Hash = b.Key
-	return Explain(parsed, zone(cfg), 0).Meaning
+	return Explain(said, parsed, zone(cfg), 0).Meaning
 }
 
 // BlueprintSeed is the request the agent acts on to set a blueprint up conversationally: it asks for each slot one at a time, offering

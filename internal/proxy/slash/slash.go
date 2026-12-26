@@ -35,7 +35,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 		// SignInProxyService.Start and Choose do, and turning it off, which only takes the sign-in away, as Stop does.
 		Who: []slash.Who{
 			{Verbs: []string{"start", "stop", "upstream"}, Callers: slash.Clients, Host: true,
-				Because: "changes the sign-in proxy of the whole server"},
+				Because: "changes the sign-in proxy for the whole server"},
 			{Verbs: []string{"start", "upstream"}, Grant: server.CanLower,
 				Because: "shares your provider sign-in with apps on the server's computer"},
 		}}}
@@ -75,7 +75,7 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 	case slash.Helping(verb):
 		return help(), nil
 	case verb == "status" && len(given.Words) <= 1:
-		return strings.Join(c.verbs.Lines(call.Config, reveals(ctx, call)), "\n"), nil
+		return strings.Join(c.verbs.Lines(call.Config, reveals(ctx, call), proxyserver.Slashed), "\n"), nil
 	case verb == "start" && len(given.Words) <= 3, verb == "stop" && len(given.Words) == 1, verb == "upstream" && len(given.Words) == 2:
 		var lines []string
 		switch verb {
@@ -89,11 +89,11 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 				return "Turn the sign-in proxy on? " + proxyconfig.Notice + " Run /" + proxyconfig.Name + " start " +
 					strings.TrimSpace(upstream+" confirm") + " to turn it on.", nil
 			}
-			lines, err = c.verbs.Start(call.Config, upstream)
+			lines, err = c.verbs.Start(call.Config, upstream, proxyserver.Slashed)
 		case "stop":
 			lines, err = c.verbs.Stop(call.Config)
 		default:
-			lines, err = c.verbs.Choose(call.Config, given.Words[1])
+			lines, err = c.verbs.Choose(call.Config, given.Words[1], proxyserver.Slashed)
 		}
 		if err != nil {
 			return "", err

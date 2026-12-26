@@ -33,7 +33,7 @@ type commands struct {
 func Register(registry *slash.Registry, camofox *camofoxtools.Camofox) {
 	c := commands{camofox: camofox}
 	registry.Register(slash.Commands{{Name: "camofox", Usage: usage, Help: "Set up the Camofox browser server the agent browses with",
-		LocalOnly: true, Sessionless: true, ReadOnly: true, Run: c.run}})
+		LocalOnly: true, Sessionless: true, ReadOnly: true, Run: c.run, UiAction: slash.OpenView("camofox"), Shows: []string{"status"}}})
 }
 
 // run answers /camofox: the server's state when bare, or what its verb says.

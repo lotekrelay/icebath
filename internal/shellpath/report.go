@@ -44,7 +44,8 @@ const (
 type Item struct {
 	// The report section and the thing checked
 	Group, Title string
-	// The finding in a few words: a file or folder path, a path and the program it leads to, or a short state
+	// The finding in a few words: a file or folder path, a short state, or a path followed by " → " and the program it leads to when
+	// the path is a link or a script that starts another file
 	Value string
 	State State
 	// The finding and the way to fix it, in full sentences. Fix is empty when nothing needs doing
@@ -160,9 +161,44 @@ func (s *ShellPath) Folders(ctx context.Context) []string {
 	return kept
 }
 
-// runs reports whether cmd leads to program.
+// runs reports whether cmd leads to program: to its path, or to another name of its file, a hard link or a path that differs from it in
+// case on a file system that ignores case.
 func runs(cmd, program string) bool {
-	return program != "" && fsx.Resolved(install.Leads(cmd)) == fsx.Resolved(program)
+	if program == "" {
+		return false
+	}
+	leads := fsx.Resolved(install.Leads(cmd))
+	if leads == fsx.Resolved(program) {
+		return true
+	}
+	at, err := os.Stat(leads)
+	if err != nil {
+		return false
+	}
+	own, err := os.Stat(program)
+	return err == nil && os.SameFile(at, own)
+}
+
+// shown returns cmd, with the program it leads to after an arrow when cmd is a link or a script that starts another file.
+func shown(cmd string) string {
+	leads := install.Leads(cmd)
+	if info, err := os.Lstat(cmd); (err == nil && info.Mode()&os.ModeSymlink != 0) || leads != fsx.Resolved(cmd) {
+		return cmd + " → " + leads
+	}
+	return cmd
+}
+
+// another says what cmd runs when that is not this server's program: another icebath install, with its version when its build tells
+// it, or a program other than icebath.
+func another(cmd string) string {
+	build, err := install.Read(install.Leads(cmd))
+	switch {
+	case err != nil:
+		return "a program other than icebath"
+	case build.Version != "":
+		return "another icebath install, version " + build.Version
+	}
+	return "another icebath install"
 }
 
 // folder returns the folder shells need on PATH to find this server's icebath program, or "" when there is no such program.
@@ -189,9 +225,13 @@ func (s *ShellPath) Report(ctx context.Context) Report {
 		add(Item{Group: GroupIcebath, Title: "Program", Value: "Unknown", State: Bad, Key: "program",
 			Detail: "icebath could not find its own program's path, so it cannot put the program on PATH."})
 	case l.program == "":
-		add(Item{Group: GroupIcebath, Title: "Program", Value: l.in.Program, State: Note, Key: "embedded",
-			Detail: "This server runs inside " + filepath.Base(l.in.Program) + ", which is another program than icebath, so shells " +
-				"cannot find an icebath program for this server."})
+		base := filepath.Base(l.in.Program)
+		detail := "This server runs inside " + base + ", which is another program than icebath, so shells cannot find an icebath program " +
+			"for this server."
+		if strings.EqualFold(strings.TrimSuffix(base, ".exe"), "icebath") {
+			detail = "This server runs inside another program, so shells cannot find an icebath program for this server."
+		}
+		add(Item{Group: GroupIcebath, Title: "Program", Value: l.in.Program, State: Note, Key: "embedded", Detail: detail})
 	default:
 		item := Item{Group: GroupIcebath, Title: "Program", Value: l.program, State: Note, Key: "program"}
 		if said := l.in.Said(); said != "" {
@@ -222,15 +262,23 @@ func (s *ShellPath) Report(ctx context.Context) Report {
 
 // command checks the first icebath on PATH, the others after it and the icebath link in the bin folder.
 func (s *ShellPath) command(l look, add func(Item)) {
+	// Setting up the shell path leaves a program other than icebath at the link in place, and the link's folder on PATH would run it.
+	foreign := l.link != "" && !l.stewarded && !runs(l.link, l.program) && !install.Replaceable(l.link)
+	moved := ""
+	if foreign {
+		moved = "Move " + l.link + " out of " + l.bin + ", then set up the shell path."
+	}
 	// SetUp writes these files to link icebath into its folder and to put that folder on PATH.
 	var files []string
-	if l.link != "" && !l.stewarded && !runs(l.link, l.program) {
-		files = append(files, l.link)
+	if !foreign {
+		if l.link != "" && !l.stewarded && !runs(l.link, l.program) {
+			files = append(files, l.link)
+		}
+		files = append(files, pathFiles(l, l.folder())...)
 	}
-	files = append(files, pathFiles(l, l.folder())...)
 	switch {
 	case len(l.commands) == 0:
-		item := Item{Group: GroupIcebath, Title: "On PATH", Value: "Not found", State: Bad, Key: "missing",
+		item := Item{Group: GroupIcebath, Title: "On PATH", Value: "Not found", State: Bad, Key: "missing", Fix: moved,
 			Detail: "This server's PATH has no folder with icebath in it, so shells started the same way cannot run icebath by name."}
 		if len(files) > 0 {
 			item.Repairs, item.Files = true, files
@@ -241,18 +289,23 @@ func (s *ShellPath) command(l look, add func(Item)) {
 		add(Item{Group: GroupIcebath, Title: "On PATH", Value: l.commands[0], State: Good, Key: "found",
 			Detail: "The first icebath on PATH is this server's program."})
 	default:
-		other := install.Leads(l.commands[0])
-		item := Item{Group: GroupIcebath, Title: "On PATH", Value: l.commands[0] + " → " + other, State: Warn, Key: "other",
-			Detail: "The first icebath on PATH runs another program."}
+		first := l.commands[0]
+		item := Item{Group: GroupIcebath, Title: "On PATH", Value: shown(first), State: Warn, Key: "other", Fix: moved,
+			Detail: "The first icebath on PATH is " + another(first) + ", and this server runs " + l.program + "."}
 		// On Windows the system PATH comes before the user PATH, so when this program is on PATH already, behind the other one, putting
 		// its folder first in the user PATH changes nothing.
 		later := slices.ContainsFunc(l.commands, func(cmd string) bool { return runs(cmd, l.program) })
-		if len(files) > 0 && (!later || runtime.GOOS != "windows") {
+		switch {
+		case foreign:
+		case len(files) > 0 && (!later || runtime.GOOS != "windows"):
 			item.Repairs, item.Files = true, files
-			item.Fix = "Set up the shell path to put " + l.folder() + " ahead of it in your shells' PATH. Remove " + other +
-				" if you do not need it."
-		} else {
-			item.Fix = "Remove " + other + ", or put " + l.folder() + " ahead of " + filepath.Dir(l.commands[0]) + " on PATH."
+			item.Fix = "Set up the shell path to put " + l.folder() + " ahead of " + filepath.Dir(first) + " in your shells' PATH. Remove " +
+				first + " if you do not need it."
+			if sameFolder(filepath.Dir(first), l.folder()) {
+				item.Fix = "Set up the shell path to point " + first + " at " + l.program + "."
+			}
+		default:
+			item.Fix = "Remove " + first + ", or put " + l.folder() + " ahead of " + filepath.Dir(first) + " on PATH."
 		}
 		add(item)
 	}
@@ -260,8 +313,8 @@ func (s *ShellPath) command(l look, add func(Item)) {
 		if runs(cmd, l.program) {
 			continue
 		}
-		add(Item{Group: GroupIcebath, Title: "Another icebath", Value: cmd + " → " + install.Leads(cmd), State: Note, Key: "shadow:" + cmd,
-			Detail: "It comes later on PATH than the first icebath, so shells run it only by its full path."})
+		add(Item{Group: GroupIcebath, Title: "Another icebath", Value: shown(cmd), State: Note, Key: "shadow:" + cmd,
+			Detail: "It is " + another(cmd) + ". It comes later on PATH than the first icebath, so shells run it only by its full path."})
 	}
 	if l.link == "" || l.stewarded {
 		return
@@ -280,12 +333,20 @@ func (s *ShellPath) command(l look, add func(Item)) {
 		add(Item{Group: GroupIcebath, Title: "Link", Value: l.link, State: Bad, Repairs: true, Key: "link",
 			Detail: "It leads to " + target + ", which does not exist.", Fix: "Set up the shell path to point it at " + l.program + ".",
 			Files: []string{l.link}})
+	case info.IsDir():
+		add(Item{Group: GroupIcebath, Title: "Link", Value: l.link, State: Warn, Key: "link", Fix: moved,
+			Detail: "It is a folder, so icebath cannot link itself there."})
 	default:
-		other := install.Leads(l.link)
-		add(Item{Group: GroupIcebath, Title: "Link", Value: l.link + " → " + other, State: Warn, Repairs: true, Key: "link",
-			Detail: "It leads to another program.",
-			Fix:    "Set up the shell path to point it at " + l.program + ", which happens only when " + other + " is an icebath program.",
-			Files:  []string{l.link}})
+		item := Item{Group: GroupIcebath, Title: "Link", Value: shown(l.link), State: Warn, Key: "link", Fix: moved,
+			Detail: "It is not a link but " + another(l.link) + "."}
+		if info.Mode()&os.ModeSymlink != 0 {
+			item.Detail = "It leads to " + another(l.link) + "."
+		}
+		if !foreign {
+			item.Repairs, item.Files = true, []string{l.link}
+			item.Fix = "Set up the shell path to point it at " + l.program + "."
+		}
+		add(item)
 	}
 }
 

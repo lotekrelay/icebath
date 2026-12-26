@@ -19,7 +19,8 @@ func Register(registry *slash.Slash, verbs *server.Verbs) {
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: "update", UiAction: slash.OpenView("update"), Usage: "[check|plan|channel|channels|history|show|settle|fleet|restart|id] [--yes] [--force] [--channel <name>] ...",
-			Help: "Update icebath to the latest build on its channel", Run: c.update},
+			Help: "Update icebath to the latest build on its channel", Run: c.update,
+			Shows: []string{"check", "plan", "channel", "channels", "history", "show", "fleet", "id"}, ShowsNot: []string{"channel * ..."}},
 	}
 }
 

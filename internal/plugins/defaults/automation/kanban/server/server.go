@@ -355,8 +355,8 @@ func movesOf(task board.Task, open int, live bool, lane string) []*kanbanv1.Move
 
 // moveOf converts a board move into its protobuf form.
 func moveOf(move board.Move, stops bool) *kanbanv1.Move {
-	out := &kanbanv1.Move{Verb: move.Verb, To: move.To, About: move.About, Asks: move.Asks, Reason: move.Reason, Until: move.Until,
-		Stops: stops, ReasonRequired: move.Needs, Reviewer: move.Reviewer, Result: move.Result, Metadata: move.Metadata,
+	out := &kanbanv1.Move{Verb: move.Verb, Title: move.Title, To: move.To, About: move.About, Asks: move.Asks, Reason: move.Reason,
+		Until: move.Until, Stops: stops, ReasonRequired: move.Needs, Reviewer: move.Reviewer, Result: move.Result, Metadata: move.Metadata,
 		DryRun: move.DryRun, Sources: slices.Clone(move.From)}
 	for _, kind := range move.Kinds {
 		out.Kinds = append(out.Kinds, &kanbanv1.Choice{Value: kind.Value, Title: kind.Title, About: kind.About})

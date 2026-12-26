@@ -30,6 +30,8 @@ func Register(registry *slash.Registry, told status.Registrant, verbs *providers
 	// A change of the providers holds the caller as ProviderService holds the same change.
 	command.Who = []slash.Who{{Verbs: []string{"add", "connect", "address", "enable", "disable", "timeouts", "limits"}, Callers: slash.Clients,
 		Grant: server.CanLower, Because: "changes the providers of the profile"}}
+	// A change answers with what it did and asks for no view. Every other call only searches the providers the view shows.
+	command.ShowsNot = []string{"add ...", "connect ...", "address ...", "enable ...", "disable ...", "timeouts ...", "limits ..."}
 	command.Run = func(ctx context.Context, call *slash.Call) (string, error) {
 		said, changed, err := change(ctx, call, verbs)
 		if changed {

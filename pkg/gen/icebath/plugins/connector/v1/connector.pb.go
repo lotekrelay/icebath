@@ -10,6 +10,7 @@ import (
 	_ "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/options/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -74,8 +75,8 @@ type Account struct {
 	UserId string `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	// Display name the connector reports for the account, or empty.
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	// When the account was linked, as the connector reports it, or empty.
-	LinkedAt      string `protobuf:"bytes,3,opt,name=linked_at,json=linkedAt,proto3" json:"linked_at,omitempty"`
+	// When the account was linked, as the connector reports it, or unset when the connector does not say.
+	LinkedAt      *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=linked_at,json=linkedAt,proto3" json:"linked_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -124,11 +125,11 @@ func (x *Account) GetName() string {
 	return ""
 }
 
-func (x *Account) GetLinkedAt() string {
+func (x *Account) GetLinkedAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.LinkedAt
 	}
-	return ""
+	return nil
 }
 
 // One chat app the connector fronts for this agent.
@@ -487,8 +488,8 @@ type RequestLinkResponse struct {
 	// One-time link code, and the message to send the shared bot to redeem it.
 	Code    string `protobuf:"bytes,2,opt,name=code,proto3" json:"code,omitempty"`
 	Command string `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`
-	// Expiry the connector reported for the code, or empty.
-	ExpiresAt string `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	// When the code expires, as the connector reports it, or unset when the connector does not say.
+	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
 	// Address that opens a direct chat with the shared bot, or empty.
 	BotUrl        string `protobuf:"bytes,5,opt,name=bot_url,json=botUrl,proto3" json:"bot_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -546,11 +547,11 @@ func (x *RequestLinkResponse) GetCommand() string {
 	return ""
 }
 
-func (x *RequestLinkResponse) GetExpiresAt() string {
+func (x *RequestLinkResponse) GetExpiresAt() *timestamppb.Timestamp {
 	if x != nil {
 		return x.ExpiresAt
 	}
-	return ""
+	return nil
 }
 
 func (x *RequestLinkResponse) GetBotUrl() string {
@@ -892,13 +893,13 @@ var File_icebath_plugins_connector_v1_connector_proto protoreflect.FileDescripto
 
 const file_icebath_plugins_connector_v1_connector_proto_rawDesc = "" +
 	"\n" +
-	",icebath/plugins/connector/v1/connector.proto\x12\x1cicebath.plugins.connector.v1\x1a icebath/options/v1/options.proto\")\n" +
+	",icebath/plugins/connector/v1/connector.proto\x12\x1cicebath.plugins.connector.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a icebath/options/v1/options.proto\")\n" +
 	"\rStatusRequest\x12\x18\n" +
-	"\aprofile\x18\x01 \x01(\tR\aprofile\"S\n" +
+	"\aprofile\x18\x01 \x01(\tR\aprofile\"o\n" +
 	"\aAccount\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
-	"\tlinked_at\x18\x03 \x01(\tR\blinkedAt\"\xb1\x03\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x127\n" +
+	"\tlinked_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\blinkedAt\"\xb1\x03\n" +
 	"\x03App\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x17\n" +
@@ -934,13 +935,13 @@ const file_icebath_plugins_connector_v1_connector_proto_rawDesc = "" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\x12\x1a\n" +
 	"\bplatform\x18\x02 \x01(\tR\bplatform\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x03 \x01(\tR\trequestId\"\x97\x01\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\"\xb3\x01\n" +
 	"\x13RequestLinkResponse\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\tR\x04code\x12\x18\n" +
-	"\acommand\x18\x03 \x01(\tR\acommand\x12\x1d\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x129\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\tR\texpiresAt\x12\x17\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x17\n" +
 	"\abot_url\x18\x05 \x01(\tR\x06botUrl\"@\n" +
 	"\x10LinkStateRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\x12\x12\n" +
@@ -985,37 +986,40 @@ func file_icebath_plugins_connector_v1_connector_proto_rawDescGZIP() []byte {
 
 var file_icebath_plugins_connector_v1_connector_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_icebath_plugins_connector_v1_connector_proto_goTypes = []any{
-	(*StatusRequest)(nil),       // 0: icebath.plugins.connector.v1.StatusRequest
-	(*Account)(nil),             // 1: icebath.plugins.connector.v1.Account
-	(*App)(nil),                 // 2: icebath.plugins.connector.v1.App
-	(*StatusResponse)(nil),      // 3: icebath.plugins.connector.v1.StatusResponse
-	(*RequestLinkRequest)(nil),  // 4: icebath.plugins.connector.v1.RequestLinkRequest
-	(*RequestLinkResponse)(nil), // 5: icebath.plugins.connector.v1.RequestLinkResponse
-	(*LinkStateRequest)(nil),    // 6: icebath.plugins.connector.v1.LinkStateRequest
-	(*LinkStateResponse)(nil),   // 7: icebath.plugins.connector.v1.LinkStateResponse
-	(*UnlinkRequest)(nil),       // 8: icebath.plugins.connector.v1.UnlinkRequest
-	(*UnlinkResponse)(nil),      // 9: icebath.plugins.connector.v1.UnlinkResponse
-	(*CommandRequest)(nil),      // 10: icebath.plugins.connector.v1.CommandRequest
-	(*CommandResponse)(nil),     // 11: icebath.plugins.connector.v1.CommandResponse
+	(*StatusRequest)(nil),         // 0: icebath.plugins.connector.v1.StatusRequest
+	(*Account)(nil),               // 1: icebath.plugins.connector.v1.Account
+	(*App)(nil),                   // 2: icebath.plugins.connector.v1.App
+	(*StatusResponse)(nil),        // 3: icebath.plugins.connector.v1.StatusResponse
+	(*RequestLinkRequest)(nil),    // 4: icebath.plugins.connector.v1.RequestLinkRequest
+	(*RequestLinkResponse)(nil),   // 5: icebath.plugins.connector.v1.RequestLinkResponse
+	(*LinkStateRequest)(nil),      // 6: icebath.plugins.connector.v1.LinkStateRequest
+	(*LinkStateResponse)(nil),     // 7: icebath.plugins.connector.v1.LinkStateResponse
+	(*UnlinkRequest)(nil),         // 8: icebath.plugins.connector.v1.UnlinkRequest
+	(*UnlinkResponse)(nil),        // 9: icebath.plugins.connector.v1.UnlinkResponse
+	(*CommandRequest)(nil),        // 10: icebath.plugins.connector.v1.CommandRequest
+	(*CommandResponse)(nil),       // 11: icebath.plugins.connector.v1.CommandResponse
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_icebath_plugins_connector_v1_connector_proto_depIdxs = []int32{
-	1,  // 0: icebath.plugins.connector.v1.App.accounts:type_name -> icebath.plugins.connector.v1.Account
-	2,  // 1: icebath.plugins.connector.v1.StatusResponse.apps:type_name -> icebath.plugins.connector.v1.App
-	0,  // 2: icebath.plugins.connector.v1.ConnectorService.Status:input_type -> icebath.plugins.connector.v1.StatusRequest
-	4,  // 3: icebath.plugins.connector.v1.ConnectorService.RequestLink:input_type -> icebath.plugins.connector.v1.RequestLinkRequest
-	6,  // 4: icebath.plugins.connector.v1.ConnectorService.LinkState:input_type -> icebath.plugins.connector.v1.LinkStateRequest
-	8,  // 5: icebath.plugins.connector.v1.ConnectorService.Unlink:input_type -> icebath.plugins.connector.v1.UnlinkRequest
-	10, // 6: icebath.plugins.connector.v1.ConnectorService.Command:input_type -> icebath.plugins.connector.v1.CommandRequest
-	3,  // 7: icebath.plugins.connector.v1.ConnectorService.Status:output_type -> icebath.plugins.connector.v1.StatusResponse
-	5,  // 8: icebath.plugins.connector.v1.ConnectorService.RequestLink:output_type -> icebath.plugins.connector.v1.RequestLinkResponse
-	7,  // 9: icebath.plugins.connector.v1.ConnectorService.LinkState:output_type -> icebath.plugins.connector.v1.LinkStateResponse
-	9,  // 10: icebath.plugins.connector.v1.ConnectorService.Unlink:output_type -> icebath.plugins.connector.v1.UnlinkResponse
-	11, // 11: icebath.plugins.connector.v1.ConnectorService.Command:output_type -> icebath.plugins.connector.v1.CommandResponse
-	7,  // [7:12] is the sub-list for method output_type
-	2,  // [2:7] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	12, // 0: icebath.plugins.connector.v1.Account.linked_at:type_name -> google.protobuf.Timestamp
+	1,  // 1: icebath.plugins.connector.v1.App.accounts:type_name -> icebath.plugins.connector.v1.Account
+	2,  // 2: icebath.plugins.connector.v1.StatusResponse.apps:type_name -> icebath.plugins.connector.v1.App
+	12, // 3: icebath.plugins.connector.v1.RequestLinkResponse.expires_at:type_name -> google.protobuf.Timestamp
+	0,  // 4: icebath.plugins.connector.v1.ConnectorService.Status:input_type -> icebath.plugins.connector.v1.StatusRequest
+	4,  // 5: icebath.plugins.connector.v1.ConnectorService.RequestLink:input_type -> icebath.plugins.connector.v1.RequestLinkRequest
+	6,  // 6: icebath.plugins.connector.v1.ConnectorService.LinkState:input_type -> icebath.plugins.connector.v1.LinkStateRequest
+	8,  // 7: icebath.plugins.connector.v1.ConnectorService.Unlink:input_type -> icebath.plugins.connector.v1.UnlinkRequest
+	10, // 8: icebath.plugins.connector.v1.ConnectorService.Command:input_type -> icebath.plugins.connector.v1.CommandRequest
+	3,  // 9: icebath.plugins.connector.v1.ConnectorService.Status:output_type -> icebath.plugins.connector.v1.StatusResponse
+	5,  // 10: icebath.plugins.connector.v1.ConnectorService.RequestLink:output_type -> icebath.plugins.connector.v1.RequestLinkResponse
+	7,  // 11: icebath.plugins.connector.v1.ConnectorService.LinkState:output_type -> icebath.plugins.connector.v1.LinkStateResponse
+	9,  // 12: icebath.plugins.connector.v1.ConnectorService.Unlink:output_type -> icebath.plugins.connector.v1.UnlinkResponse
+	11, // 13: icebath.plugins.connector.v1.ConnectorService.Command:output_type -> icebath.plugins.connector.v1.CommandResponse
+	9,  // [9:14] is the sub-list for method output_type
+	4,  // [4:9] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_icebath_plugins_connector_v1_connector_proto_init() }

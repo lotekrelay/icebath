@@ -28,7 +28,7 @@ import (
 const AllowlistFile = "shell-hooks-allowlist.json"
 
 // scripts lists file extensions recognized as hook scripts.
-var scripts = []string{".sh", ".bash", ".zsh", ".fish", ".py", ".pyw", ".rb", ".pl", ".lua", ".js", ".mjs", ".cjs", ".ts"}
+var scripts = []string{".sh", ".bash", ".zsh", ".fish", ".py", ".pyw", ".rb", ".pl", ".lua", ".js", ".mjs", ".cjs", ".ts", ".ps1"}
 
 // pair identifies a hook approval by event and command. When the command references env vars, the expanded command digest follows a null
 // byte so approvals never store expanded secret values.
@@ -118,7 +118,7 @@ func matches(item any, event *string, command string) bool {
 	return ok && (event == nil || consent.event == *event) && consent.command == command
 }
 
-// errUnsaved is what save returns when the allowlist file cannot be written, so the change holds in memory alone.
+// errUnsaved is returned by save when the allowlist file cannot be written, leaving the change in memory only.
 var errUnsaved = errors.New("the shell hook allowlist could not be written")
 
 // save writes the allowlist file with mode 0600, logging a warning and returning errUnsaved if the filesystem refuses the write.
@@ -424,16 +424,212 @@ func Script(command string) string {
 	return path
 }
 
-// Runnable reports whether the command target file exists and has the required execute or read permissions.
-func Runnable(command string) bool {
-	path := script(command)
-	expanded := fsx.ExpandHome(path)
-	if path == "" || !fsx.IsFile(expanded) {
-		return false
+// Unrunnable explains why a hook command cannot start in cfg's profile, returning "" when it can. written is the configured command
+// with ${NAME} placeholders, command is its expanded form, and env is the profile hook environment (Environ). When the invoked program
+// is a known script interpreter, script arguments must exist and be readable. Error messages quote words in their written form so
+// expanded values are never revealed.
+func (r *Registrant) Unrunnable(cfg *config.Config, env map[string]string, written, command string) string {
+	argv, err := argvOf(command)
+	switch {
+	case err != nil:
+		return "The command has an unclosed quote or trailing escape. Fix the syntax and try again."
+	case len(argv) == 0:
+		return "The hook has no command. Give it the command to run."
 	}
-	words, err := strs.Shell(command)
+	words, _ := strs.Shell(written)
+	// writtenAt returns the written form of the word at i, and false when the written words do not line up with the words that run.
+	writtenAt := func(i int) (string, bool) {
+		if i < len(words) && (len(words) == len(argv) || i == 0 && !strings.Contains(words[0], "${")) {
+			return words[i], true
+		}
+		return "", false
+	}
+	dir := cfg.ProfileDir(cfg.Profile())
+	first, known := writtenAt(0)
+	shown, program := written, "the program the command starts"
+	if known {
+		shown, program = first, "the program "+first
+	}
+	prefix, err := r.interpreter(context.Background(), argv, shown, env)
 	if err != nil {
+		return strs.Full(err.Error())
+	}
+	if len(prefix) == 0 {
+		if why := launchable(argv[0], program, dir, env); why != "" {
+			return why
+		}
+	}
+	if interpreter, start, ok := scriptArgs(argv); ok {
+		for i := start; i < len(argv); i++ {
+			word := argv[i]
+			if inlineEval(interpreter, word) {
+				break
+			}
+			if !scripted(word) {
+				continue
+			}
+			script := "the script the command passes to its program"
+			if at, known := writtenAt(i); known {
+				script = "the script " + at
+			}
+			if why := readable(word, script, dir); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
+// interpreterName normalizes a command token to its lowercase binary basename without a Windows executable suffix.
+func interpreterName(word string) string {
+	base := word
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	base = strings.ToLower(base)
+	for _, ext := range []string{".exe", ".cmd", ".bat"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return base
+}
+
+// isInterpreter reports whether name is a known script interpreter binary.
+func isInterpreter(name string) bool {
+	switch name {
+	case "sh", "bash", "zsh", "dash", "fish", "ash", "ksh", "mksh", "csh", "tcsh",
+		"python", "python2", "python3", "py", "pypy", "pypy3",
+		"node", "nodejs", "bun", "deno", "tsx", "ts-node",
+		"ruby", "perl", "php", "lua", "luajit",
+		"pwsh", "powershell", "cmd":
+		return true
+	}
+	for _, prefix := range []string{"python", "ruby", "perl", "php", "lua"} {
+		if rest, ok := strings.CutPrefix(name, prefix); ok && len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
+// scriptArgs returns the normalized interpreter name and argument start index when argv invokes a known script interpreter,
+// unwrapping env prefixes, flags, and KEY=VALUE assignments.
+func scriptArgs(argv []string) (string, int, bool) {
+	if len(argv) < 2 {
+		return "", 0, false
+	}
+	prog := 0
+	if interpreterName(argv[0]) == "env" {
+		i := 1
+		for i < len(argv) {
+			arg := argv[i]
+			switch {
+			case arg == "--":
+				i++
+				goto resolved
+			case arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir":
+				i += 2
+			case strings.HasPrefix(arg, "-"):
+				i++
+			case strings.Contains(arg, "="):
+				i++
+			default:
+				goto resolved
+			}
+		}
+	resolved:
+		if i >= len(argv) {
+			return "", 0, false
+		}
+		prog = i
+	}
+	name := interpreterName(argv[prog])
+	if !isInterpreter(name) {
+		return "", 0, false
+	}
+	return name, prog + 1, true
+}
+
+// inlineEval reports whether arg instructs interpreter to execute inline code rather than a script file.
+func inlineEval(interpreter, arg string) bool {
+	lower := strings.ToLower(arg)
+	switch interpreter {
+	case "sh", "bash", "zsh", "dash", "fish", "ash", "ksh", "mksh", "csh", "tcsh":
+		return lower == "-c"
+	case "node", "nodejs", "bun", "deno", "tsx", "ts-node":
+		return lower == "-e" || lower == "--eval" || lower == "-p" || lower == "--print"
+	case "ruby", "perl", "lua", "luajit":
+		return lower == "-e"
+	case "php":
+		return lower == "-r"
+	case "pwsh", "powershell":
+		return lower == "-c" || lower == "-command" || lower == "-e" || lower == "-ec" || lower == "-encodedcommand"
+	case "cmd":
+		return lower == "/c" || lower == "/k"
+	}
+	if strings.HasPrefix(interpreter, "python") || interpreter == "py" || strings.HasPrefix(interpreter, "pypy") {
+		return lower == "-c" || lower == "-m"
+	}
+	if strings.HasPrefix(interpreter, "ruby") || strings.HasPrefix(interpreter, "perl") || strings.HasPrefix(interpreter, "lua") {
+		return lower == "-e"
+	}
+	if strings.HasPrefix(interpreter, "php") {
+		return lower == "-r"
+	}
+	return false
+}
+
+// launchable explains why path, the first word a hook command runs, cannot start, returning "" when it can. A path with separators is
+// resolved relative to dir, and a bare command name is searched on env PATH.
+func launchable(path, program, dir string, env map[string]string) string {
+	placed := strings.ContainsAny(path, `/\`)
+	if placed && !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	found, err := executable(path, env)
+	switch {
+	case errors.Is(err, fs.ErrPermission):
+		return strs.Capital(program) + " on the PATH is not executable. " + execFix() + ", or put an executable program " +
+			"with that name first on the PATH."
+	case err != nil && !placed:
+		return strs.Capital(program) + " is not on the PATH a hook in this profile gets. Install it, or write its full path in the command."
+	case err != nil:
+		return strs.Capital(program) + " does not exist. Fix its path in the command."
+	}
+	info, err := os.Stat(found)
+	switch {
+	case err != nil:
+		return strs.Capital(program) + " does not exist. Fix its path in the command."
+	case info.IsDir():
+		return strs.Capital(program) + " is a folder. Fix the path in the command."
+	case !usable(found, true):
+		return strs.Capital(program) + " is not executable. " + execFix() + ", or start it with the interpreter it needs, " +
+			"such as bash or python3."
+	}
+	return ""
+}
+
+// scripted reports whether word has a script file extension, such as .py, and is not a web address.
+func scripted(word string) bool {
+	lower := strings.ToLower(word)
+	if strings.Contains(lower, "://") {
 		return false
 	}
-	return usable(expanded, len(words) > 0 && words[0] == path)
+	return slices.ContainsFunc(scripts, func(suffix string) bool { return strings.HasSuffix(lower, suffix) })
+}
+
+// readable explains why a script file argument cannot be read, returning "" when it can. Relative paths resolve against dir.
+func readable(path, script, dir string) string {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	info, err := os.Stat(path)
+	switch {
+	case err != nil:
+		return strs.Capital(script) + " does not exist. Fix its path in the command."
+	case !info.Mode().IsRegular():
+		return strs.Capital(script) + " is not a file. Fix its path in the command."
+	case !usable(path, false):
+		return strs.Capital(script) + " cannot be read. " + readFix() + "."
+	}
+	return ""
 }

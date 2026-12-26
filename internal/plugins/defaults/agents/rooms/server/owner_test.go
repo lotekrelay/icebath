@@ -139,8 +139,8 @@ func ownerCopy(t *testing.T, v *Verbs, id, name string) {
 	t.Helper()
 	maple, helper, _ := testSeats()
 	_, err := v.store.Ingest(t.Context(), room.Pushed{Room: id, Name: name, Members: []room.Member{maple, helper}, Authority: "install:home",
-		Epoch: 1, Latest: 1, Events: []room.Event{{Room: id, Seq: 1, ID: "system:room-created", Actor: room.Actor{Kind: room.ActorSystem,
-			ID: "room-control"}, Epoch: 1, Payload: room.Creation{Name: name, Members: []string{maple.ID, helper.ID}}, At: testAt}},
+		Epoch: 1, Latest: 1, Events: []room.Event{{Room: id, Seq: 1, ID: "system:room-created", Actor: room.Actor{Kind: room.ActorUser,
+			ID: "local"}, Epoch: 1, Payload: room.Creation{Name: name, Members: []string{maple.ID, helper.ID}}, At: testAt}},
 		Home: "home", Label: "Home", Profile: "default"})
 	testFine(t, "ingesting replica "+id, err)
 }

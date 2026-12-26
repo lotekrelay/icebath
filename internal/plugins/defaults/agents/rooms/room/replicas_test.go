@@ -27,7 +27,7 @@ func testSent(seq int64, id string, actor Actor, epoch int64, payload Payload) E
 
 // testMade returns the initial room creation event for room id.
 func testMade(id string) Event {
-	return testSent(1, "system:room-created", system(), 1, Creation{Name: "Shared " + id, Members: []string{"ann", "bob"}})
+	return testSent(1, "system:room-created", user(), 1, Creation{Name: "Shared " + id, Members: []string{"ann", "bob"}})
 }
 
 // testSaid returns a user message event at seq and epoch 1.
@@ -89,16 +89,16 @@ func TestIngestRefusesWhatAHomeNeverWrites(t *testing.T) {
 		{"host event by wrong host", 1, []Event{testMade("foreign"), testSent(2, "h", Actor{Kind: ActorHost, ID: "install:other"}, 1,
 			Halt{Cancel: "h"})}, 1,
 			"Host event 2 sent for room foreign is authored by install:other, but install:home hosts the room at epoch 1."},
-		{"system event with wrong actor", 1, []Event{testMade("forged"), testSent(2, "n", Actor{Kind: ActorSystem, ID: "someone"}, 1,
-			Renaming{Name: "New"})}, 1, "System event 2 sent for room forged has an invalid actor."},
+		{"room change by no person", 1, []Event{testMade("forged"), testSent(2, "n", Actor{Kind: ActorSystem, ID: "someone"}, 1,
+			Renaming{Name: "New"})}, 1, "A room.renamed event requires actor kind user; event 2 sent for room forged is invalid."},
 		{"authority loss event", 1, []Event{testMade("lost"), testSent(2, lossID(2), handover(), 1, Loss{Previous: "install:home",
 			Authority: "install:next", Epoch: 2})}, 1,
 			"Event 2 sent for room lost records authority loss, which a host never replicates."},
-		{"duplicate creation", 1, []Event{testMade("twice"), testSent(2, "again", system(), 1, Creation{Name: "Shared twice"})}, 1,
+		{"duplicate creation", 1, []Event{testMade("twice"), testSent(2, "again", user(), 1, Creation{Name: "Shared twice"})}, 1,
 			"Event 2 sent for room twice is invalid: a room log must start with a single creation event."},
 		{"missing initial creation", 1, []Event{testSaid(1, "m", "hi")}, 0,
 			"Event 1 sent for room headless is invalid: a room log must start with a single creation event."},
-		{"creation past epoch 1", 2, []Event{testSent(1, "system:room-created", system(), 2, Creation{Name: "Shared late"})}, 0,
+		{"creation past epoch 1", 2, []Event{testSent(1, "system:room-created", user(), 2, Creation{Name: "Shared late"})}, 0,
 			"Room late must be created at epoch 1, not epoch 2."},
 		{"epoch past room epoch", 1, []Event{testMade("ahead"), testSent(2, "m", Actor{Kind: ActorUser, ID: "local"}, 2,
 			Message{Thread: "main", Text: "hi"})}, 1, "Event 2 sent for room ahead has epoch 2, outside 1..1."},
@@ -111,7 +111,7 @@ func TestIngestRefusesWhatAHomeNeverWrites(t *testing.T) {
 		{"claim for wrong host", 2, []Event{testMade("usurped"), testSent(2, claimID(2), handover(), 2, Claim{Previous: "install:old",
 			Authority: "install:other", Epoch: 2})}, 1,
 			"Event 2 sent for room usurped claims authority for install:other, but install:home hosts the room at epoch 2."},
-		{"event after disbanding", 1, []Event{testMade("gone"), testSent(2, "system:room-disbanded", system(), 1, Disbanding{}),
+		{"event after disbanding", 1, []Event{testMade("gone"), testSent(2, "system:room-disbanded", user(), 1, Disbanding{}),
 			testSaid(3, "m", "hi")}, 2, "Room gone was disbanded at event 2, so event 3 cannot follow."},
 		{"duplicate id against replica", 1, []Event{testMade("taken"), testSaid(2, "system:room-created", "hi")}, 1,
 			"Event 2 sent for room taken duplicates event ID system:room-created already in the replica."},
@@ -189,7 +189,7 @@ func TestIngestKeepsTheLimitsOfTheHome(t *testing.T) {
 	fill(MaxEvents + reserveEvents)
 	_, err = testSync(t, s, "full", 1, testHalted(MaxEvents+reserveEvents+1, "stop-b"))
 	testWords(t, "ingesting halt past host reserve", err, "Replica for room full cannot accept more events.")
-	stored, err = testSync(t, s, "full", 1, testSent(MaxEvents+reserveEvents+1, "system:room-disbanded", system(), 1, Disbanding{}))
+	stored, err = testSync(t, s, "full", 1, testSent(MaxEvents+reserveEvents+1, "system:room-disbanded", user(), 1, Disbanding{}))
 	testOK(t, "ingesting disbanding past reserve", err)
 	testSame(t, "stored disbanding seq", stored, MaxEvents+reserveEvents+1)
 

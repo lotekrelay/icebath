@@ -128,6 +128,17 @@ func TestApprovalIsSaidAsTheGateReadsIt(t *testing.T) {
 	}
 }
 
+// TestTheListOfWaitingChangesLeavesTheSettingOut verifies a bare /memory, which also opens the client's view, answers with nothing but
+// the waiting changes, whether approval is on or off, and says nothing about the setting when no change waits.
+func TestTheListOfWaitingChangesLeavesTheSettingOut(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		said, err := listed(settings(t, map[string]any{memoryconfig.WriteApproval: on}))
+		if err != nil || said != "No note changes are awaiting approval." {
+			t.Errorf("listed with approval %v = %q, %v, want only that no change waits", on, said, err)
+		}
+	}
+}
+
 // TestAFlaggedChangeSaysWhatItsTextHolds verifies pending refusal messages for invisible-character and prompt-injection findings.
 func TestAFlaggedChangeSaysWhatItsTextHolds(t *testing.T) {
 	invisible := waits(memory.Result{Problem: memory.Flagged, Detail: "invisible_unicode_U+200B"})
@@ -184,9 +195,8 @@ func TestSetupNeedsACallerThatMayLowerAProtection(t *testing.T) {
 	})
 }
 
-// ticketed returns the settings of a folder of the test's own, with memory settings registered and its default profile in use, and a
-// function that runs a check inside a request a ticket for that profile authenticated, which carries none of the interactive
-// capabilities, such as server.CanLower.
+// ticketed creates temporary profile settings with memory settings registered and the default profile active, returning a helper
+// that runs check under a profile-scoped ticket lacking interactive capabilities such as server.CanLower.
 func ticketed(t *testing.T) (*config.Config, func(check func(ctx context.Context))) {
 	t.Helper()
 	dir := t.TempDir()

@@ -117,7 +117,7 @@ func TestReplaceMembers(t *testing.T) {
 		testSame(t, "roster event ID", edit.ID, "roster")
 		testSame(t, "roster event sequence", edit.Seq, edited.Latest)
 		testSame(t, "roster event kind", edit.Kind(), KindMembers)
-		testSame(t, "roster event actor", edit.Actor, system())
+		testSame(t, "roster event actor", edit.Actor, user())
 		testSame(t, "roster event epoch", edit.Epoch, 1)
 		testDeep(t, "roster event payload", edit.Payload, Payload(Membership{Previous: testMembers(), Members: roster,
 			Revision: current.Revision}))

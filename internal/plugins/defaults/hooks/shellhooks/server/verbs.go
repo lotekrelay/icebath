@@ -28,7 +28,7 @@ import (
 type Verbs struct {
 	config *config.Config
 	shell  *shellhooks.Registrant
-	// Hook host whose fire sites describe each event, nil when nothing fires events.
+	// Hook host providing fire sites for each event, or nil when nothing fires events.
 	hooks *hooks.Hooks
 	// catalog lists the registered tools a hook matcher can name, nil when there are none to list.
 	catalog *tools.Registry
@@ -42,7 +42,7 @@ func refused(err error) error {
 	return err
 }
 
-// Said returns the message of err a person reads: the message of a Connect error without its code, else the error as it is.
+// Said returns a user-facing error message, stripping Connect error codes.
 func Said(err error) string {
 	if failure, ok := errors.AsType[*connect.Error](err); ok {
 		return failure.Message()
@@ -133,15 +133,21 @@ func (v *Verbs) List(cfg *config.Config) (*hooksv1.ListResponse, error) {
 	for _, name := range out.Points {
 		out.Described = append(out.Described, v.described(cfg, name))
 	}
+	// The listing builds the environment for running hooks once, the first time a hook needs it.
+	var env map[string]string
 	for _, view := range views {
 		point, _ := hooks.PointOf(view.Event)
 		ran, ok := runs[shellhooks.HookKey(view.Spec)]
+		if env == nil {
+			env = v.shell.Environ(cfg)
+		}
+		why := v.shell.Unrunnable(cfg, env, view.Written, view.Command)
 		hook := &hooksv1.Hook{Event: view.Event, Command: view.Written, Matcher: view.Matcher.Written, Timeout: int32(view.Timeout),
 			FailClosed: view.FailClosed, Allowed: view.Allowed, ApprovedAt: instant(view.ApprovedAt), Changed: view.Drift == 1,
 			ChangedWas: instant(view.DriftWas), ChangedNow: instant(view.DriftNow), State: view.State(accept), Tool: point.Tool,
 			Blocking: point.Blocking, Unasked: accept && !view.Allowed, Last: lastRun(ran, ok), Unfired: v.shell.Unfired(view.Event),
 			MatcherWords: v.words(cfg, point.Tool, view.Matcher.Written), Approval: approval(view.Approval(accept)), Runs: view.Runs(accept),
-			Pending: view.Pending(accept), Failing: ok && shellhooks.Failing(ran), Runnable: shellhooks.Runnable(view.Command)}
+			Pending: view.Pending(accept), Failing: ok && shellhooks.Failing(ran), Runnable: why == "", Unrunnable: why}
 		if hook.Pending {
 			out.Pending++
 		}
@@ -271,14 +277,25 @@ func (v *Verbs) stored(cfg *config.Config, event, command string) string {
 	return v.shell.Stored(cfg, event, strings.TrimSpace(command))
 }
 
-// still says how automatic approval keeps running what was revoked, and how to turn it off.
-func still(cfg *config.Config) string {
-	said := " Automatic approval is on, so it still runs."
+// Automatic returns the environment variable that turns automatic approval on for cfg, or empty when the settings turn it on or off.
+func Automatic(cfg *config.Config) string {
 	_, setting, _ := cfg.Setting(shellconfig.AutoAccept)
 	if source, variable := cfg.Source(setting); source == config.FromEnvironment {
+		return variable
+	}
+	return ""
+}
+
+// AutoAcceptStop is the client-agnostic guidance appended when a revoked hook still runs under automatic approval.
+const AutoAcceptStop = "Turn automatic approval off to stop it."
+
+// still explains why a revoked hook or folder still runs under automatic approval and how to turn it off.
+func still(cfg *config.Config) string {
+	said := " Automatic approval is on, so it still runs."
+	if variable := Automatic(cfg); variable != "" {
 		return said + " Unset " + variable + " in the environment to turn it off."
 	}
-	return said + " Turn it off with " + shellhooks.Slash("auto-accept", "off") + "."
+	return said + " " + AutoAcceptStop
 }
 
 // Add adds a shell hook to an event and optionally approves it.
@@ -370,7 +387,7 @@ func (v *Verbs) Revoke(cfg *config.Config, request *hooksv1.RevokeRequest) (*hoo
 	return out, err
 }
 
-// sample returns the tool of the sample call of event, or "" when it names none.
+// sample returns the default tool name for event's sample payload, or "" if none is set.
 func sample(event string) string {
 	name, _ := shellhooks.Sample(event, "")["tool_name"].(string)
 	return name
@@ -471,7 +488,7 @@ func (v *Verbs) Test(ctx context.Context, cfg *config.Config, request *hooksv1.T
 	return out, nil
 }
 
-// Check validates hook scripts, approvals, modification state, and sample execution of every hook or of one.
+// Check validates hook scripts, approvals, modification state, and sample execution for all configured hooks or a single specified hook.
 func (v *Verbs) Check(ctx context.Context, cfg *config.Config, request *hooksv1.CheckRequest) (*hooksv1.CheckResponse, error) {
 	var specs []shellhooks.Spec
 	if request.GetEvent() == "" && request.GetCommand() == "" {
@@ -492,9 +509,10 @@ func (v *Verbs) Check(ctx context.Context, cfg *config.Config, request *hooksv1.
 			return nil, err
 		}
 		out.Checks = append(out.Checks, &hooksv1.Checked{Event: spec.Event, Command: spec.Written, Timeout: int32(spec.Timeout),
-			Runnable: check.Runnable, Allowed: check.Allowed, ApprovedAt: instant(check.ApprovedAt), Compared: check.Compared,
-			Changed: check.Compared && check.Drift == 1, ChangedWas: instant(check.DriftWas), ChangedNow: instant(check.DriftNow),
-			Run: run(check.Run), Output: check.Output, Problems: int32(check.Problems), Listed: check.Listed})
+			Runnable: check.Runnable, Unrunnable: check.Unrunnable, Allowed: check.Allowed, ApprovedAt: instant(check.ApprovedAt),
+			Compared: check.Compared, Changed: check.Compared && check.Drift == 1, ChangedWas: instant(check.DriftWas),
+			ChangedNow: instant(check.DriftNow), Run: run(check.Run), Output: check.Output, Problems: int32(check.Problems),
+			Listed: check.Listed})
 	}
 	return out, nil
 }

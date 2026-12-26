@@ -38,13 +38,12 @@ func (c checks) registry(_ context.Context, cfg *config.Config) ([]doctor.Findin
 	for _, peer := range listed {
 		if _, err := peers.Address(peer.URL); err != nil {
 			out = append(out, doctor.Finding{Status: doctor.Fail, Text: "Peer " + peer.Name + " has an invalid URL",
-				Detail: doctor.Said(err), Fix: "Set its server URL with /peers set " + peer.Name + " --address.",
+				Detail: doctor.Said(err), Fix: "Edit the peer to set its icebath server address.",
 				Key: "address." + peer.Name})
 		}
 		if !peer.Keyed {
-			out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Peer " + peer.Name + " is missing an API key",
-				Detail: peers.KeyVariable(peer.Name), Fix: "Save its profile key with /peers set " + peer.Name + " --key <key> in your " +
-					"icebath client, or add " + peers.KeyVariable(peer.Name) + " to the profile's .env file.", Key: "key." + peer.Name})
+			out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Peer " + peer.Name + " has no API key",
+				Detail: peers.KeyVariable(peer.Name), Fix: peers.KeyHint(cfg, peer.Name), Key: "key." + peer.Name})
 		}
 	}
 	if len(listed) > 0 && len(out) == 0 {

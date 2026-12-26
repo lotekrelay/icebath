@@ -201,6 +201,34 @@ func icebath(path string) bool {
 	return err == nil
 }
 
+// Replaceable reports whether Publish puts its link in place of what is at link: nothing, a link to a missing file or to an icebath
+// program, an icebath program, or a short script that starts an icebath program or a missing file. A folder, another program, or an
+// unreadable path stays.
+func Replaceable(link string) bool {
+	info, err := os.Lstat(link)
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	if err != nil {
+		return false
+	}
+	return replaceable(link, info)
+}
+
+func replaceable(link string, info os.FileInfo) bool {
+	switch {
+	case info.IsDir():
+		return false
+	case info.Mode()&os.ModeSymlink != 0:
+		target := fsx.Resolved(link)
+		return !fsx.Exists(target) || icebath(target)
+	case icebath(link):
+		return true
+	}
+	leads := Leads(link)
+	return leads != fsx.Resolved(link) && (!fsx.Exists(leads) || icebath(leads))
+}
+
 // Publish links icebath in bin to program on Unix, replacing the link in one step, and leaves any other program there unchanged. It
 // reports whether the link changed.
 func Publish(program, bin string) (bool, error) {
@@ -209,24 +237,25 @@ func Publish(program, bin string) (bool, error) {
 	}
 	link := filepath.Join(bin, ProgramName(runtime.GOOS))
 	if info, err := os.Lstat(link); err == nil {
+		isLink := info.Mode()&os.ModeSymlink != 0
+		var target string
+		if isLink {
+			target = fsx.Resolved(link)
+		}
 		switch {
 		case info.IsDir():
 			return false, fmt.Errorf("%s is a folder, so icebath cannot link itself there.", link)
-		case info.Mode()&os.ModeSymlink != 0:
-			target := fsx.Resolved(link)
-			if folded(target) == folded(program) {
-				return false, nil
-			}
-			if fsx.Exists(target) && !icebath(target) {
-				return false, fmt.Errorf("%s leads to %s, which is not an icebath program, so icebath leaves the link unchanged.", link,
-					target)
-			}
-		case !icebath(link):
-			leads := Leads(link)
-			if leads == fsx.Resolved(link) || fsx.Exists(leads) && !icebath(leads) {
-				return false, fmt.Errorf("%s is not an icebath program, so icebath leaves it unchanged.", link)
-			}
+		case isLink && folded(target) == folded(program):
+			return false, nil
+		case isLink && (!fsx.Exists(target) || icebath(target)):
+		case isLink:
+			return false, fmt.Errorf("%s leads to %s, which is not an icebath program, so icebath leaves the link unchanged.", link, target)
+		case replaceable(link, info):
+		default:
+			return false, fmt.Errorf("%s is not an icebath program, so icebath leaves it unchanged.", link)
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("Could not inspect %s: %v.", link, err)
 	}
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return false, fmt.Errorf("Could not create the folder %s: %v.", bin, err)

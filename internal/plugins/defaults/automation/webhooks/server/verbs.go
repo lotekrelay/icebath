@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
+	webhooksconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/webhooks/config"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
 	webhooksv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/webhooks/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
@@ -155,7 +156,7 @@ func (v verbs) list(ctx context.Context) (string, error) {
 func listenerLine(listener *webhooksv1.Listener) string {
 	switch {
 	case !listener.GetEnabled():
-		return "The listener is off, so no event arrives. Turn on Receive under Webhooks, Listener in /settings."
+		return "The listener is off, so no event arrives. Turn on " + webhooksconfig.Enabled + "."
 	case !listener.GetListening():
 		return strs.Filled(strs.Full(listener.GetProblem()), "No icebath process is listening for events yet.")
 	case !listener.GetServed():

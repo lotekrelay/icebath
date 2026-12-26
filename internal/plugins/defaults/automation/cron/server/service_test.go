@@ -251,6 +251,47 @@ func TestFillWithoutATargetReportsBack(t *testing.T) {
 	}
 }
 
+// TestSuggestionsAndBlueprintsSayTheirSchedulesAndCategoriesInWords verifies that a pending suggestion carries its schedule in words and
+// that a blueprint carries the title of its category, for a category key in lowercase, a key written in capitals, a key with dashes and
+// a blueprint without a category.
+func TestSuggestionsAndBlueprintsSayTheirSchedulesAndCategoriesInWords(t *testing.T) {
+	sched, cfg, _, _, _, _ := writing(t)
+	sched.host.Register(blueprintSource{items: []runner.Blueprint{
+		{Key: "brief", Title: "Brief", Category: "daily", Schedule: "0 8 * * *", Prompt: "Brief me."},
+		{Key: "plain", Title: "Plain", Schedule: "0 9 * * *", Prompt: "Say hello."},
+		{Key: "lab:backup", Title: "Lab backup", Category: "home-lab", Schedule: "0 3 * * *", Prompt: "Back up the lab."},
+		{Key: "crm:sync", Title: "CRM sync", Category: "CRM_tools", Schedule: "0 4 * * *", Prompt: "Sync the CRM."},
+	}})
+	srv := &service{config: cfg, scheduler: sched}
+	suggested, err := srv.Suggestions(t.Context(), &cronv1.SuggestionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	meanings := map[string]string{}
+	for _, g := range suggested.GetSuggestions() {
+		meanings[g.GetId()] = g.GetMeaning()
+	}
+	for id, want := range map[string]string{"catalog:morning-brief": "At 08:00, every day.",
+		"catalog:workday-start": "At 09:00, on Monday to Friday."} {
+		if got := meanings[id]; got != want {
+			t.Errorf("suggestion %s means %q, want %q", id, got, want)
+		}
+	}
+	listed, err := srv.Blueprints(t.Context(), &cronv1.BlueprintsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	titles := map[string]string{}
+	for _, b := range listed.GetBlueprints() {
+		titles[b.GetKey()] = b.GetCategoryTitle()
+	}
+	for key, want := range map[string]string{"brief": "Daily", "plain": "General", "lab:backup": "Home lab", "crm:sync": "CRM tools"} {
+		if got := titles[key]; got != want {
+			t.Errorf("blueprint %s is listed under %q, want %q", key, got, want)
+		}
+	}
+}
+
 // TestWatchSendsTheListAgainOnlyWhenItChanges verifies that Watch sends the List answer at once, sends it again once a job changes,
 // sends nothing more while nothing changes, and sends it again when a suggestion is made and when an incident of a job opens and is
 // acknowledged.

@@ -95,7 +95,7 @@ func TestSettingsSearchesTheWordsItIsGiven(t *testing.T) {
 	}
 }
 
-// TestSettingsOpensTableEntries verifies that the key of an entry, or of a field of an entry, opens it and says what it holds without
+// TestSettingsOpensTableEntries verifies that a table entry key or declared field key opens the entry and reports its state without
 // printing a secret.
 func TestSettingsOpensTableEntries(t *testing.T) {
 	cfg := heldFixture(t)
@@ -103,7 +103,7 @@ func TestSettingsOpensTableEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	said, call := ran(t, cfg, "vault.values.API")
-	if strings.Contains(said, "entry-secret-value") || !strings.Contains(said, "API") || !strings.Contains(said, "is set") {
+	if strings.Contains(said, "entry-secret-value") || !strings.Contains(said, "API") || !strings.Contains(said, ": Set.") {
 		t.Errorf("/settings vault.values.API = %q, want the entry said to be set and nothing it holds", said)
 	}
 	if call.UiAction == nil || call.UiAction.Kind != slash.UiActionOpenSetting || call.UiAction.Target != "vault.values.API" {
@@ -161,7 +161,7 @@ func TestSettingsNeverPrintsWhatASecretHolds(t *testing.T) {
 		}
 	}
 	section := run(t, cfg, "vault")
-	for _, want := range []string{"Token (vault.token): set", "Values (vault.values): 1 value", "Greeting (vault.greeting): ${VAULT_GREETING}",
+	for _, want := range []string{"Token (vault.token): Set", "Values (vault.values): 1 value", "Greeting (vault.greeting): ${VAULT_GREETING}",
 		"Address (vault.address): https://example.com", "Mode (vault.mode): Careful"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("/settings vault is missing %q:\n%s", want, section)
@@ -217,7 +217,7 @@ func TestSettingsSaysAnAddressWithAReferenceWithoutItsCredentials(t *testing.T) 
 		if strings.Contains(said, "-password") {
 			t.Errorf("/settings vault.address printed the password of %q:\n%s", value, said)
 		}
-		if !strings.Contains(said, "is "+want+".") {
+		if !strings.Contains(said, ": "+want+".") {
 			t.Errorf("/settings vault.address for %q = %q, want it to say %q", value, said, want)
 		}
 		if err := cfg.Set("vault.mirrors", []any{value, "primary"}); err != nil {
@@ -245,7 +245,7 @@ func TestSettingsSaysPatternsWholeAndHidesPasswordsInText(t *testing.T) {
 			t.Fatal(err)
 		}
 		said := run(t, cfg, "vault.address")
-		if strings.Contains(said, "-password") || !strings.Contains(said, "is "+want+".") {
+		if strings.Contains(said, "-password") || !strings.Contains(said, ": "+want+".") {
 			t.Errorf("/settings vault.address for %q = %q, want it to say %q", value, said, want)
 		}
 		if err := cfg.Set("vault.mirrors", []any{value, "primary"}); err != nil {
@@ -311,10 +311,13 @@ func TestSettingsSaysWhatIsSetTogether(t *testing.T) {
 	}
 }
 
-func TestSettingsSaysBlankForNothingHeld(t *testing.T) {
+// TestSettingsSaysTheWordsForNothingHeld verifies /settings shows an empty setting in the no-value words that ConfigService shows:
+// a secret not set, a table with no entries by its noun, a list with no items, and a text with nothing in it.
+func TestSettingsSaysTheWordsForNothingHeld(t *testing.T) {
 	cfg := heldFixture(t)
 	said := run(t, cfg, "vault")
-	for _, want := range []string{"Token (vault.token): not set", "Values (vault.values): blank", "Greeting (vault.greeting): blank"} {
+	for _, want := range []string{"Token (vault.token): Not set", "Values (vault.values): No values", "Greeting (vault.greeting): Not set",
+		"Mirrors (vault.mirrors): None"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("/settings vault is missing %q:\n%s", want, said)
 		}

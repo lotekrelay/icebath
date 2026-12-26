@@ -90,7 +90,7 @@ func (r registrant) Tools() []tools.Def {
 			case env.Platform == server.Source:
 				return "A run started by a webhook cannot manage webhooks, because the event it carries is untrusted text from outside."
 			}
-			return "Agent control of webhooks is disabled. Enable Agent control under Webhooks in /settings to let the agent manage webhooks."
+			return "Agent control of webhooks is off. Turn on " + webhooksconfig.Agent + " to let the agent manage webhooks."
 		},
 		Effect: tools.Mutates,
 		Search: tools.Rare,
@@ -275,7 +275,7 @@ func listing(listed *webhooksv1.ListResponse) string {
 	}
 	out := map[string]any{"webhooks": hooks}
 	if listener := listed.GetListener(); listener != nil && (!listener.GetEnabled() || !listener.GetListening()) {
-		out["listener"] = "The webhook listener is not receiving events. Turn on Receive under Webhooks, Listener in /settings."
+		out["listener"] = "The webhook listener is not receiving events. Turn on " + webhooksconfig.Enabled + "."
 		if problem := listener.GetProblem(); problem != "" {
 			out["listener"] = problem
 		}

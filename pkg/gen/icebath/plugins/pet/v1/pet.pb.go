@@ -1751,7 +1751,9 @@ func (x *Entry) GetInstalled() bool {
 
 type IndexResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Catalog entries, filtered by the query.
+	// Catalog entries, filtered by the query, each pet once: an entry with the title, kind and author of an earlier entry is the same pet
+	// submitted again under another name, and the catalog lists the curated entry or else the first. InstallRequest.entry still takes the
+	// name of a left-out entry.
 	Entries []*Entry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
 	// URL of the fetched index.
 	Index         string `protobuf:"bytes,2,opt,name=index,proto3" json:"index,omitempty"`

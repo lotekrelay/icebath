@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math/rand"
 	"os"
@@ -514,19 +515,21 @@ func (b *Batches) checked(cfg *config.Config, given Options) (Options, error) {
 		}
 	}
 	var err error
-	if o.Dataset, err = b.readable(cfg, o.Dataset, "dataset"); err != nil {
+	if o.Dataset, err = b.readable(cfg, o.Dataset, "dataset", "a JSONL file with a prompt object on each line"); err != nil {
 		return o, err
 	}
 	if strings.TrimSpace(o.Prefill) != "" {
-		if o.Prefill, err = b.readable(cfg, o.Prefill, "prefill messages file"); err != nil {
+		wanted := "a JSON file with the messages to put before every model call"
+		if o.Prefill, err = b.readable(cfg, o.Prefill, "prefill messages file", wanted); err != nil {
 			return o, err
 		}
 	}
 	return o, nil
 }
 
-// readable resolves path relative to the profile folder and verifies that it exists and is readable.
-func (b *Batches) readable(cfg *config.Config, path, what string) (string, error) {
+// readable resolves path relative to the profile folder and verifies that it is a file icebath may read. When it is not, the error says
+// why, naming the file as what, and asks for the path to wanted.
+func (b *Batches) readable(cfg *config.Config, path, what, wanted string) (string, error) {
 	path = fsx.ExpandHome(strings.TrimSpace(path))
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(cfg.ProfileDir(cfg.Profile()), path)
@@ -535,8 +538,20 @@ func (b *Batches) readable(cfg *config.Config, path, what string) (string, error
 	if refusal := b.host.Unreadable(cfg, path); refusal != "" {
 		return "", errors.New(refusal)
 	}
-	if !fsx.IsFile(path) {
-		return "", fmt.Errorf("Missing %s: %s.", what, path)
+	info, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", fmt.Errorf("The %s %s does not exist. Give the path to %s, either absolute or relative to the profile folder.",
+			what, path, wanted)
+	case errors.Is(err, fs.ErrPermission):
+		return "", fmt.Errorf("Permission denied reading the %s %s. Check file permissions, or give the path to %s that icebath can read.",
+			what, path, wanted)
+	case err != nil:
+		return "", fmt.Errorf("Could not open the %s %s. Give the path to %s that icebath can read.", what, path, wanted)
+	case info.IsDir():
+		return "", fmt.Errorf("The %s %s is a folder, not a file. Give the path to %s.", what, path, wanted)
+	case !info.Mode().IsRegular():
+		return "", fmt.Errorf("The %s %s is not a regular file. Give the path to %s.", what, path, wanted)
 	}
 	return path, nil
 }

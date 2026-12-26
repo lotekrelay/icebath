@@ -362,7 +362,8 @@ message OverviewResponse {
   string folder = 16;
   // Bytes the local models folder holds.
   int64 folder_size = 17;
-  // Free disk space in bytes on the volume of the local models folder.
+  // Free disk space in bytes on the volume of the local models folder, measured at the nearest folder above it that exists while the
+  // folder is not made yet, so it shows the room left before the first download. 0 when the volume reports no size.
   int64 free = 18;
   // The server starts by itself when a session uses a local model.
   bool enabled = 19;

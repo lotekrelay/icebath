@@ -551,7 +551,8 @@ type EnvSpec struct {
 	Prompt string `protobuf:"bytes,2,opt,name=prompt,proto3" json:"prompt,omitempty"`
 	// True when the entry cannot run without it.
 	Required bool `protobuf:"varint,3,opt,name=required,proto3" json:"required,omitempty"`
-	// True when the value is a secret, saved with the profile's MCP values rather than written into the server's settings.
+	// True when the value is a secret, saved in the profile's keys file the way SetValue saves a value, rather than written into the
+	// server's settings.
 	Secret bool `protobuf:"varint,4,opt,name=secret,proto3" json:"secret,omitempty"`
 	// Value offered when the person gives none.
 	Default       string `protobuf:"bytes,5,opt,name=default,proto3" json:"default,omitempty"`
@@ -659,7 +660,8 @@ type Server struct {
 	Exclude  []string `protobuf:"bytes,17,rep,name=exclude,proto3" json:"exclude,omitempty"`
 	// How it signs in: "oauth", "header" or empty.
 	Auth string `protobuf:"bytes,18,opt,name=auth,proto3" json:"auth,omitempty"`
-	// Its settings as JSON, secrets masked.
+	// Its settings as JSON, secrets masked, with args a list of the arguments, one item per argument, also when the settings file holds
+	// them as one line of text.
 	Settings string `protobuf:"bytes,19,opt,name=settings,proto3" json:"settings,omitempty"`
 	// Model requests and questions it made, by outcome.
 	Sampling    map[string]int32 `protobuf:"bytes,20,rep,name=sampling,proto3" json:"sampling,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
@@ -3449,8 +3451,8 @@ type AddRequest struct {
 	Auth string `protobuf:"bytes,8,opt,name=auth,proto3" json:"auth,omitempty"`
 	// Bearer token for an address that asks for one. Empty reuses a token saved for a server of this name before.
 	Token string `protobuf:"bytes,9,opt,name=token,proto3" json:"token,omitempty"`
-	// Values a catalog entry asks for, by variable name. Secret ones are saved with the profile's MCP values, the others are written into
-	// the server's settings.
+	// Values a catalog entry asks for, by variable name. Secret ones are saved in the profile's keys file the way SetValue saves a value,
+	// and the others are written into the server's settings.
 	Values map[string]string `protobuf:"bytes,10,rep,name=values,proto3" json:"values,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Seconds the probe of an address may take. 0 is 15 seconds.
 	ConnectTimeout float64 `protobuf:"fixed64,11,opt,name=connect_timeout,json=connectTimeout,proto3" json:"connect_timeout,omitempty"`

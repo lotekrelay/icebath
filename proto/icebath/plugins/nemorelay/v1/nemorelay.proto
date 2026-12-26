@@ -98,7 +98,8 @@ message Standing {
   string unsupported = 9;
   // Plugin activation of the runtime: "active", "disabled", "foreign", "failed", "refused", or empty before the runtime activated plugins.
   string plugins_state = 10;
-  // Sentence summarizing the plugin activation.
+  // Sentence summarizing the plugin activation. While on is false it says that no plugin runs, and before a runtime runs it says that
+  // plugins activate when the runtime starts.
   string plugins_said = 11;
   // Plugins the runtime resolved from the plugins file, and every plugin the profile keeps out.
   repeated Plugin plugins = 12;
@@ -125,7 +126,8 @@ message Standing {
   string headline = 22;
   // How the headline reads at a glance.
   icebath.status.v1.Mark mark = 23;
-  // Label of the runtime phase, such as "Starts with the next message" or "Waiting to restart".
+  // Label of the runtime phase, such as "Starts with the next message" or "Waiting to restart". While on is false no runtime starts,
+  // and it reads "Off, starts when NeMo Relay is turned on".
   string phase_said = 24;
   // Label of the Python environment state, such as "Installed at the pinned version".
   string installed_said = 25;

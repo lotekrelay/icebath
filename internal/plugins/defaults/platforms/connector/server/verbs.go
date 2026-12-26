@@ -160,8 +160,8 @@ func (v *Verbs) link(ctx context.Context, cfg *config.Config, given slash.Given)
 	if code.Bot != "" {
 		text += " Open the bot: " + code.Bot
 	}
-	if code.Expires != "" {
-		text += "\nThe code expires at " + code.Expires + "."
+	if !code.Expires.IsZero() {
+		text += "\nThe code expires " + strs.Relative(code.Expires) + "."
 	}
 	return text, nil
 }

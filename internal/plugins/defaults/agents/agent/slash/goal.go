@@ -15,6 +15,8 @@ var (
 	goalResumeWords = []string{"resume", "continue", "unpause"}
 	goalClearWords  = []string{"clear", "stop", "done"}
 	goalControl     = []string{"status", "show", "pause", "resume", "continue", "unpause", "unwait", "subgoals"}
+	// goalReading are the words of goalControl that only read the goal.
+	goalReading = []string{"status", "show", "subgoals"}
 )
 
 // Handles /goal: sets a standing goal or runs a goal control subcommand (requiring -- before control keywords used as goal text).
@@ -59,6 +61,10 @@ func (c commands) goal(ctx context.Context, call *slash.Call) (string, error) {
 		return c.agent.ClearGoal(ctx, call.SessionID)
 	case verb == "" || slices.Contains(goalControl, verb):
 		note, err := c.control(ctx, call.SessionID, verb)
+		if err == nil && rest == "" && slices.Contains(goalReading, verb) {
+			// Reading the goal opens the standing goals view, showing this session's goal first.
+			call.Open(slash.OpenView("goals"))
+		}
 		if err != nil || rest == "" {
 			return note, err
 		}
@@ -106,8 +112,8 @@ func (c commands) waitGoal(ctx context.Context, id, argument string) (string, er
 	return c.agent.WaitGoal(ctx, id, pid, strings.TrimSpace(reason))
 }
 
-// Handles /goal gate: manages verification commands required before the goal completes. A gate runs a shell command, so a chat
-// sender whose commands are limited cannot add one: only a command admin, or the person at a local session, can.
+// Handles /goal gate: manages verification commands required before the goal completes. Because a gate runs a shell command, only a
+// command admin or a local session user can add one.
 func (c commands) gate(ctx context.Context, call *slash.Call, argument string) (string, error) {
 	id := call.SessionID
 	head, rest, _ := strings.Cut(argument, " ")
@@ -116,7 +122,11 @@ func (c commands) gate(ctx context.Context, call *slash.Call, argument string) (
 	var err error
 	switch {
 	case verb == "" || verb == "list":
-		return c.agent.Gates(ctx, id)
+		said, err := c.agent.Gates(ctx, id)
+		if err == nil {
+			call.Open(slash.OpenView("goals"))
+		}
+		return said, err
 	case verb == "add" && rest != "" && call.Commands != nil:
 		return "", errors.New("Only command admins can add a goal gate here, because a gate runs a shell command.")
 	case verb == "add" && rest != "":

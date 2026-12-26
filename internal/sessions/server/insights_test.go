@@ -154,6 +154,21 @@ func TestAnalyticsTakesTheMomentOfTheRequest(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || len(store.asked) != 0 {
 		t.Fatalf("invalid timestamp: err=%v queries=%q, want InvalidArgument and no queries", err, store.asked)
 	}
+	// Days reads the window Insights reads for the same days, in place of After.
+	before := sessions.Since(7, time.Now()).Unix()
+	if _, err := srv.Analytics(t.Context(), &sessionsv1.AnalyticsRequest{After: timestamppb.New(time.Unix(1000, 0)), Days: 7}); err != nil {
+		t.Fatal(err)
+	}
+	after := sessions.Since(7, time.Now()).Unix()
+	if len(store.asked) != 7 || store.asked[0] != fmt.Sprintf("totals default %d false", before) &&
+		store.asked[0] != fmt.Sprintf("totals default %d false", after) {
+		t.Fatalf("queries with days = %q, want all bounded at local midnight 6 days ago", store.asked)
+	}
+	store.asked = nil
+	if _, err := srv.Analytics(t.Context(), &sessionsv1.AnalyticsRequest{Days: -1}); connect.CodeOf(err) != connect.CodeInvalidArgument ||
+		len(store.asked) != 0 {
+		t.Fatalf("negative days: err=%v queries=%q, want InvalidArgument and no queries", err, store.asked)
+	}
 }
 
 // Verify that insighted maps StoredMessages, Stored role counts, and ToolResults into InsightsResponse.

@@ -481,6 +481,19 @@ func (h *Packages) check(ctx context.Context, cfg *config.Config, names []string
 		}
 		why := ""
 		switch h.standing(p, l, f, s, target) {
+		case FromSystem:
+			if every {
+				continue
+			}
+			if found := h.system(cfg, p); found != "" {
+				r.Line("icebath uses the "+name+" installed on this computer at "+found+".", ToneGood)
+				receiptOf(ctx).step(name, true, "On this computer", "")
+			} else {
+				r.Line("This computer does not have "+name+", and icebath does not install its own copy. "+p.lacking(), ToneWarn)
+				receiptOf(ctx).step(name, false, "Not on this computer", "")
+				ok = false
+			}
+			continue
 		case Unsupported:
 			if !every {
 				r.Line(fmt.Sprintf("%s is unsupported on this system: %s", name, strs.Full(p.unavailable(target))), ToneWarn)
@@ -1052,8 +1065,12 @@ func (h *Packages) decide(ctx context.Context, cfg *config.Config, l *lockfile, 
 			locked = &v
 		}
 		if reason := p.Missing(target); reason != "" {
+			failure := "Unsupported on this system: " + strs.Sentence(reason)
+			if p.fromSystem(target) {
+				failure = p.systemText() + " Its updates come from this computer's own updates."
+			}
 			if named {
-				decided[i] = &decision{name: name, locked: locked, style: p.style(), failure: "Unsupported on this system: " + reason}
+				decided[i] = &decision{name: name, locked: locked, style: p.style(), failure: failure}
 			}
 			continue
 		}

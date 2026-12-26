@@ -640,7 +640,7 @@ func (a *Access) Add(ctx context.Context, cfg *config.Config, platform, user, na
 	if err != nil {
 		return Person{}, err
 	}
-	person := Person{Platform: app, User: id, Name: tidy(name), At: a.now()}
+	person := Person{Platform: app, User: id, Name: tidy(name), At: a.now(), Added: true}
 	err = a.store(cfg).change(ctx, func(p *people, w *waiting) error {
 		// Remove any superseded pending pairing request for this user.
 		who := known(id)

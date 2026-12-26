@@ -32,7 +32,7 @@ type runs struct {
 func Viewing(host *slash.Slash, rn *runner.Runner, told status.Registrant) {
 	r := runs{runner: rn, told: views.Told("Nothing runs unattended in this profile.", told)}
 	host.Register(slash.Commands{views.Of("runs", runsUsage, "Monitor and stop unattended runs, and resend or drop their deliveries",
-		r.said)})
+		r.said, "stop ...", "cancel ...", "resend ...", "drop ...", "revive ...")})
 }
 
 // said runs the /runs verb rest names for cfg's profile, or answers with the runner's status for no verb.

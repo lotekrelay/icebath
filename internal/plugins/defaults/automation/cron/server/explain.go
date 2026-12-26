@@ -6,6 +6,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/crontab"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -19,8 +20,11 @@ type Explained struct {
 	Note string
 }
 
-// Explain describes s in plain English and computes up to count upcoming run times in zone.
-func Explain(s Schedule, zone *time.Location, count int) Explained {
+// Explain describes s in plain English (with localized one-time timestamps in said) and computes up to count upcoming run times in zone.
+func Explain(said *lang.Language, s Schedule, zone *time.Location, count int) Explained {
+	if said == nil {
+		said = lang.English()
+	}
 	var out Explained
 	switch s.Kind {
 	case KindCron:
@@ -40,7 +44,7 @@ func Explain(s Schedule, zone *time.Location, count int) Explained {
 	case KindInterval:
 		out.Meaning = "Every " + strs.Span(s.Every) + ", measured from each run."
 	case KindOnce:
-		out.Meaning = "Once, at " + s.RunAt.In(zone).Format("Mon 2 Jan 2006 15:04") + "."
+		out.Meaning = "Once, at " + said.When(s.RunAt.In(zone)) + "."
 	}
 	last, now := time.Time{}, time.Now()
 	for i := range count {
@@ -57,17 +61,15 @@ func Explain(s Schedule, zone *time.Location, count int) Explained {
 	return out
 }
 
-// ExplainJob describes job's schedule and its next three run times in the job or profile timezone, no more than the runs its repeat limit
-// leaves. The times of a scheduled job start at its next run, so they count from where its schedule stands rather than from now. A paused
-// job shows the times its schedule would run at from now, except an interval job, which counts its interval from the run that follows its
-// resume and so has none, and a completed job has none.
-func ExplainJob(cfg *config.Config, job *Job) Explained {
+// ExplainJob describes job's schedule using said for one-time timestamps and returns up to three upcoming run times in the job or profile
+// timezone, bounded by remaining repeat runs. Active jobs start from NextRunAt, paused interval jobs and completed jobs report no upcoming times.
+func ExplainJob(said *lang.Language, cfg *config.Config, job *Job) Explained {
 	loc := jobZone(job, zone(cfg))
 	count := 3
 	if job.Repeat.Times != nil {
 		count = min(count, max(*job.Repeat.Times-job.Repeat.Completed, 0))
 	}
-	explained := Explain(job.Schedule, loc, count)
+	explained := Explain(said, job.Schedule, loc, count)
 	switch {
 	case job.State == Completed:
 		explained.Next = nil

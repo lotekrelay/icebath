@@ -35,7 +35,7 @@ type commands struct {
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: "profiles", Usage: profilesUsage, Help: "List, create, rename and delete the profiles of this server", Sessionless: true,
-			Run: c.run, Who: []slash.Who{
+			Run: c.run, UiAction: slash.OpenView("profiles"), Shows: []string{"list", "show"}, Who: []slash.Who{
 				// A chat app reaches the server for one profile's sessions, so it changes no profile. A ticket carries the grant
 				// ProfileService needs for the same change.
 				{Verbs: []string{"create", "install"}, Callers: slash.Clients, Grant: "profiles:create", Because: changes},

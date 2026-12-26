@@ -305,11 +305,7 @@ func (c checks) files(ctx context.Context, _ *config.Config) ([]doctor.Finding, 
 // disk checks whether the models directory has enough free space for downloads.
 func (c checks) disk(ctx context.Context, cfg *config.Config) ([]doctor.Finding, error) {
 	dir := c.engine.ModelsDir()
-	at := dir
-	for !fsx.IsDir(at) && filepath.Dir(at) != at {
-		at = filepath.Dir(at)
-	}
-	free, _, ok := fsx.Disk(at)
+	free, _, ok := fsx.Disk(dir)
 	if !ok {
 		return nil, nil
 	}

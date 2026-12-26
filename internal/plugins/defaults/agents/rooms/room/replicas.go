@@ -444,11 +444,7 @@ func copiedAuthor(room string, pushed Pushed, event Event, payload Payload) erro
 	}
 	switch writer {
 	case ActorSystem:
-		itself := system()
-		if kind == KindClaim || kind == KindLoss {
-			itself = handover()
-		}
-		if actor != itself {
+		if actor != handover() {
 			return refuse(causeInvalid, "System event %d sent for room %s has an invalid actor.",
 				event.Seq, room)
 		}

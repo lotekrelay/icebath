@@ -19,6 +19,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/tools"
 	toolsconfig "github.com/lotekrelay/icebath/v2/internal/tools/config"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -78,7 +79,7 @@ func (s *Scheduler) Create(ctx context.Context, cfg *config.Config, spec Spec) (
 	}
 	job := &Job{ID: strs.Random(12), Enabled: true, State: Scheduled, CreatedAt: time.Now(), Deliver: runner.FromOrigin,
 		FromSuggestion: spec.FromSuggestion}
-	if err := s.apply(cfg, job, spec, true); err != nil {
+	if err := s.apply(ctx, cfg, job, spec, true); err != nil {
 		return nil, err
 	}
 	// Apply initial paused state and default reason if requested.
@@ -116,7 +117,7 @@ func (s *Scheduler) Edit(ctx context.Context, cfg *config.Config, ref string, sp
 		if jobs, err := storeOf(cfg).Load(); err == nil {
 			if found, err := Find(jobs, ref); err == nil {
 				preview := found.clone()
-				if s.apply(cfg, preview, spec, false) == nil && (preview.Model != found.Model || preview.Provider != found.Provider) {
+				if s.apply(ctx, cfg, preview, spec, false) == nil && (preview.Model != found.Model || preview.Provider != found.Provider) {
 					if err := s.guard(ctx, cfg, preview.Provider, preview.Model); err != nil {
 						return nil, err
 					}
@@ -131,7 +132,7 @@ func (s *Scheduler) Edit(ctx context.Context, cfg *config.Config, ref string, sp
 			return nil, err
 		}
 		changed := *job
-		if err := s.apply(cfg, &changed, spec, false); err != nil {
+		if err := s.apply(ctx, cfg, &changed, spec, false); err != nil {
 			return nil, err
 		}
 		if err := steered(ctx, job, repurposed(job, &changed)); err != nil {
@@ -184,7 +185,7 @@ func trimmed(p *string) string {
 }
 
 // apply copies non-nil spec fields onto job and validates the resulting configuration.
-func (s *Scheduler) apply(cfg *config.Config, job *Job, spec Spec, creating bool) error {
+func (s *Scheduler) apply(ctx context.Context, cfg *config.Config, job *Job, spec Spec, creating bool) error {
 	if spec.Name != nil {
 		job.Name = trimmed(spec.Name)
 	}
@@ -452,7 +453,7 @@ func (s *Scheduler) apply(cfg *config.Config, job *Job, spec Spec, creating bool
 		if schedule.Kind == KindOnce && (job.CatchUp == nil || !*job.CatchUp) &&
 			time.Since(schedule.RunAt) > grace(job, cfg.GetDuration(cronconfig.Grace), loc) {
 			return fmt.Errorf("%s has already passed, so a one-time job cannot be scheduled for it. Pick a future time, or set catch-up "+
-				"to run so it runs once now.", schedule.RunAt.In(loc).Format("Mon 2 Jan 2006 15:04"))
+				"to run so it runs once now.", lang.Of(ctx).When(schedule.RunAt.In(loc)))
 		}
 		if schedule.Kind == KindOnce && spec.Repeat == nil && creating {
 			once := 1
@@ -484,15 +485,15 @@ func (s *Scheduler) apply(cfg *config.Config, job *Job, spec Spec, creating bool
 	return nil
 }
 
-// Guarding hands the scheduler the approvals host whose lifecycle guard refuses jobs that would stop or restart the server.
+// Guarding registers the approvals host that rejects jobs attempting to stop or restart the server.
 func (s *Scheduler) Guarding(guard *approvals.Approvals) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.approvals = guard
 }
 
-// lifecycle returns why a job whose prompt, script or monitor script (resolved paths, empty when absent) would stop, restart or uninstall
-// the server cannot be saved, or empty when it may be saved. A script the guard cannot scan is refused too.
+// lifecycle checks whether a job's prompt, script, or monitor script would stop, restart, or uninstall the server, returning the refusal
+// reason or "". Unscannable scripts are refused as well.
 func (s *Scheduler) lifecycle(cfg *config.Config, prompt, script, monitor string) string {
 	s.mu.Lock()
 	guard := s.approvals
@@ -577,7 +578,7 @@ func (s *Scheduler) RemoveFrom(ctx context.Context, cfg *config.Config, ref, ses
 	return gone, nil
 }
 
-// ownRun reports whether session is the session of a live run of job id.
+// ownRun reports whether session belongs to an active run of job id.
 func (s *Scheduler) ownRun(cfg *config.Config, id, session string) bool {
 	if session == "" {
 		return false

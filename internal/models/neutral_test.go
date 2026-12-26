@@ -105,6 +105,14 @@ var neutralAllowlist = []neutralAllow{
 	// llama.cpp provider: runtime product name, llama-server binary, and release archive names (real Llama model IDs stay banned).
 	{path: "internal/plugins/defaults/modelproviders/llamacpp/", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-cpp|llama-server(?:\.exe|\.log)?|llama-b(?:[0-9]+[a-z0-9.-]*)?|llama-bin-[0-9a-z.-]*)$`)},
 
+	// Terminal client's llama.cpp views and catalogs: the llama.cpp runtime and llama-server binary names in what the user reads.
+	{path: "cmd/icebath/internal/views/llamacpp.go", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-server)$`)},
+	{path: "cmd/icebath/internal/views/llamacpp_catalog.go", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-server)$`)},
+	{path: "cmd/icebath/internal/views/llamacpp_engines.go", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-server)$`)},
+	{path: "cmd/icebath/internal/views/llamacpp_jobs.go", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-server)$`)},
+	{path: "cmd/icebath/internal/views/llamacpp_models.go", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-server)$`)},
+	{path: "cmd/icebath/internal/core/locales/", rule: "llama", tokens: regexp.MustCompile(`^(?:llama|llama-server)$`)},
+
 	// Custom provider host and billing table matching the mistral.ai domain.
 	{path: "internal/plugins/defaults/modelproviders/custom/", rule: "mistral", tokens: regexp.MustCompile(`^mistral$`)},
 

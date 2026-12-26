@@ -2,6 +2,7 @@ package slash
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -366,5 +367,60 @@ func TestRefusalIsTheOneRule(t *testing.T) {
 	}
 	if got := byName["verbose"].Refusal(cfg, surface.Client{Surface: surface.ACP}, ""); got != "/verbose works in an icebath client and in chat apps." {
 		t.Errorf("verbose refusal for a code editor = %q", got)
+	}
+}
+
+// TestVerbsThatOnlyShowAskForTheView verifies that a call whose verb only shows data asks for the command's view narrowed to its whole
+// argument, an "@profile" word alone too when the usage takes one, while a verb that changes something, a usage answer and a failed call
+// ask for nothing.
+func TestVerbsThatOnlyShowAskForTheView(t *testing.T) {
+	cfg := testConfig(t)
+	r := &Registry{}
+	r.Register(stubRegistrant{
+		{
+			Name:     "models",
+			Usage:    "[@profile] [catalog|search <words>|files <repository>|use <model>]",
+			UiAction: OpenView("models"),
+			Shows:    []string{"catalog", "search", "files"},
+			ShowsNot: []string{"catalog refresh"},
+			Run: func(_ context.Context, call *Call) (string, error) {
+				switch VerbOf(call.Argument) {
+				case "files":
+					return Answered("", Wrong("models", "files <repository>", "Give one repository."))
+				case "search broken":
+					return "", errors.New("The search failed. Try again.")
+				}
+				return "Done.", nil
+			},
+		},
+		{Name: "search", Usage: "<words>", UiAction: OpenView("search"), Shows: []string{"*"}, Run: answer("Found.")},
+	})
+	run := func(line string) *UiAction {
+		t.Helper()
+		cmd, arg, ok := r.Command(cfg, line)
+		if !ok {
+			t.Fatalf("Command(%s) unmatched", line)
+		}
+		call := &Call{Argument: arg, Config: cfg}
+		cmd.Run(t.Context(), call)
+		return call.UiAction
+	}
+	for line, want := range map[string]string{
+		"/models catalog":             "catalog",
+		"/models search model-a tiny": "search model-a tiny",
+		"/models @work catalog":       "@work catalog",
+		"/models @work":               "@work",
+		"/models":                     "",
+		"/search deploy failed":       "deploy failed",
+	} {
+		got := run(line)
+		if got == nil || got.Kind != UiActionOpenView || got.Argument != want {
+			t.Errorf("%s asked for %+v, want its view on %q", line, got, want)
+		}
+	}
+	for _, line := range []string{"/models use model-a", "/models files", "/models search broken", "/models catalog refresh"} {
+		if got := run(line); got != nil {
+			t.Errorf("%s asked for %+v, want nothing", line, got)
+		}
 	}
 }

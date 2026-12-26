@@ -698,7 +698,7 @@ func (a *Agent) Status(id string, local bool) (string, error) {
 	fmt.Fprintf(&out, "- **Approvals** %s\n", approvals.ModeShown(settings))
 	switch own := a.approvals.Own(settings, id); {
 	case a.approvals.Skipping(settings, id):
-		fmt.Fprintf(&out, "- **%s** On\n", approvalsconfig.SkipTitle)
+		fmt.Fprintf(&out, "- **Approvals in this session** %s\n", approvals.ModeTitle(settings, approvalsconfig.Off))
 	case own != "":
 		fmt.Fprintf(&out, "- **Approvals in this session** %s\n", approvals.ModeTitle(settings, own))
 	}

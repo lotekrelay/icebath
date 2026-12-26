@@ -39,6 +39,12 @@ service RelayService {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // Streams what Status answers at once, then again each time it changes: the listener opens or closes, a problem is recorded or
+  // cleared, the relay service starts or stops, a client is added, changed or removed or sends a request, or a relay setting changes.
+  // A message is sent only when it differs from the one before.
+  rpc Watch(StatusRequest) returns (stream StatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 }
 
 message StatusRequest {
@@ -55,7 +61,8 @@ message StatusResponse {
   // True if a relay instance is listening at the address, and whether it belongs to this process.
   bool listening = 4;
   bool here = 5;
-  // Startup or binding error while enabled, empty when healthy.
+  // Why the relay is enabled and does not listen, such as a binding error or no icebath process running it, empty while it listens or
+  // starts.
   string problem = 6;
   // Applications that hold a relay key.
   repeated Client clients = 7;
@@ -67,6 +74,9 @@ message StatusResponse {
   string log = 10;
   // Base URL an application is configured with, such as http://127.0.0.1:8652/v1, built from the expanded address.
   string base_url = 11;
+  // True while the relay is enabled and this process opens its listener, which takes a moment after relay.enabled turns on. Then
+  // listening or problem says how it went, and Watch sends the answer again.
+  bool starting = 12;
 }
 
 // Registered external client using a relay API key.

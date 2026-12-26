@@ -230,13 +230,12 @@ func (r *Runtimes) Seen(ctx context.Context, cfg *config.Config) (bridge.Standin
 	return seen, true
 }
 
-// Keep keeps the plugin named name, a component kind or a dynamic plugin ID as Plugin.name gives it, out of the profile or lets it run
-// again, for the next runtime start. Letting it run also takes aliases, the other names the disabled list may use for the same plugin,
-// off the list.
+// Keep adds or removes plugin name (a component kind or dynamic plugin ID) from the profile's disabled list for the next runtime start.
+// Re-enabling also removes any matching aliases for the same plugin.
 func Keep(cfg *config.Config, name string, off bool, aliases ...string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("Name the plugin as /nemorelay plugins lists it: its component kind or its dynamic plugin ID.")
+		return errors.New("Give the plugin's component kind or its dynamic plugin ID (see /nemorelay plugins).")
 	}
 	kept := slices.DeleteFunc(slices.Clone(cfg.GetStringSlice(nemorelayconfig.Off)), func(each string) bool {
 		return each == name || !off && slices.Contains(aliases, each)
@@ -248,8 +247,8 @@ func Keep(cfg *config.Config, name string, off bool, aliases ...string) error {
 	return cfg.Change(nemorelayconfig.Off, kept)
 }
 
-// Aliases returns the other names the disabled list of profile may use for the plugin named name: the manifest reference of a dynamic
-// plugin named by its ID, or the ID of one named by its manifest reference, as the runtime last reported them.
+// Aliases returns alternate names for name from the profile's last runtime report: the manifest reference for a dynamic plugin ID, or the
+// ID for a manifest reference.
 func (r *Runtimes) Aliases(profile, name string) []string {
 	h := r.Host(profile)
 	if h == nil {

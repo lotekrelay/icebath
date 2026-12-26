@@ -165,6 +165,9 @@ const (
 	State_STATE_BROKEN State = 4
 	// No compatible build exists for this platform.
 	State_STATE_UNSUPPORTED State = 5
+	// icebath runs the computer's own copy on this platform, which it finds on PATH and never installs, such as git everywhere but on
+	// Windows. Program.system says where it is, and is empty when the computer lacks it.
+	State_STATE_SYSTEM State = 6
 )
 
 // Enum value maps for State.
@@ -176,6 +179,7 @@ var (
 		3: "STATE_OUTDATED",
 		4: "STATE_BROKEN",
 		5: "STATE_UNSUPPORTED",
+		6: "STATE_SYSTEM",
 	}
 	State_value = map[string]int32{
 		"STATE_UNSPECIFIED": 0,
@@ -184,6 +188,7 @@ var (
 		"STATE_OUTDATED":    3,
 		"STATE_BROKEN":      4,
 		"STATE_UNSUPPORTED": 5,
+		"STATE_SYSTEM":      6,
 	}
 )
 
@@ -307,21 +312,25 @@ const (
 	Verdict_VERDICT_PROVIDED Verdict = 8
 	// Staged files verified, but this machine cannot run them.
 	Verdict_VERDICT_STAGED Verdict = 9
+	// icebath runs the computer's own copy on this platform and installs none, and detail says where it is. A computer that lacks it
+	// gives VERDICT_ABSENT, with detail saying how to install it.
+	Verdict_VERDICT_SYSTEM Verdict = 10
 )
 
 // Enum value maps for Verdict.
 var (
 	Verdict_name = map[int32]string{
-		0: "VERDICT_UNSPECIFIED",
-		1: "VERDICT_OK",
-		2: "VERDICT_ABSENT",
-		3: "VERDICT_OUTDATED",
-		4: "VERDICT_BROKEN",
-		5: "VERDICT_TAMPERED",
-		6: "VERDICT_UNREADABLE",
-		7: "VERDICT_UNSUPPORTED",
-		8: "VERDICT_PROVIDED",
-		9: "VERDICT_STAGED",
+		0:  "VERDICT_UNSPECIFIED",
+		1:  "VERDICT_OK",
+		2:  "VERDICT_ABSENT",
+		3:  "VERDICT_OUTDATED",
+		4:  "VERDICT_BROKEN",
+		5:  "VERDICT_TAMPERED",
+		6:  "VERDICT_UNREADABLE",
+		7:  "VERDICT_UNSUPPORTED",
+		8:  "VERDICT_PROVIDED",
+		9:  "VERDICT_STAGED",
+		10: "VERDICT_SYSTEM",
 	}
 	Verdict_value = map[string]int32{
 		"VERDICT_UNSPECIFIED": 0,
@@ -334,6 +343,7 @@ var (
 		"VERDICT_UNSUPPORTED": 7,
 		"VERDICT_PROVIDED":    8,
 		"VERDICT_STAGED":      9,
+		"VERDICT_SYSTEM":      10,
 	}
 )
 
@@ -919,7 +929,7 @@ type Program struct {
 	Feature string `protobuf:"bytes,4,opt,name=feature,proto3" json:"feature,omitempty"`
 	// Installation state on this machine.
 	State State `protobuf:"varint,5,opt,name=state,proto3,enum=icebath.packages.v1.State" json:"state,omitempty"`
-	// Reason this package cannot be installed on this machine, if unsupported.
+	// Reason this package cannot be installed on this machine, in a sentence, if unsupported. Empty for STATE_SYSTEM.
 	Unsupported string `protobuf:"bytes,6,opt,name=unsupported,proto3" json:"unsupported,omitempty"`
 	// True for a Python package set, which cannot be pinned to a single version.
 	Python bool `protobuf:"varint,7,opt,name=python,proto3" json:"python,omitempty"`
@@ -954,8 +964,12 @@ type Program struct {
 	Size int64 `protobuf:"varint,21,opt,name=size,proto3" json:"size,omitempty"`
 	// What a person can do to the program now, in the order a client offers them.
 	Actions []*Action `protobuf:"bytes,22,rep,name=actions,proto3" json:"actions,omitempty"`
-	// One sentence about the program's state and what to do about it, naming the /programs verb, empty when nothing needs doing.
-	Note          string `protobuf:"bytes,23,opt,name=note,proto3" json:"note,omitempty"`
+	// Sentences about the program's state and what to do about it, in words that hold in any client, empty when nothing needs doing.
+	// For STATE_SYSTEM with no system, they say how to install the computer's own copy.
+	Note string `protobuf:"bytes,23,opt,name=note,proto3" json:"note,omitempty"`
+	// Where the computer's own copy of a STATE_SYSTEM program is on the PATH the profile's commands run with. Empty for every other
+	// state, and when the computer lacks it.
+	System        string `protobuf:"bytes,24,opt,name=system,proto3" json:"system,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1147,6 +1161,13 @@ func (x *Program) GetActions() []*Action {
 func (x *Program) GetNote() string {
 	if x != nil {
 		return x.Note
+	}
+	return ""
+}
+
+func (x *Program) GetSystem() string {
+	if x != nil {
+		return x.System
 	}
 	return ""
 }
@@ -2341,7 +2362,7 @@ type Verified struct {
 	Verdict Verdict `protobuf:"varint,2,opt,name=verdict,proto3,enum=icebath.packages.v1.Verdict" json:"verdict,omitempty"`
 	// Installed version, if any.
 	Version string `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"`
-	// Explanation of the verdict, such as the verification failure.
+	// Explanation of the verdict in sentences, such as the verification failure.
 	Detail string `protobuf:"bytes,4,opt,name=detail,proto3" json:"detail,omitempty"`
 	// True if the program is optional or internal, so the check does not fail when it is absent or at a version other than the pin. A
 	// broken, changed or unreadable program fails the check either way.
@@ -2841,7 +2862,7 @@ const file_icebath_packages_v1_packages_proto_rawDesc = "" +
 	"\x06Action\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x12\x14\n" +
 	"\x05about\x18\x02 \x01(\tR\x05about\x12\x18\n" +
-	"\aconfirm\x18\x03 \x01(\tR\aconfirm\"\xf3\x04\n" +
+	"\aconfirm\x18\x03 \x01(\tR\aconfirm\"\x8b\x05\n" +
 	"\aProgram\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -2866,7 +2887,8 @@ const file_icebath_packages_v1_packages_proto_rawDesc = "" +
 	"\x04kept\x18\x14 \x01(\bR\x04kept\x12\x12\n" +
 	"\x04size\x18\x15 \x01(\x03R\x04size\x125\n" +
 	"\aactions\x18\x16 \x03(\v2\x1b.icebath.packages.v1.ActionR\aactions\x12\x12\n" +
-	"\x04note\x18\x17 \x01(\tR\x04note\"H\n" +
+	"\x04note\x18\x17 \x01(\tR\x04note\x12\x16\n" +
+	"\x06system\x18\x18 \x01(\tR\x06system\"H\n" +
 	"\fListResponse\x128\n" +
 	"\bprograms\x18\x01 \x03(\v2\x1c.icebath.packages.v1.ProgramR\bprograms\"\x88\x01\n" +
 	"\x0eInstallRequest\x12\x18\n" +
@@ -2994,14 +3016,15 @@ const file_icebath_packages_v1_packages_proto_rawDesc = "" +
 	"STAGE_STEP\x10\x01\x12\x12\n" +
 	"\x0eSTAGE_DOWNLOAD\x10\x02\x12\x10\n" +
 	"\fSTAGE_UNPACK\x10\x03\x12\x10\n" +
-	"\fSTAGE_VERIFY\x10\x04*\x80\x01\n" +
+	"\fSTAGE_VERIFY\x10\x04*\x92\x01\n" +
 	"\x05State\x12\x15\n" +
 	"\x11STATE_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fSTATE_ABSENT\x10\x01\x12\x11\n" +
 	"\rSTATE_CURRENT\x10\x02\x12\x12\n" +
 	"\x0eSTATE_OUTDATED\x10\x03\x12\x10\n" +
 	"\fSTATE_BROKEN\x10\x04\x12\x15\n" +
-	"\x11STATE_UNSUPPORTED\x10\x05*~\n" +
+	"\x11STATE_UNSUPPORTED\x10\x05\x12\x10\n" +
+	"\fSTATE_SYSTEM\x10\x06*~\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fKIND_INSTALL\x10\x01\x12\x0f\n" +
@@ -3011,7 +3034,7 @@ const file_icebath_packages_v1_packages_proto_rawDesc = "" +
 	"\vKIND_UPDATE\x10\x04\x12\f\n" +
 	"\bKIND_PIN\x10\x05\x12\x0e\n" +
 	"\n" +
-	"KIND_CLEAN\x10\x06*\xe1\x01\n" +
+	"KIND_CLEAN\x10\x06*\xf5\x01\n" +
 	"\aVerdict\x12\x17\n" +
 	"\x13VERDICT_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3023,7 +3046,9 @@ const file_icebath_packages_v1_packages_proto_rawDesc = "" +
 	"\x12VERDICT_UNREADABLE\x10\x06\x12\x17\n" +
 	"\x13VERDICT_UNSUPPORTED\x10\a\x12\x14\n" +
 	"\x10VERDICT_PROVIDED\x10\b\x12\x12\n" +
-	"\x0eVERDICT_STAGED\x10\t*{\n" +
+	"\x0eVERDICT_STAGED\x10\t\x12\x12\n" +
+	"\x0eVERDICT_SYSTEM\x10\n" +
+	"*{\n" +
 	"\x05Found\x12\x15\n" +
 	"\x11FOUND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eFOUND_EXPLICIT\x10\x01\x12\x0e\n" +

@@ -330,7 +330,19 @@ func (r *Jobs) kill(ctx context.Context, j *Job, id, source string, consume, ask
 		}
 		return report
 	}
-	if early := r.signal(ctx, j, id, consume, asks); early != nil {
+	// The exit the signal causes belongs to this kill, also when the job's reader or a reconcile sees it first. Marking waits until
+	// signal passes its preflight checks and is ready to signal the process, and reference-counting prevents overlapping kills from
+	// clearing each other's mark.
+	var endKill func()
+	defer func() {
+		if endKill != nil {
+			endKill()
+		}
+	}()
+	mark := func() {
+		endKill = j.beginKill(source)
+	}
+	if early := r.signal(ctx, j, id, consume, asks, mark); early != nil {
 		return early
 	}
 	stopped := r.stopScope(j)
@@ -371,14 +383,17 @@ func (r *Jobs) kill(ctx context.Context, j *Job, id, source string, consume, ask
 	return report
 }
 
-// signal delivers termination to a PTY, local process tree, sandbox process, or recovered host PID. It returns a report only when the
-// job is not to be recorded as killed: it had already exited, or the kill never reached it. A sandbox kill runs under ctx without its
-// cancellation, so the grant a tool call carries reaches a computer that asks for one and a caller that went away still stops the job.
-func (r *Jobs) signal(ctx context.Context, j *Job, id string, consume, asks bool) *Report {
+// signal delivers termination to a PTY, local process tree, sandbox process, or recovered host PID. It calls mark right before
+// signaling the process, and returns a report only when the job is not to be recorded as killed: it had already exited, or the kill
+// never reached it. A sandbox kill runs under ctx without its cancellation, so the grant a tool call carries reaches a computer that
+// asks for one and a caller that went away still stops the job.
+func (r *Jobs) signal(ctx context.Context, j *Job, id string, consume, asks bool, mark func()) *Report {
 	switch {
 	case j.pty != nil:
+		mark()
 		j.pty.Terminate(true)
 	case j.proc != nil:
+		mark()
 		r.terminate(j.Config, j.proc.Pid(), j.start, false)
 	case j.env != nil && j.Pid != 0:
 		ctx = context.WithoutCancel(ctx)
@@ -391,6 +406,7 @@ func (r *Jobs) signal(ctx context.Context, j *Job, id string, consume, asks bool
 		if asker, ok := j.env.(Asker); ok && !asks && !asker.Unasked(ctx) {
 			return unstopped("the computer it runs on would have to ask its owner first, who is not asked when nobody requested the stop.")
 		}
+		mark()
 		// The job runs in its own process group (set -m at launch), so the whole group is signalled before the leader alone.
 		result, err := j.env.Execute(ctx, fmt.Sprintf("kill -- -%d 2>/dev/null || kill %d 2>/dev/null", j.Pid, j.Pid), Exec{Cwd: "/",
 			Timeout: 5 * time.Second, Raw: true})
@@ -416,6 +432,7 @@ func (r *Jobs) signal(ctx context.Context, j *Job, id string, consume, asks bool
 			r.closeReused(j)
 			return report
 		}
+		mark()
 		r.terminate(j.Config, j.Pid, j.start, false)
 	default:
 		return &Report{Status: "error", Error: "This background process was recovered after an icebath restart and can no longer be reached to stop."}
@@ -966,6 +983,8 @@ type View struct {
 	Sandbox string
 	// Times the agent asked clients to stop showing the job's live output (Hide).
 	Hides int
+	// True while the job runs with a terminal and reads what is typed to it.
+	Interactive bool
 }
 
 // Of reports whether the job v describes belongs to cfg's profile and to the hosted sandbox the profile runs in now, so another agent's
@@ -1010,6 +1029,7 @@ func (r *Jobs) view(j *Job) View {
 	if j.exited {
 		view.Status = "exited"
 	}
+	view.Interactive = !j.exited && j.pty != nil
 	if j.Config != nil {
 		view.Profile = j.Config.Profile()
 	}

@@ -2,6 +2,7 @@ package slash
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/server"
 	"github.com/lotekrelay/icebath/v2/internal/sessions"
 	"github.com/lotekrelay/icebath/v2/internal/slash"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -36,11 +38,14 @@ func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "cron", UiAction: slash.OpenView("cron"), Usage: usage,
 		Help: "Create, edit, run, stop, pause, resume and remove jobs, list them with their runs, outputs, notepads, incidents and " +
 			"delays, read and mark the inbox, and check, report on and diagnose the scheduler",
-		Run: c.run}, {Name: "blueprint", Aliases: []string{"bp"}, Usage: blueprintUsage,
-		Help: "List automation blueprints, set one up with the agent asking for its values, or create it at once with slot=value pairs",
-		Run:  c.blueprint, Values: c.blueprintValues}, {Name: "suggestions", Aliases: []string{"suggest"}, Usage: suggestionsUsage,
-		Help: "List suggested automations, schedule or dismiss one, add the catalog starters, or clear accepted ones",
-		Run:  c.suggestions}}
+		Run: c.run, Shows: []string{"list", "status", "doctor", "runs", "outputs", "notepad", "notes", "incidents", "inbox", "delays", "explain"},
+		ShowsNot: []string{"notepad ... set ...", "notepad ... delete ...", "notepad ... rename ...",
+			"notes ... set ...", "notes ... delete ...", "notes ... rename ...", "inbox read ...", "inbox unread ..."}},
+		{Name: "blueprint", Aliases: []string{"bp"}, Usage: blueprintUsage,
+			Help: "List automation blueprints, set one up with the agent asking for its values, or create it at once with slot=value pairs",
+			Run:  c.blueprint, Values: c.blueprintValues}, {Name: "suggestions", Aliases: []string{"suggest"}, Usage: suggestionsUsage,
+			Help: "List suggested automations, schedule or dismiss one, add the catalog starters, or clear accepted ones",
+			Run:  c.suggestions}}
 }
 
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
@@ -48,15 +53,16 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	said := lang.Of(ctx)
 	verb, rest, _ := strings.Cut(strings.TrimSpace(call.Argument), " ")
 	rest = strings.TrimSpace(rest)
 	switch strings.ToLower(verb) {
 	case "", "list":
-		return c.list(cfg)
+		return c.list(said, cfg)
 	case "stop", "cancel":
 		return c.stop(cfg, rest)
 	case "incidents":
-		return c.incidents(cfg, rest)
+		return c.incidents(said, cfg, rest)
 	case "ack":
 		if rest == "" {
 			return "", fmt.Errorf("Usage: /cron ack <incident>. Run /cron incidents to list incidents.")
@@ -67,12 +73,12 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 		}
 		return server.AckSaid(i), nil
 	case "delays":
-		return c.holds(cfg), nil
+		return c.holds(said, cfg), nil
 	case "explain":
 		if rest == "" {
 			return "", fmt.Errorf("Usage: /cron explain <schedule>, such as /cron explain 0 9 * * 1-5.")
 		}
-		return explain(cfg, rest)
+		return explain(said, cfg, rest)
 	case "lift":
 		if rest == "" {
 			return "", fmt.Errorf("Usage: /cron lift <provider>. Run /cron delays to list active delays.")
@@ -83,16 +89,22 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 		}
 		return "Lifted the delay on " + h.Provider + ". Its jobs will resume at the next check, and missed runs will follow each job's catch-up setting.", nil
 	case "pause", "resume":
+		const pausing = "Usage: /cron pause <job> [until <time>], or /cron resume <job> [at <time>]."
 		if rest == "" {
-			return "", fmt.Errorf("Usage: /cron pause <job> [until <time>], or /cron resume <job> [at <time>].")
+			return "", errors.New(pausing)
 		}
-		// Parse optional trailing until/at timestamp for pause or resume.
-		ref, when := rest, ""
-		for _, word := range []string{" until ", " at "} {
-			if before, after, found := strings.Cut(strings.ToLower(rest), word); found {
-				ref, when = strings.TrimSpace(rest[:len(before)]), strings.TrimSpace(after)
-				break
+		found, after, err := c.named(cfg, rest)
+		if err != nil {
+			return "", err
+		}
+		// The words after the job are empty, or until or at followed by the time to pause until or resume at.
+		ref, when := found.ID, ""
+		if after != "" {
+			word, moment, _ := strings.Cut(after, " ")
+			if word = strings.ToLower(word); word != "until" && word != "at" || strings.TrimSpace(moment) == "" {
+				return "", errors.New(pausing)
 			}
+			when = strings.TrimSpace(moment)
 		}
 		at := time.Time{}
 		if when != "" {
@@ -112,7 +124,7 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 				return "", err
 			}
 			if !at.IsZero() {
-				return "Paused " + job.Title() + " until " + at.Format("Mon 2 Jan 15:04") + ", then it resumes automatically.", nil
+				return "Paused " + job.Title() + " until " + said.When(at) + ", then it resumes automatically.", nil
 			}
 			return "Paused " + job.Title() + ". It runs again once resumed.", nil
 		}
@@ -121,7 +133,7 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 			return "", err
 		}
 		if !job.ResumeAt.IsZero() {
-			return job.Title() + " resumes " + job.ResumeAt.Local().Format("Mon 2 Jan 15:04") + ".", nil
+			return job.Title() + " resumes " + said.When(job.ResumeAt.Local()) + ".", nil
 		}
 		return "Resumed " + job.Title() + ". Missed runs while paused follow its catch-up setting.", nil
 	}
@@ -131,8 +143,8 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 	return "", fmt.Errorf("Usage: /cron %s", usage)
 }
 
-// list formats the profile's scheduled jobs with next run times and active statuses.
-func (c commands) list(cfg *config.Config) (string, error) {
+// list formats the profile's scheduled jobs with next run times and active statuses, each time in said's words.
+func (c commands) list(said *lang.Language, cfg *config.Config) (string, error) {
 	jobs, err := c.scheduler.List(cfg)
 	if err != nil {
 		return "", err
@@ -143,7 +155,7 @@ func (c commands) list(cfg *config.Config) (string, error) {
 	book := c.scheduler.Incidents(cfg)
 	lines := []string{strs.Count(len(jobs), "scheduled job") + ":", ""}
 	if store := c.scheduler.StoreHealth(cfg); !store.Writable {
-		lines = append(lines, "⚠ The job store "+server.StoreWords(store)+" "+store.Fix+" Due jobs are held until then.", "")
+		lines = append(lines, "⚠ The job store "+server.StoreWords(said, store)+" "+store.Fix+" Due jobs are held until then.", "")
 	}
 	if notice := c.scheduler.Unscheduled(cfg, jobs); notice != "" {
 		lines = append(lines, "⚠ "+notice, "")
@@ -155,14 +167,14 @@ func (c commands) list(cfg *config.Config) (string, error) {
 		case !job.Runnable():
 			line += ", " + job.Effective()
 		case !job.NextRunAt.IsZero():
-			line += ", next " + job.NextRunAt.Local().Format("2006-01-02 15:04")
+			line += ", next " + said.When(job.NextRunAt.Local())
 			if late := now.Sub(job.NextRunAt); late > server.OverdueSlack && c.scheduler.Holding(cfg, job) == nil {
 				line += ", overdue by " + strs.Span(late.Round(time.Minute))
 			}
 		}
-		lines = append(lines, line, "  "+server.ExplainJob(cfg, job).Meaning)
+		lines = append(lines, line, "  "+server.ExplainJob(said, cfg, job).Meaning)
 		if job.State == server.Paused && !job.ResumeAt.IsZero() {
-			lines = append(lines, "  ⏸ Paused until "+job.ResumeAt.Local().Format("Mon 2 Jan 15:04")+", then it resumes automatically.")
+			lines = append(lines, "  ⏸ Paused until "+said.When(job.ResumeAt.Local())+", then it resumes automatically.")
 		}
 		if pausing.Pinned(job.Provider, job.Model) {
 			pinned := strs.Filled(job.Model, job.Provider)
@@ -172,19 +184,19 @@ func (c commands) list(cfg *config.Config) (string, error) {
 			lines = append(lines, "  📌 Pinned to "+pinned+", with no fallback models.")
 		}
 		if open := book.Of(job.ID, true); len(open) > 0 {
-			lines = append(lines, "  ⚠ "+incidentLine(open[0]))
+			lines = append(lines, "  ⚠ "+incidentLine(said, open[0]))
 		}
 		if h := c.scheduler.Holding(cfg, job); h != nil {
-			lines = append(lines, "  ⏸ "+h.Said())
+			lines = append(lines, "  ⏸ "+h.Said(said))
 		}
 		if job.Retry != nil {
-			lines = append(lines, "  ↻ "+job.Retry.Said())
+			lines = append(lines, "  ↻ "+job.Retry.Said(said))
 		}
 		if job.LastFireError != "" {
 			lines = append(lines, "  ⏸ "+job.LastFireError)
 		}
 		if !job.Queued.IsZero() {
-			lines = append(lines, "  ⏭ A run-now asked for at "+job.Queued.Local().Format("15:04")+" starts once the current run ends.")
+			lines = append(lines, "  ⏭ A run-now asked for at "+said.Clock(job.Queued.Local())+" starts once the current run ends.")
 		}
 		if job.LastDeliveryError != "" {
 			lines = append(lines, "  ⚠ The last result was not delivered: "+strs.Line(job.LastDeliveryError))
@@ -193,8 +205,8 @@ func (c commands) list(cfg *config.Config) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-// holds formats active provider rate-limit delays and affected jobs.
-func (c commands) holds(cfg *config.Config) string {
+// holds formats active provider rate-limit delays and affected jobs, each time in said's words.
+func (c commands) holds(said *lang.Language, cfg *config.Config) string {
 	jobs, _ := c.scheduler.List(cfg)
 	active := c.scheduler.Holds(cfg).Active(time.Now())
 	if len(active) == 0 {
@@ -208,8 +220,8 @@ func (c commands) holds(cfg *config.Config) string {
 				held = append(held, job.Title())
 			}
 		}
-		line := fmt.Sprintf("%s until %s, its %s since %s", h.Provider, h.Until.Local().Format(time.DateTime),
-			strings.ReplaceAll(strs.Filled(h.Kind, "limit"), "_", " "), h.Since.Local().Format(time.DateTime))
+		line := fmt.Sprintf("%s until %s, its %s since %s", h.Provider, said.When(h.Until.Local()),
+			strings.ReplaceAll(strs.Filled(h.Kind, "limit"), "_", " "), said.When(h.Since.Local()))
 		if len(held) > 0 {
 			line += ": " + strs.And(held)
 		}
@@ -220,16 +232,16 @@ func (c commands) holds(cfg *config.Config) string {
 
 // incidents lists open and recent closed incidents for the profile or a specified job, and for a job also the failed runs the run ledger
 // records, including the ones no incident still holds.
-func (c commands) incidents(cfg *config.Config, ref string) (string, error) {
+func (c commands) incidents(said *lang.Language, cfg *config.Config, ref string) (string, error) {
 	job, ledger := "", ""
 	if ref != "" {
-		jobs, err := c.scheduler.List(cfg)
-		if err != nil {
+		found, after, err := c.named(cfg, ref)
+		switch {
+		case err != nil:
 			return "", err
-		}
-		found, err := server.Find(jobs, ref)
-		if err != nil {
-			return "", err
+		case after != "":
+			return "", fmt.Errorf("/cron incidents takes one job, and %q after %s is not part of its name. Remove those extra words and try again.",
+				strs.Line(after), found.Title())
 		}
 		job = found.ID
 		total, latest, err := c.scheduler.FailedRuns(cfg, job)
@@ -238,7 +250,7 @@ func (c commands) incidents(cfg *config.Config, ref string) (string, error) {
 		}
 		if total > 0 {
 			ledger = "The run ledger records " + strs.Count(total, "failed run") + " of " + found.Title() + ", the newest at " +
-				latest.Local().Format(time.DateTime) + ". /cron runs " + job + " lists them."
+				said.When(latest.Local()) + ". /cron runs " + job + " lists them."
 		}
 	}
 	book := c.scheduler.Incidents(cfg)
@@ -248,7 +260,7 @@ func (c commands) incidents(cfg *config.Config, ref string) (string, error) {
 	}
 	lines := []string{strs.Count(len(listed), "incident") + ", open first:", ""}
 	for _, i := range listed {
-		lines = append(lines, incidentLine(i))
+		lines = append(lines, incidentLine(said, i))
 	}
 	if ledger != "" {
 		lines = append(lines, "", ledger)
@@ -256,8 +268,9 @@ func (c commands) incidents(cfg *config.Config, ref string) (string, error) {
 	return strings.Join(append(lines, "", "/cron ack <incident> stops failure alerts for an incident."), "\n"), nil
 }
 
-// explain parses a schedule string and formats its description and next three run times.
-func explain(cfg *config.Config, text string) (string, error) {
+// explain parses a schedule string and formats its description and next three run times, in said's words with the name of the
+// profile's time zone.
+func explain(said *lang.Language, cfg *config.Config, text string) (string, error) {
 	loc := time.Local
 	if z, err := cfg.Zone(); err == nil && z != nil {
 		loc = z
@@ -266,13 +279,13 @@ func explain(cfg *config.Config, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	explained := server.Explain(schedule, loc, 3)
+	explained := server.Explain(said, schedule, loc, 3)
 	lines := []string{explained.Meaning}
 	if len(explained.Next) == 0 {
 		lines = append(lines, "No upcoming runs.")
 	}
 	for _, next := range explained.Next {
-		lines = append(lines, "  "+next.Format("Mon 2 Jan 2006 15:04 MST"))
+		lines = append(lines, "  "+said.Day(next)+", "+said.When(next)+" "+next.Format("MST"))
 	}
 	if explained.Note != "" {
 		lines = append(lines, explained.Note)
@@ -291,8 +304,8 @@ func closedOf(book *incidents.Book, job string) []*incidents.Incident {
 	return out
 }
 
-// incidentLine formats a single incident summary line.
-func incidentLine(i *incidents.Incident) string {
+// incidentLine formats a single incident summary line, with its times in said's words.
+func incidentLine(said *lang.Language, i *incidents.Incident) string {
 	return fmt.Sprintf("%s, %s, %s: %s since %s, last %s. %s", i.ID, i.State, strings.ReplaceAll(i.Kind, "_", " "), strs.Count(i.Failures, "failure"),
-		i.First.Local().Format(time.DateTime), i.Last.Local().Format(time.DateTime), strs.Full(strs.Line(i.Error)))
+		said.When(i.First.Local()), said.When(i.Last.Local()), strs.Full(strs.Line(i.Error)))
 }

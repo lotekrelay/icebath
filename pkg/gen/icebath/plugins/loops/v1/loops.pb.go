@@ -73,7 +73,7 @@ type Loop struct {
 	// may no longer use the linked chat.
 	SetBy string `protobuf:"bytes,22,opt,name=set_by,json=setBy,proto3" json:"set_by,omitempty"`
 	// What can be done to the entry at the moment, each named after the RPC that does it: "pause" (Pause) while it is active, "resume"
-	// (Resume) while it is paused or done, and "stop" (Stop) and "writable" (SetWritable) always.
+	// (Resume) while it is paused or done, "stop" (Stop) while it is not done, and "remove" (Remove) and "writable" (SetWritable) always.
 	Actions       []string `protobuf:"bytes,23,rep,name=actions,proto3" json:"actions,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -901,7 +901,7 @@ const file_icebath_plugins_loops_v1_loops_proto_rawDesc = "" +
 	"\amessage\x18\x01 \x01(\tR\amessage\"`\n" +
 	"\x0eStatusResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x124\n" +
-	"\x05loops\x18\x02 \x03(\v2\x1e.icebath.plugins.loops.v1.LoopR\x05loops2\x90\a\n" +
+	"\x05loops\x18\x02 \x03(\v2\x1e.icebath.plugins.loops.v1.LoopR\x05loops2\xf0\a\n" +
 	"\fLoopsService\x12Z\n" +
 	"\x04List\x12%.icebath.plugins.loops.v1.ListRequest\x1a&.icebath.plugins.loops.v1.ListResponse\"\x03\x90\x02\x01\x12]\n" +
 	"\x05Watch\x12%.icebath.plugins.loops.v1.ListRequest\x1a&.icebath.plugins.loops.v1.ListResponse\"\x03\x90\x02\x010\x01\x12^\n" +
@@ -911,7 +911,8 @@ const file_icebath_plugins_loops_v1_loops_proto_rawDesc = "" +
 	"\vSetWritable\x12,.icebath.plugins.loops.v1.SetWritableRequest\x1a(.icebath.plugins.loops.v1.ChangeResponse\"\a\xa0\xbb\x18\x02\x90\x02\x02\x12]\n" +
 	"\x05Pause\x12%.icebath.plugins.loops.v1.LoopRequest\x1a(.icebath.plugins.loops.v1.ChangeResponse\"\x03\x90\x02\x02\x12^\n" +
 	"\x06Resume\x12%.icebath.plugins.loops.v1.LoopRequest\x1a(.icebath.plugins.loops.v1.ChangeResponse\"\x03\x90\x02\x02\x12\\\n" +
-	"\x04Stop\x12%.icebath.plugins.loops.v1.LoopRequest\x1a(.icebath.plugins.loops.v1.ChangeResponse\"\x03\x90\x02\x02B\xf8\x01\n" +
+	"\x04Stop\x12%.icebath.plugins.loops.v1.LoopRequest\x1a(.icebath.plugins.loops.v1.ChangeResponse\"\x03\x90\x02\x02\x12^\n" +
+	"\x06Remove\x12%.icebath.plugins.loops.v1.LoopRequest\x1a(.icebath.plugins.loops.v1.ChangeResponse\"\x03\x90\x02\x02B\xf8\x01\n" +
 	"\x1ccom.icebath.plugins.loops.v1B\n" +
 	"LoopsProtoP\x01ZIgithub.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/loops/v1;loopsv1\xa2\x02\x03IPL\xaa\x02\x18Icebath.Plugins.Loops.V1\xca\x02\x18Icebath\\Plugins\\Loops\\V1\xe2\x02$Icebath\\Plugins\\Loops\\V1\\GPBMetadata\xea\x02\x1bIcebath::Plugins::Loops::V1b\x06proto3"
 
@@ -955,17 +956,19 @@ var file_icebath_plugins_loops_v1_loops_proto_depIdxs = []int32{
 	6,  // 11: icebath.plugins.loops.v1.LoopsService.Pause:input_type -> icebath.plugins.loops.v1.LoopRequest
 	6,  // 12: icebath.plugins.loops.v1.LoopsService.Resume:input_type -> icebath.plugins.loops.v1.LoopRequest
 	6,  // 13: icebath.plugins.loops.v1.LoopsService.Stop:input_type -> icebath.plugins.loops.v1.LoopRequest
-	2,  // 14: icebath.plugins.loops.v1.LoopsService.List:output_type -> icebath.plugins.loops.v1.ListResponse
-	2,  // 15: icebath.plugins.loops.v1.LoopsService.Watch:output_type -> icebath.plugins.loops.v1.ListResponse
-	8,  // 16: icebath.plugins.loops.v1.LoopsService.Status:output_type -> icebath.plugins.loops.v1.StatusResponse
-	7,  // 17: icebath.plugins.loops.v1.LoopsService.SetLoop:output_type -> icebath.plugins.loops.v1.ChangeResponse
-	7,  // 18: icebath.plugins.loops.v1.LoopsService.SetHeartbeat:output_type -> icebath.plugins.loops.v1.ChangeResponse
-	7,  // 19: icebath.plugins.loops.v1.LoopsService.SetWritable:output_type -> icebath.plugins.loops.v1.ChangeResponse
-	7,  // 20: icebath.plugins.loops.v1.LoopsService.Pause:output_type -> icebath.plugins.loops.v1.ChangeResponse
-	7,  // 21: icebath.plugins.loops.v1.LoopsService.Resume:output_type -> icebath.plugins.loops.v1.ChangeResponse
-	7,  // 22: icebath.plugins.loops.v1.LoopsService.Stop:output_type -> icebath.plugins.loops.v1.ChangeResponse
-	14, // [14:23] is the sub-list for method output_type
-	5,  // [5:14] is the sub-list for method input_type
+	6,  // 14: icebath.plugins.loops.v1.LoopsService.Remove:input_type -> icebath.plugins.loops.v1.LoopRequest
+	2,  // 15: icebath.plugins.loops.v1.LoopsService.List:output_type -> icebath.plugins.loops.v1.ListResponse
+	2,  // 16: icebath.plugins.loops.v1.LoopsService.Watch:output_type -> icebath.plugins.loops.v1.ListResponse
+	8,  // 17: icebath.plugins.loops.v1.LoopsService.Status:output_type -> icebath.plugins.loops.v1.StatusResponse
+	7,  // 18: icebath.plugins.loops.v1.LoopsService.SetLoop:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	7,  // 19: icebath.plugins.loops.v1.LoopsService.SetHeartbeat:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	7,  // 20: icebath.plugins.loops.v1.LoopsService.SetWritable:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	7,  // 21: icebath.plugins.loops.v1.LoopsService.Pause:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	7,  // 22: icebath.plugins.loops.v1.LoopsService.Resume:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	7,  // 23: icebath.plugins.loops.v1.LoopsService.Stop:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	7,  // 24: icebath.plugins.loops.v1.LoopsService.Remove:output_type -> icebath.plugins.loops.v1.ChangeResponse
+	15, // [15:25] is the sub-list for method output_type
+	5,  // [5:15] is the sub-list for method input_type
 	5,  // [5:5] is the sub-list for extension type_name
 	5,  // [5:5] is the sub-list for extension extendee
 	0,  // [0:5] is the sub-list for field type_name

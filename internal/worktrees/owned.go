@@ -95,10 +95,10 @@ func (w *Worktrees) onThisComputer(cfg *config.Config, dir string) bool {
 // Begin makes the worktree a new session in dir starts in: when asked says so, or, with asked nil, when cfg's profile turns
 // tools.worktrees.own_tree on and dir is inside a git repository on this computer. It returns nil and no error when no tree is wanted
 // or, for the setting alone, when none can be made here. A request that asks for a tree gets an error saying why there is none: the
-// caller is not on the server's computer, the profile is hosted or runs its commands on another machine, or dir is in no git
-// repository. Once a tree can be made, failing to make it is an error either way. The tree is named name, or a generated name when name
-// is empty, and is held for this server process until Own gives it to the new session, or Abandon removes it when the session could not
-// be created. Stale worktrees of the repository are pruned at the next upkeep.
+// caller is not on the server's computer, the profile is hosted or runs its commands on another machine, dir is in no git repository,
+// or the repository has no commit to start a tree from. Once a tree can be made, failing to make it is an error either way. The tree is
+// named name, or a generated name when name is empty, and is held for this server process until Own gives it to the new session, or
+// Abandon removes it when the session could not be created. Stale worktrees in the repository are pruned at the next upkeep.
 func (w *Worktrees) Begin(ctx context.Context, cfg *config.Config, dir string, asked *bool, name string) (*Owned, error) {
 	if !Wanted(cfg, asked) {
 		return nil, nil
@@ -123,10 +123,20 @@ func (w *Worktrees) Begin(ctx context.Context, cfg *config.Config, dir string, a
 			"cannot start in its own worktree."))
 	}
 	var lines []string
-	made := w.create(ctx, cfg, repo, Request{Name: name, Started: true}, cfg.GetBool(worktreesconfig.Sync),
+	made, noCommit := w.create(ctx, cfg, repo, Request{Name: name, Started: true}, cfg.GetBool(worktreesconfig.Sync),
 		func(line string) { lines = append(lines, line) })
 	if made == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "The session's worktree could not be made. "+Told(lines))
+		reason := Told(lines)
+		if !strings.HasPrefix(reason, "Failed to create worktree") {
+			reason = "Failed to create worktree: " + reason
+		}
+		failed := connect.NewError(connect.CodeFailedPrecondition, reason)
+		// HEAD of the repository is not a commit, so no tree can start there. When only the setting asks for a tree, the session starts
+		// in its folder instead.
+		if noCommit {
+			return refuse(failed)
+		}
+		return nil, failed
 	}
 	return made, nil
 }

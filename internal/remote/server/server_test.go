@@ -148,7 +148,7 @@ func TestOnlyACallerHereWithHostScopeGetsThePasswordOfTheSavedServer(t *testing.
 		t.Fatal(err)
 	}
 	broken, err := c.client().Get(t.Context(), &remotev1.GetRequest{})
-	if err != nil || broken.GetAddress() != "" || !strings.Contains(broken.GetProblem(), "/server disconnect") {
+	if err != nil || broken.GetAddress() != "" || !strings.Contains(broken.GetProblem(), "Clear the saved server, then save the server again.") {
 		t.Fatalf("Get() of an unreadable file = %+v, %v, want the problem", broken, err)
 	}
 }

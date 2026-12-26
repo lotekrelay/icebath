@@ -102,9 +102,14 @@ func vocabulary(n int, prefix string) []string {
 }
 
 func TestDecodeReadsTheMetadataAndTensorTable(t *testing.T) {
-	h, err := Decode(bytes.NewReader(modelFixture(vocabulary(5000, "t"))), "model-a.gguf")
+	raw := modelFixture(vocabulary(5000, "t"))
+	h, err := Decode(bytes.NewReader(raw), "model-a.gguf")
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The tensor data starts right after the header, at the next multiple of the default 32 byte alignment.
+	if want := int64(len(raw)+31) / 32 * 32; h.HeaderBytes != want {
+		t.Fatalf("HeaderBytes = %d, want %d", h.HeaderBytes, want)
 	}
 	if h.Architecture() != "arch-a" || h.Layers() != 2 || h.Trained() != 4096 || h.Experts() != 4 || h.ExpertsUsed() != 1 {
 		t.Fatalf("unexpected metadata: arch=%s layers=%d trained=%d experts=%d used=%d", h.Architecture(), h.Layers(), h.Trained(),

@@ -3,6 +3,8 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/sessions"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 )
 
 // Verify that idle caps waits for distant scheduled jobs at wallCheck so suspends or clock jumps do not delay runs.
@@ -118,5 +121,55 @@ func TestScheduledAtHeldBehavior(t *testing.T) {
 	wantTick := now.Add(max(cfg.GetDuration(cronconfig.Tick), time.Second))
 	if got := scheduledAt(cfg, store, holds, locked, now, false, false); !got.Equal(wantTick) {
 		t.Fatalf("external busy job scheduledAt = %v, want %v", got, wantTick)
+	}
+}
+
+// Verify that Status says the next run in the time words of the caller's language, never as a bare date and clock reading.
+func TestStatusSaysTheNextRunInTheCallersLanguage(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(dir)
+	stores := sessions.New(cfg, nil)
+	host := runner.New(cfg, nil, &stores.Registry, nil)
+	cronconfig.Register(cfg, host)
+	host.Serve()
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.ProfileDir("default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		host.Close()
+		stores.Close()
+		cfg.Close()
+	})
+	s := New(cfg, host, nil, nil)
+	next := time.Now().Add(3 * time.Hour).Truncate(time.Minute)
+	job := &Job{ID: "digest", Name: "Digest", NoAgent: true, Enabled: true, State: Scheduled,
+		Schedule: Schedule{Kind: KindInterval, Every: 4 * time.Hour}, NextRunAt: next}
+	if err := storeOf(cfg).Change(t.Context(), func([]*Job) ([]*Job, error) { return []*Job{job}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	german := lang.New(lang.Known{ID: "de", Endonym: "Deutsch", English: "German"},
+		lang.Catalog{lang.Key("%[1]s, %[2]s", "", "date and time", false, false): {Text: "%[1]s um %[2]s"}})
+	standing, err := s.Status(lang.With(t.Context(), german), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "Next run: Digest at " + german.When(next.Local()) + "."
+	if !slices.Contains(standing.Lines, want) {
+		t.Fatalf("Status lines = %q, want the line %q", standing.Lines, want)
+	}
+	for _, line := range standing.Lines {
+		if strings.Contains(line, next.Local().Format(time.DateTime)) {
+			t.Errorf("Status line %q says the next run as a bare date and clock reading", line)
+		}
 	}
 }

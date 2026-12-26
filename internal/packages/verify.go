@@ -31,6 +31,8 @@ const (
 	VerifiedProvided
 	// Staged files verified, but this machine cannot run them.
 	VerifiedStaged
+	// The computer's own copy runs on this platform, and icebath installs none (Package.System).
+	VerifiedSystem
 )
 
 // Verified is the verification result for one program.
@@ -112,8 +114,16 @@ func (h *Packages) Verify(ctx context.Context, cfg *config.Config, repair bool) 
 // verifyOne judges a single pinned program.
 func (h *Packages) verifyOne(cfg *config.Config, p *Package, l *lockfile, f *facts, s *store, target string) Verified {
 	row := Verified{Name: p.Name, Optional: p.optionalOn(target) || p.Internal}
+	if p.fromSystem(target) {
+		if found := h.system(cfg, p); found != "" {
+			row.Verdict, row.Detail = VerifiedSystem, "icebath uses the "+p.Name+" installed on this computer at "+found+"."
+			return row
+		}
+		row.Verdict, row.Detail = VerifiedAbsent, "This computer does not have "+p.Name+", and icebath does not install its own copy. "+p.lacking()
+		return row
+	}
 	if reason := p.Missing(target); reason != "" {
-		row.Verdict, row.Detail = VerifiedUnsupported, reason
+		row.Verdict, row.Detail = VerifiedUnsupported, sentenceAbout(reason, p.Name)
 		return row
 	}
 	pinnedVersion, _ := l.version(p.Name)
@@ -137,7 +147,7 @@ func (h *Packages) verifyOne(cfg *config.Config, p *Package, l *lockfile, f *fac
 	}
 	if why := p.abiReason(target); why != "" {
 		if !recorded || !f.installed(p.Name, s.root, nil, nil) {
-			row.Verdict, row.Detail = VerifiedUnsupported, why
+			row.Verdict, row.Detail = VerifiedUnsupported, sentenceAbout(why, p.Name)
 			return row
 		}
 		entry := s.entry(got.Entry)

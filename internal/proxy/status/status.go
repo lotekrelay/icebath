@@ -43,7 +43,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 			switch {
 			case !offer.Ready:
 				child.Value, child.Mark = "Not signed in", status.Off
-				child.Notes = []string{"Sign in to " + offer.Label + " in /providers."}
+				child.Notes = []string{proxy.SignIn(offer.Label)}
 			case !offer.Expires.IsZero():
 				child.Value = "Ready, current token valid until " + offer.Expires.Local().Format(time.DateTime)
 			}

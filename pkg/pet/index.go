@@ -62,6 +62,30 @@ func ParseIndex(data []byte) ([]Entry, error) {
 	return withoutStandIns(entries), nil
 }
 
+// Listed returns entries with each pet once, for showing the catalog: an entry with the title, kind and author of an earlier entry is
+// the same pet submitted again under another name, and the curated entry, or else the first, stands for them. Entries without an author
+// all stay. Install still finds every entry by its own name.
+func Listed(entries []Entry) []Entry {
+	at := map[string]int{}
+	out := make([]Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.By == "" {
+			out = append(out, e)
+			continue
+		}
+		key := strings.ToLower(e.Title) + "\x00" + strings.ToLower(e.Kind) + "\x00" + strings.ToLower(e.By)
+		i, seen := at[key]
+		switch {
+		case !seen:
+			at[key] = len(out)
+			out = append(out, e)
+		case e.Curated() && !out[i].Curated():
+			out[i] = e
+		}
+	}
+	return out
+}
+
 // withoutStandIns deduplicates entries sharing a Sheet URL, preferring the entry with Name in the URL path.
 func withoutStandIns(entries []Entry) []Entry {
 	sharing := map[string][]int{}

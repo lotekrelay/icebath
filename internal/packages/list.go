@@ -22,6 +22,8 @@ const (
 	Broken
 	// Not supported on the current platform.
 	Unsupported
+	// The computer's own copy runs on this platform, which icebath finds on PATH and never installs (Package.System).
+	FromSystem
 )
 
 // installed reports whether s represents an installed (possibly outdated or broken) state.
@@ -55,6 +57,9 @@ type Program struct {
 	NeededBy []string
 	// True if the Nix package that installed icebath supplies this program, so the managed store does not install it.
 	Provided bool
+	// Where the computer's own copy of a FromSystem program is on PATH, empty when the computer lacks it, and then Lacking says in a
+	// sentence how to install it
+	System, Lacking string
 	// True for files a feature keeps itself, such as tokenizers, which it downloads again when they are removed.
 	Kept bool
 	// Bytes the kept files take on disk, zero for programs.
@@ -97,10 +102,18 @@ func (h *Packages) List(cfg *config.Config) ([]Program, error) {
 			continue
 		}
 		program := Program{Name: name, Title: name, About: p.About, Feature: p.Feature, Section: p.Section, Standing: standings[name],
-			Unsupported: p.unavailable(target), Optional: p.optionalOn(target), Default: p.Default, Removed: own.removed[name],
+			Optional: p.optionalOn(target), Default: p.Default, Removed: own.removed[name],
 			Used: h.usedWith(own, name), Shared: shared(name), Build: p.Pin.Version, NeededBy: needing(name, dependents, sets)}
 		program.Pinned, _ = l.version(name)
 		program.Provided = program.Standing == Absent && h.provided(cfg, p) != ""
+		switch program.Standing {
+		case Unsupported:
+			program.Unsupported = sentenceAbout(p.unavailable(target), name)
+		case FromSystem:
+			if program.System = h.system(cfg, p); program.System == "" {
+				program.Lacking = p.lacking()
+			}
+		}
 		// On Termux, packages track the repository version rather than a built-in pin.
 		if p.termux(target) {
 			program.Build = ""
@@ -122,8 +135,17 @@ func (h *Packages) List(cfg *config.Config) ([]Program, error) {
 	return append(out, keepingPrograms(h.Keepings(cfg))...), nil
 }
 
+// system returns where the computer's own copy of p is on the PATH the profile's commands run with, or "".
+func (h *Packages) system(cfg *config.Config, p *Package) string {
+	env := h.spawned(cfg)
+	return Which(p.Name, env[pathKey(env)])
+}
+
 // standing evaluates a package's Standing from facts.json and disk state without mutating anything.
 func (h *Packages) standing(p *Package, l *lockfile, f *facts, s *store, target string) Standing {
+	if p.fromSystem(target) {
+		return FromSystem
+	}
 	if p.unavailable(target) != "" {
 		return Unsupported
 	}

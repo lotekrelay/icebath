@@ -53,7 +53,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 			total += dump.Size
 		}
 		kept = status.Row{Label: "Memory dumps", Value: strs.Count(len(dumps), "dump") + ", " + strs.Size(float64(total)) + ", in " +
-			filepath.Clean(r.diagnostics.Folder()), Notes: []string{"Latest: " + strs.Rounded(time.Since(dumps[0].At)) + " ago. Use /heapdump list to view all dumps."}}
+			filepath.Clean(r.diagnostics.Folder()), Notes: []string{"The latest dump was saved " + strs.Rounded(time.Since(dumps[0].At)) + " ago."}}
 	}
 	rows = append(rows, kept)
 	if path, _ := r.diagnostics.ProfilePath(); path != "" {
@@ -67,7 +67,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 // host builds rows for host memory pressure, swap, pressure stalls, and how the previous server life ended.
 func (r report) host() []status.Row {
 	m := r.diagnostics.Memory()
-	row := status.Row{Label: "Memory pressure", Value: strs.Capital(m.Pressure), Mark: marks()[m.Pressure]}
+	row := status.Row{Label: "Memory pressure", Value: pressure(m.Pressure), Mark: marks()[m.Pressure]}
 	if m.Swap > 0 {
 		row.Notes = append(row.Notes, strs.Size(float64(m.Swap))+" of swap in use.")
 	}
@@ -93,10 +93,18 @@ func (r report) host() []status.Row {
 		rows = append(rows, status.Row{Label: "Previous server", Value: prior.Reason, Mark: status.Warn, Notes: []string{said}})
 	}
 	if d := r.diagnostics.Disk(); d.Pressure != monitoring.PressureOK {
-		rows = append(rows, status.Row{Label: "Disk pressure", Value: strs.Capital(d.Pressure), Mark: marks()[d.Pressure],
+		rows = append(rows, status.Row{Label: "Disk pressure", Value: pressure(d.Pressure), Mark: marks()[d.Pressure],
 			Notes: []string{"Free space on the volume holding the settings folder is low. Free up space so sessions and logs can be saved."}})
 	}
 	return rows
+}
+
+// pressure returns the words a row shows for a pressure level: OK, Elevated, Critical or Unknown.
+func pressure(level string) string {
+	if level == monitoring.PressureOK {
+		return "OK"
+	}
+	return strs.Capital(level)
 }
 
 // marks maps pressure levels to row marks.

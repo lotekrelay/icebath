@@ -42,6 +42,8 @@ const (
 	LoopsServiceResumeProcedure = "/icebath.plugins.loops.v1.LoopsService/Resume"
 	// LoopsServiceStopProcedure is the procedure name of the LoopsService's Stop RPC.
 	LoopsServiceStopProcedure = "/icebath.plugins.loops.v1.LoopsService/Stop"
+	// LoopsServiceRemoveProcedure is the procedure name of the LoopsService's Remove RPC.
+	LoopsServiceRemoveProcedure = "/icebath.plugins.loops.v1.LoopsService/Remove"
 )
 
 var (
@@ -117,6 +119,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyIdempotent,
 		}
 	})
+	loopsServiceRemoveSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_icebath_plugins_loops_v1_loops_proto.Services().ByName("LoopsService").Methods().ByName("Remove"),
+			Procedure:        LoopsServiceRemoveProcedure,
+			IdempotencyLevel: connect.IdempotencyIdempotent,
+		}
+	})
 )
 
 // LoopsServiceClient is a client for the icebath.plugins.loops.v1.LoopsService service.
@@ -124,11 +134,11 @@ type LoopsServiceClient interface {
 	// Lists active and past loops and heartbeats across profile sessions.
 	List(context.Context, *v1.ListRequest) (*v1.ListResponse, error)
 	// Streams the List answer: the loops and heartbeats at once, then the whole answer again each time it differs from the last one sent,
-	// when one is set, wakes, finishes a wakeup, pauses, resumes or stops in this or another icebath instance, when a setting changes,
-	// and when a scheduled wakeup comes due. A loops file that cannot be read refuses the stream at its start, as List does. Once the
-	// stream runs, a loops file caught half written is read again when it settles, and one that stays unreadable sends the entries last
-	// read with ListResponse.problem set, until it reads again. Every message is the whole answer, so a client that lost the stream opens it
-	// again with no cursor and holds the loops as they are.
+	// when one is set, wakes, finishes a wakeup, pauses, resumes, stops or is removed in this or another icebath instance, when a setting
+	// changes, and when a scheduled wakeup comes due. A loops file that cannot be read refuses the stream at its start, as List does. Once
+	// the stream runs, a loops file caught half written is read again when it settles, and one that stays unreadable sends the entries
+	// last read with ListResponse.problem set, until it reads again. Every message is the whole answer, so a client that lost the stream
+	// opens it again with no cursor and holds the loops as they are.
 	Watch(context.Context, *v1.ListRequest) (LoopsServiceWatchClientStream, error)
 	// Describes a session's loop, heartbeat, or both in plain text, with their entries.
 	Status(context.Context, *v1.LoopRequest) (*v1.StatusResponse, error)
@@ -143,10 +153,14 @@ type LoopsServiceClient interface {
 	SetWritable(context.Context, *v1.SetWritableRequest) (*v1.ChangeResponse, error)
 	// Pauses a session's loop or heartbeat.
 	Pause(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
-	// Resumes a paused or ended loop or heartbeat.
+	// Resumes a paused loop or heartbeat, or one that ended: stopped, done with the runs asked for, its end condition met, or its session
+	// ended. An ended one runs again with its prompt and schedule.
 	Resume(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
-	// Stops a session's loop or heartbeat and cancels any active wakeup.
+	// Stops a session's loop or heartbeat and cancels any active wakeup. It stays listed as ended, with the reason "Stopped by user.", so
+	// Resume runs it again and Remove deletes it.
 	Stop(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
+	// Deletes a session's loop or heartbeat, ended or not, and cancels any active wakeup.
+	Remove(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
 }
 
 // NewLoopsServiceClient constructs a client for the icebath.plugins.loops.v1.LoopsService service.
@@ -180,11 +194,11 @@ type LoopsServiceHandler interface {
 	// Lists active and past loops and heartbeats across profile sessions.
 	List(context.Context, *v1.ListRequest) (*v1.ListResponse, error)
 	// Streams the List answer: the loops and heartbeats at once, then the whole answer again each time it differs from the last one sent,
-	// when one is set, wakes, finishes a wakeup, pauses, resumes or stops in this or another icebath instance, when a setting changes,
-	// and when a scheduled wakeup comes due. A loops file that cannot be read refuses the stream at its start, as List does. Once the
-	// stream runs, a loops file caught half written is read again when it settles, and one that stays unreadable sends the entries last
-	// read with ListResponse.problem set, until it reads again. Every message is the whole answer, so a client that lost the stream opens it
-	// again with no cursor and holds the loops as they are.
+	// when one is set, wakes, finishes a wakeup, pauses, resumes, stops or is removed in this or another icebath instance, when a setting
+	// changes, and when a scheduled wakeup comes due. A loops file that cannot be read refuses the stream at its start, as List does. Once
+	// the stream runs, a loops file caught half written is read again when it settles, and one that stays unreadable sends the entries
+	// last read with ListResponse.problem set, until it reads again. Every message is the whole answer, so a client that lost the stream
+	// opens it again with no cursor and holds the loops as they are.
 	Watch(context.Context, *v1.ListRequest, LoopsServiceWatchServerStream) error
 	// Describes a session's loop, heartbeat, or both in plain text, with their entries.
 	Status(context.Context, *v1.LoopRequest) (*v1.StatusResponse, error)
@@ -199,10 +213,14 @@ type LoopsServiceHandler interface {
 	SetWritable(context.Context, *v1.SetWritableRequest) (*v1.ChangeResponse, error)
 	// Pauses a session's loop or heartbeat.
 	Pause(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
-	// Resumes a paused or ended loop or heartbeat.
+	// Resumes a paused loop or heartbeat, or one that ended: stopped, done with the runs asked for, its end condition met, or its session
+	// ended. An ended one runs again with its prompt and schedule.
 	Resume(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
-	// Stops a session's loop or heartbeat and cancels any active wakeup.
+	// Stops a session's loop or heartbeat and cancels any active wakeup. It stays listed as ended, with the reason "Stopped by user.", so
+	// Resume runs it again and Remove deletes it.
 	Stop(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
+	// Deletes a session's loop or heartbeat, ended or not, and cancels any active wakeup.
+	Remove(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error)
 }
 
 // RegisterLoopsServiceHandler registers svc as the icebath.plugins.loops.v1.LoopsService
@@ -219,6 +237,7 @@ func RegisterLoopsServiceHandler(server *connect.Server, svc LoopsServiceHandler
 		connect.Method{Spec: loopsServicePauseSpec(), Handler: adapter.pause},
 		connect.Method{Spec: loopsServiceResumeSpec(), Handler: adapter.resume},
 		connect.Method{Spec: loopsServiceStopSpec(), Handler: adapter.stop},
+		connect.Method{Spec: loopsServiceRemoveSpec(), Handler: adapter.remove},
 	)
 }
 
@@ -274,6 +293,10 @@ func (UnimplementedLoopsServiceHandler) Resume(context.Context, *v1.LoopRequest)
 
 func (UnimplementedLoopsServiceHandler) Stop(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "icebath.plugins.loops.v1.LoopsService.Stop is not implemented")
+}
+
+func (UnimplementedLoopsServiceHandler) Remove(context.Context, *v1.LoopRequest) (*v1.ChangeResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "icebath.plugins.loops.v1.LoopsService.Remove is not implemented")
 }
 
 type loopsServiceClient struct {
@@ -347,6 +370,14 @@ func (c *loopsServiceClient) Resume(ctx context.Context, req *v1.LoopRequest) (*
 func (c *loopsServiceClient) Stop(ctx context.Context, req *v1.LoopRequest) (*v1.ChangeResponse, error) {
 	var res v1.ChangeResponse
 	if err := c.client.CallUnary(ctx, loopsServiceStopSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *loopsServiceClient) Remove(ctx context.Context, req *v1.LoopRequest) (*v1.ChangeResponse, error) {
+	var res v1.ChangeResponse
+	if err := c.client.CallUnary(ctx, loopsServiceRemoveSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -452,6 +483,18 @@ func (h loopsServiceHandler) stop(ctx context.Context, _ connect.Spec, stream co
 		return err
 	}
 	res, err := h.svc.Stop(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h loopsServiceHandler) remove(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.LoopRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Remove(ctx, &req)
 	if err != nil {
 		return err
 	}

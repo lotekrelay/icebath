@@ -8,6 +8,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/server"
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/slash"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -53,7 +54,7 @@ func (c commands) blueprint(ctx context.Context, call *slash.Call) (string, erro
 		if err := c.scheduler.Ask(ctx, call.SessionID, server.BlueprintSeed(b), "/blueprint "+b.Key); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Setting up %q. %s I will ask you a few things first.", b.Title, strs.Full(server.BlueprintMeaning(cfg, b))), nil
+		return fmt.Sprintf("Setting up %q. %s I will ask you a few things first.", b.Title, strs.Full(server.BlueprintMeaning(lang.Of(ctx), cfg, b))), nil
 	}
 	var origin *runner.Origin
 	if call.SessionID != "" {
@@ -80,13 +81,16 @@ func slotValues(tokens []string) map[string]string {
 	return values
 }
 
-// catalogText lists every blueprint with how to use /blueprint.
+// catalogText lists every blueprint under the title of its category, with how to use /blueprint.
 func catalogText(catalog []runner.Blueprint) string {
 	if len(catalog) == 0 {
 		return "No automation blueprints are available."
 	}
-	lines := []string{"Automation blueprints. Run /blueprint <name> and I will ask you for what I need:", ""}
-	for _, b := range catalog {
+	lines := []string{"Automation blueprints. Run /blueprint <name> and I will ask you for what I need:"}
+	for i, b := range catalog {
+		if i == 0 || !strings.EqualFold(b.Category, catalog[i-1].Category) {
+			lines = append(lines, "", server.CategoryTitle(b.Category)+":")
+		}
 		line := "- " + b.Key + ": " + b.Title
 		if b.Plugin != "" {
 			line += " (from " + b.Plugin + ")"

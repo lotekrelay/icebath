@@ -109,6 +109,10 @@ func TestWeixin(t *testing.T) {
 	api.url = server.URL
 	cfg := gatewaytest.Config(t, weixinconfig.Register, map[string]any{weixinconfig.BaseURL: server.URL, weixinconfig.CDNURL: server.URL + "/cdn"})
 	platform := gatewaytest.Platform(t, Register)
+	// Without a linked account Weixin can still be turned on, and says it links one by QR code once it is.
+	if missing, links := gateway.Missing(cfg, platform); !links || !strings.Contains(missing, "QR code") {
+		t.Fatalf("Missing(unlinked Weixin) = %q, %v, want a QR link once it is turned on", missing, links)
+	}
 	link, heard := gatewaytest.Link(t, cfg, platform)
 	conn, err := platform.Connect(context.Background(), link)
 	if err != nil {
@@ -136,6 +140,9 @@ func TestWeixin(t *testing.T) {
 	kept, err := os.ReadFile(filepath.Join(link.Folder(), "account.json"))
 	if err != nil || !strings.Contains(string(kept), `"token": "TOKEN"`) || !strings.Contains(string(kept), "bot@im.bot") {
 		t.Fatalf("saved account.json = %s, %v", kept, err)
+	}
+	if missing, links := gateway.Missing(cfg, platform); missing != "" || links {
+		t.Errorf("Missing(linked Weixin) = %q, %v, want nothing", missing, links)
 	}
 	if who := a.Identity(); who.ID != "bot@im.bot" {
 		t.Errorf("Identity() = %+v", who)
@@ -345,5 +352,17 @@ func TestFormatPatterns(t *testing.T) {
 	if _, err := (&account{}).Fetch(context.Background(), gateway.File{ID: `["","k","https://example.com/f"]`}); err == nil ||
 		err.Error() != "File is stored on a non-WeChat host." {
 		t.Errorf("Fetch from a non-WeChat host = %v", err)
+	}
+}
+
+// TestWeixinWithHalfAPairIsNotReady verifies that Weixin with only one of Account ID and Token set does not connect, and says which
+// one to fill in, instead of offering a QR link it would refuse.
+func TestWeixinWithHalfAPairIsNotReady(t *testing.T) {
+	cfg := gatewaytest.Config(t, weixinconfig.Register, map[string]any{weixinconfig.AccountID: "bot@im.bot"})
+	platform := gatewaytest.Platform(t, Register)
+	missing, links := gateway.Missing(cfg, platform)
+	if platform.Ready(cfg) || links || !strings.HasPrefix(missing, "WeChat Token is missing.") {
+		t.Errorf("Weixin with only Account ID = ready %v, Missing %q, %v, want not ready and the Token named", platform.Ready(cfg), missing,
+			links)
 	}
 }

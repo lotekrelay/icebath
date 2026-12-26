@@ -46,7 +46,8 @@ const LoopHelp = "/loop [interval] <prompt> [--times N] [--forever] [--later] [-
 	"  /loop 10m check CI --later --forever   first run in 10 minutes, with no run limit\n" +
 	"  /loop 5m watch the queue --until the queue is empty\n" +
 	"  /loop every 1.5h summarize the inbox   1.5h, 90min, and 1d spellings work too\n" +
-	"/loop status, /loop pause, /loop resume, and /loop stop control it; /loops lists all loops.\n" +
+	"/loop status, /loop pause, /loop resume and /loop stop control it, and /loop remove deletes it. A stopped loop stays listed\n" +
+	"as ended, so /loop resume runs it again. /loops lists all loops.\n" +
 	"Without a loop on the session, those controls reach its heartbeat.\n" +
 	"/loop writable <folder>... sets the folders its wakeups may change without asking, /loop writable clear removes them, and\n" +
 	"/loop writable shows them. Quote a folder whose name has spaces.\n" +
@@ -55,7 +56,8 @@ const LoopHelp = "/loop [interval] <prompt> [--times N] [--forever] [--later] [-
 // HeartbeatHelp describes /heartbeat usage and verbs.
 const HeartbeatHelp = "/heartbeat every <interval> <prompt>, such as /heartbeat every 10m check CI or /heartbeat every 2 hours read the inbox.\n" +
 	"The prompt runs once the session has been idle for the interval, and again after each further idle interval.\n" +
-	"/heartbeat status, /heartbeat pause, /heartbeat resume, and /heartbeat stop control it; /loops lists all heartbeats.\n" +
+	"/heartbeat status, /heartbeat pause, /heartbeat resume and /heartbeat stop control it, and /heartbeat remove deletes it. A\n" +
+	"stopped heartbeat stays listed as ended, so /heartbeat resume runs it again. /loops lists all heartbeats.\n" +
 	"/heartbeat writable <folder>... sets the folders its wakeups may change without asking, /heartbeat writable clear removes them,\n" +
 	"and /heartbeat writable shows them. Quote a folder whose name has spaces.\n" +
 	"For a fixed schedule that does not wait for idle time, use /loop <interval> <prompt> --later --forever."
@@ -241,7 +243,7 @@ func (l *Loop) runs() string {
 // status returns a one-line status summary for the loop.
 func (l *Loop) status() string {
 	if l == nil {
-		return "No loop is set. Start one with /loop [interval] <prompt>."
+		return "No loop is set on this session. Run /loop [interval] <prompt> to schedule a recurring prompt."
 	}
 	switch l.Status {
 	case active:
@@ -261,7 +263,7 @@ func (l *Loop) status() string {
 // status returns a one-line status summary for the heartbeat, given when its session was last used.
 func (h *Heartbeat) status(used time.Time) string {
 	if h == nil {
-		return "No heartbeat is set. Set one with /heartbeat every <interval> <prompt>."
+		return "No heartbeat is set on this session. Run /heartbeat every <interval> <prompt> to schedule an idle check."
 	}
 	fired := ""
 	if h.Count > 0 {

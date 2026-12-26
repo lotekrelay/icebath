@@ -68,7 +68,10 @@ func (c *commands) own() []slash.Command {
 				Because: "changes this profile's skill bundles"}}},
 		{Name: "learn", Usage: "<what to learn from>", Help: "Create a skill from a folder, URL, or session", Run: c.learn},
 		{Name: "skills", UiAction: slash.OpenView("skills"), Usage: skillsUsage, Help: "Browse, install, and manage skills, and review pending skill changes", Run: c.waiting,
-			Who: skillsWho()},
+			Who: skillsWho(), Shows: []string{"browse", "search", "inspect", "list", "show", "check", "audit", "modified", "list-modified", "diff",
+				"tap", "pending", "approval", "mode", "bundles", "bundles list", "bundles show"},
+			ShowsNot: []string{"tap add ...", "tap remove ...", "approval * ...", "mode * ...",
+				"bundles create ...", "bundles rename ...", "bundles delete ..."}},
 	}
 }
 

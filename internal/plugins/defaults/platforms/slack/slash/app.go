@@ -24,6 +24,10 @@ func (c commands) appCommand() slash.Command {
 		Usage: appUsage,
 		Help:  "Build the complete Slack app manifest to create or update your Slack app, and save it with save",
 		Run:   c.app,
+		// The manifest is what the Slack app view shows, in the messaging experience the words name. Saving it writes a file.
+		UiAction: slash.OpenView("slackapp"),
+		Shows:    []string{"assistant", "agent", "none"},
+		ShowsNot: []string{"... save ..."},
 		Values: func(context.Context, slash.Ask) []slash.Value {
 			return []slash.Value{{Text: "assistant"}, {Text: "agent"}, {Text: "none"}, {Text: "save"}}
 		},

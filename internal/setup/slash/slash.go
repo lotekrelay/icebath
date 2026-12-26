@@ -41,6 +41,7 @@ func Register(registry *slash.Slash, st *setup.Setup) {
 // Commands returns /setup.
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "setup", UiAction: slash.OpenView("setup"), Usage: usage, Help: "Show first-run setup and take its steps", Run: c.run,
+		Shows: []string{"status", "next", "modes", "test", "try"},
 		// A settings reset and a blank-slate apply rewrite the profile's settings, which SetupService keeps to CanLower.
 		Who: []slash.Who{{Verbs: []string{"reset confirm", "blank apply"}, Callers: slash.Clients, Grant: server.CanLower,
 			Because: "rewrites this profile's settings"}}}}
@@ -149,7 +150,12 @@ func (c commands) answer(ctx context.Context, call *slash.Call) (string, error) 
 	if len(given.Words) > 0 {
 		return "", slash.Wrong("setup", usage, fmt.Sprintf("/setup has no verb called %s. ", strs.Typed(typed))+guide)
 	}
-	return c.open(ctx, cfg, caller, typed)
+	said, err := c.open(ctx, cfg, caller, typed)
+	if err == nil {
+		// A step named alone is shown, so the call asks for the setup view on that step.
+		call.Open(slash.OpenView("setup").WithArgument(typed))
+	}
+	return said, err
 }
 
 // floor refuses every /setup change to a sender whose chat app limits their commands. Who may rewrite the profile's settings with a

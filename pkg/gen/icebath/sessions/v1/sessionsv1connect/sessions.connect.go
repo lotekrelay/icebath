@@ -556,7 +556,10 @@ type SessionServiceClient interface {
 	Notices(context.Context, *v1.NoticesRequest) (*v1.NoticesResponse, error)
 	// Aggregates session usage, models, tools, directories, and activity trends over recent days.
 	Insights(context.Context, *v1.InsightsRequest) (*v1.InsightsResponse, error)
-	// Returns aggregated usage breakdown rows (by day, model, route, and helper task).
+	// Returns aggregated usage breakdown rows (by day, model, route, and helper task). Analytics and Insights count sessions the way a
+	// listing shows them: each conversation once, by its newest segment, and only with something in it. Tokens, costs, model calls and
+	// tool calls also take in the segments a compression or a reset closed, so for the same days Analytics and Insights give the same
+	// numbers.
 	Analytics(context.Context, *v1.AnalyticsRequest) (*v1.AnalyticsResponse, error)
 	// Summarizes a session's recent turns, tool use, and touched files from its stored transcript, without any model call.
 	Recap(context.Context, *v1.RecapRequest) (*v1.RecapResponse, error)
@@ -788,7 +791,10 @@ type SessionServiceHandler interface {
 	Notices(context.Context, *v1.NoticesRequest) (*v1.NoticesResponse, error)
 	// Aggregates session usage, models, tools, directories, and activity trends over recent days.
 	Insights(context.Context, *v1.InsightsRequest) (*v1.InsightsResponse, error)
-	// Returns aggregated usage breakdown rows (by day, model, route, and helper task).
+	// Returns aggregated usage breakdown rows (by day, model, route, and helper task). Analytics and Insights count sessions the way a
+	// listing shows them: each conversation once, by its newest segment, and only with something in it. Tokens, costs, model calls and
+	// tool calls also take in the segments a compression or a reset closed, so for the same days Analytics and Insights give the same
+	// numbers.
 	Analytics(context.Context, *v1.AnalyticsRequest) (*v1.AnalyticsResponse, error)
 	// Summarizes a session's recent turns, tool use, and touched files from its stored transcript, without any model call.
 	Recap(context.Context, *v1.RecapRequest) (*v1.RecapResponse, error)

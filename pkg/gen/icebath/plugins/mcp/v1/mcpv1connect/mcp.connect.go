@@ -405,7 +405,9 @@ type McpServiceClient interface {
 	// Changes how a server is reached: a command on the server's computer, an address, or an address it signs in to with OAuth. The
 	// fields only the other way uses are dropped before the change is saved as Save saves.
 	Reconnect(context.Context, *v1.ReconnectRequest) (*v1.ReconnectResponse, error)
-	// Saves a value a server's settings reference as ${NAME}, or clears it when the value is empty.
+	// Saves a value a server's settings reference as ${NAME}, the way a secret setting is saved: in the profile's keys file, with a
+	// reference to it in tools.mcp.values, so the settings file keeps only the reference. An empty value clears it, and takes it out of the
+	// keys file when nothing else reads it there.
 	SetValue(context.Context, *v1.SetValueRequest) (*v1.SetValueResponse, error)
 	// Reports whether a value is set, in the profile's MCP values or in the environment.
 	HasValue(context.Context, *v1.HasValueRequest) (*v1.HasValueResponse, error)
@@ -601,7 +603,9 @@ type McpServiceHandler interface {
 	// Changes how a server is reached: a command on the server's computer, an address, or an address it signs in to with OAuth. The
 	// fields only the other way uses are dropped before the change is saved as Save saves.
 	Reconnect(context.Context, *v1.ReconnectRequest) (*v1.ReconnectResponse, error)
-	// Saves a value a server's settings reference as ${NAME}, or clears it when the value is empty.
+	// Saves a value a server's settings reference as ${NAME}, the way a secret setting is saved: in the profile's keys file, with a
+	// reference to it in tools.mcp.values, so the settings file keeps only the reference. An empty value clears it, and takes it out of the
+	// keys file when nothing else reads it there.
 	SetValue(context.Context, *v1.SetValueRequest) (*v1.SetValueResponse, error)
 	// Reports whether a value is set, in the profile's MCP values or in the environment.
 	HasValue(context.Context, *v1.HasValueRequest) (*v1.HasValueResponse, error)

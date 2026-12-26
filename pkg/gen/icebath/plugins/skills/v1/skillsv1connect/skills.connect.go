@@ -384,7 +384,8 @@ type SkillsServiceClient interface {
 	// Deletes a skill bundle. Refuses a missing bundle with NOT_FOUND. A request sent again with the same request_id gets the first answer
 	// and does nothing twice.
 	DeleteBundle(context.Context, *v1.DeleteBundleRequest) (*v1.DeleteBundleResponse, error)
-	// Searches hub registries for skills matching a query, ordered by trust level.
+	// Searches hub registries for skills matching a query, ordered by trust level. A skill is listed once, also when skills.sh and GitHub
+	// both index its folder in one repository, and HubSkill.repo distinguishes skills with the same name.
 	Search(context.Context, *v1.SearchRequest) (*v1.SearchResponse, error)
 	// Streams a paginated listing of registry skills (official first), emitting per-registry counts before the final page.
 	Browse(context.Context, *v1.BrowseRequest) (SkillsServiceBrowseClientStream, error)
@@ -645,7 +646,8 @@ type SkillsServiceHandler interface {
 	// Deletes a skill bundle. Refuses a missing bundle with NOT_FOUND. A request sent again with the same request_id gets the first answer
 	// and does nothing twice.
 	DeleteBundle(context.Context, *v1.DeleteBundleRequest) (*v1.DeleteBundleResponse, error)
-	// Searches hub registries for skills matching a query, ordered by trust level.
+	// Searches hub registries for skills matching a query, ordered by trust level. A skill is listed once, also when skills.sh and GitHub
+	// both index its folder in one repository, and HubSkill.repo distinguishes skills with the same name.
 	Search(context.Context, *v1.SearchRequest) (*v1.SearchResponse, error)
 	// Streams a paginated listing of registry skills (official first), emitting per-registry counts before the final page.
 	Browse(context.Context, *v1.BrowseRequest, SkillsServiceBrowseServerStream) error

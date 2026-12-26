@@ -41,7 +41,7 @@ func Register(registry *slash.Registry, cfg *config.Config, verbs *ironserver.Ve
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: name, Aliases: []string{"proxy"}, Usage: usage,
 		Help: "Show the key proxy, turn it on or off, set it up again, or start, stop, restart or reload it", Run: c.run,
-		UiAction: slash.OpenView(name)}}
+		UiAction: slash.OpenView(name), Shows: []string{"status"}}}
 }
 
 // run handles the /egress verbs for the session's profile. A restricted chat may only read the status.

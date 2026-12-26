@@ -248,27 +248,35 @@ func (s *Store) Update(ctx context.Context, id string, change func(job *Job) err
 type missingJob struct{ ref string }
 
 func (m missingJob) Error() string {
-	return fmt.Sprintf("Job %q not found. Run /cron list to see existing jobs.", m.ref)
+	return fmt.Sprintf("No job has the ID or name %q. Check the spelling, or run /cron list to see available jobs.", m.ref)
 }
 
 func errGone(ref string) error {
 	return missingJob{ref: ref}
 }
 
-// Find resolves a job by exact ID, unique case-insensitive name, or ID prefix (at least 4 characters).
+// Missing reports whether err is the refusal Find and Leading give when no job matches a reference.
+func Missing(err error) bool {
+	_, missing := errors.AsType[missingJob](err)
+	return missing
+}
+
+// Find resolves a job by exact ID, unique case-insensitive title (a named job's name, and for a job without a name the title the job
+// list shows), or ID prefix (at least 4 characters). Spaces in a row count as one space.
 func Find(jobs []*Job, ref string) (*Job, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return nil, errors.New("Job ID or name is required.")
+		return nil, errNamed
 	}
 	for _, job := range jobs {
 		if job.ID == ref {
 			return job, nil
 		}
 	}
+	line := strs.Line(ref)
 	var hits []*Job
 	for _, job := range jobs {
-		if strings.EqualFold(job.Name, ref) || (len(ref) >= 4 && strings.HasPrefix(job.ID, ref)) {
+		if strings.EqualFold(strs.Line(job.Title()), line) || (len(ref) >= 4 && strings.HasPrefix(job.ID, ref)) {
 			hits = append(hits, job)
 		}
 	}
@@ -283,6 +291,47 @@ func Find(jobs []*Job, ref string) (*Job, error) {
 		ids[i] = job.ID
 	}
 	return nil, fmt.Errorf("%q matches %d jobs: %s. Specify an exact ID.", ref, len(hits), strs.And(ids))
+}
+
+// errNamed refuses an empty job reference.
+var errNamed = errors.New("Give the job's ID or name.")
+
+// Leading resolves the job named at the start of text the way Find resolves a reference, and returns it with the text after the name,
+// trimmed.
+// A name may contain spaces: the name is the longest run of leading words that names a job, so in "QA hello job 2" the name is QA hello
+// job and 2 is left over. A first word in quotes is the whole name. A run of words that names several jobs is refused the way Find
+// refuses it.
+func Leading(jobs []*Job, text string) (*Job, string, error) {
+	words, err := strs.Chat(text)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(words) == 0 {
+		return nil, "", errNamed
+	}
+	most := len(words)
+	if first := text[words[0].Start]; first == '"' || first == '\'' {
+		most = 1
+	}
+	for n := most; n > 1; n-- {
+		names := make([]string, n)
+		for i, word := range words[:n] {
+			names[i] = word.Text
+		}
+		job, err := Find(jobs, strings.Join(names, " "))
+		if Missing(err) {
+			continue
+		}
+		if err != nil {
+			return nil, "", err
+		}
+		return job, strings.TrimSpace(text[words[n-1].End:]), nil
+	}
+	job, err := Find(jobs, words[0].Text)
+	if err != nil {
+		return nil, "", err
+	}
+	return job, strings.TrimSpace(text[words[0].End:]), nil
 }
 
 // outputs returns the directory containing saved run outputs for job id.

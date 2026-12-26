@@ -33,7 +33,8 @@ type Stop struct {
 	At *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=at,proto3" json:"at,omitempty"`
 	// User-supplied reason for the stop.
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	// Human-readable scope label ("icebath" or the profile name).
+	// Label of what the stop pauses, for a list or a heading: "icebath" for a global stop, or "Profile <name>" for a profile stop, such
+	// as "Profile default".
 	Scope string `protobuf:"bytes,5,opt,name=scope,proto3" json:"scope,omitempty"`
 	// Message returned to users who send requests while paused.
 	Notice        string `protobuf:"bytes,6,opt,name=notice,proto3" json:"notice,omitempty"`

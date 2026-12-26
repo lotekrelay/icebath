@@ -437,3 +437,52 @@ func TestSaveTreeWaitsForMove(t *testing.T) {
 		t.Fatalf("default profile still has spawn trees %v", kept)
 	}
 }
+
+// TestLoadTreeSaysWhatIsWrong verifies that LoadTree refuses missing files, paths outside the profile's saved trees (without revealing
+// whether outside paths exist), and invalid tree files in plain English without leaking raw filesystem errors.
+func TestLoadTreeSaysWhatIsWrong(t *testing.T) {
+	cfg := config.New(t.TempDir())
+	t.Cleanup(func() { cfg.Close() })
+	a := newTestAgent(t, cfg, nil)
+	outside := t.TempDir()
+	missingOutside := filepath.Join(outside, "nope.json")
+	stray := filepath.Join(outside, "stray.json")
+	if err := os.WriteFile(stray, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missingInside := filepath.Join(treesRoot(cfg, "work"), "s1", "nope.json")
+	broken := filepath.Join(treesRoot(cfg, "work"), "s1", "broken.json")
+	if err := os.MkdirAll(filepath.Dir(broken), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(broken, []byte("not a tree"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolved := func(path string) string {
+		t.Helper()
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return real
+	}
+	for _, c := range []struct {
+		path string
+		code connect.Code
+		said string
+	}{
+		{"", connect.CodeInvalidArgument, "Specify the path to a saved subagent tree for profile work."},
+		{missingInside, connect.CodeNotFound, "No saved subagent tree exists at " + missingInside + " for profile work."},
+		{missingOutside, connect.CodePermissionDenied, missingOutside + " is outside the saved subagent trees directory for profile work."},
+		{stray, connect.CodePermissionDenied, stray + " is outside the saved subagent trees directory for profile work."},
+		{broken, connect.CodeInvalidArgument, resolved(broken) + " is not a valid saved subagent tree for profile work."},
+	} {
+		tree, err := a.LoadTree("work", c.path)
+		if tree != nil || connect.CodeOf(err) != c.code || !strings.Contains(err.Error(), c.said) {
+			t.Errorf("LoadTree(%q) = %v, %v, want code %v saying %q", c.path, tree, err, c.code, c.said)
+		}
+		if err != nil && (strings.Contains(err.Error(), "no such file") || strings.Contains(err.Error(), "lstat")) {
+			t.Errorf("LoadTree(%q) exposed raw filesystem error: %v", c.path, err)
+		}
+	}
+}

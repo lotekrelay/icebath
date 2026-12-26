@@ -14,6 +14,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/git"
+	"github.com/lotekrelay/icebath/v2/pkg/fsx"
 )
 
 // Timeout for each git operation on a subagent worktree.
@@ -38,41 +39,54 @@ func (w *Worktrees) SubagentFor(ctx context.Context, cfg *config.Config, cwd, id
 	}
 	name := "subagent-" + strings.ReplaceAll(id, "/", "-")
 	// Fallback log message when worktree creation fails
-	const unmade = "Failed to create subagent worktree, falling back to parent directory"
-	if err := os.MkdirAll(filepath.Join(repo, ".worktrees"), 0o755); err != nil {
-		log.Warn().Err(err).Str("tree", name).Msg(unmade)
-		return nil
-	}
-	ignoreTrees(repo)
+	const fallback = "Failed to create subagent worktree, falling back to parent directory"
 	// Run uncanceled so an interrupted git worktree add does not leave partial state.
 	steps := context.WithoutCancel(ctx)
+	// The repository is checked before anything is made in it, so neither a .worktrees folder nor a .gitignore line appears in a
+	// repository without a commit.
 	base := headOf(steps, repo, subagentGit)
 	if base == "" {
-		log.Warn().Str("tree", name).Str("why", "the repository has no commit to branch from").Msg(unmade)
+		log.Warn().Str("tree", name).Str("why", "the repository has no commit to branch from").Msg(fallback)
 		return nil
 	}
 	env := repoEnv(steps, repo)
 	if env == nil {
-		log.Warn().Str("tree", name).Str("why", "the repository's filters could not be read").Msg(unmade)
+		log.Warn().Str("tree", name).Str("why", "the repository's filters could not be read").Msg(fallback)
 		return nil
+	}
+	dir := filepath.Join(repo, ".worktrees")
+	fresh := !fsx.Lexists(dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		log.Warn().Err(err).Str("tree", name).Msg(fallback)
+		return nil
+	}
+	// left removes the .worktrees folder again when this call made it and no tree went into it (see Worktrees.create).
+	left := func() {
+		if fresh {
+			_ = os.Remove(dir)
+		}
 	}
 	// Claims an unused directory and branch so a new subagent never collides with or cleans up an earlier subagent's worktree or branch.
 	path, branch, err := claim(steps, repo, name, "icebath-subagent/")
 	if err != nil {
-		log.Warn().Err(err).Str("tree", name).Msg(unmade)
+		left()
+		log.Warn().Err(err).Str("tree", name).Msg(fallback)
 		return nil
 	}
 	result, err := run(steps, repo, env, subagentGit, "worktree", "add", "-b", branch, "--", path, base)
 	if err != nil {
 		cleanupFailedAdd(repo, path, branch, base)
-		log.Warn().Err(err).Str("path", path).Msg(unmade)
+		left()
+		log.Warn().Err(err).Str("path", path).Msg(fallback)
 		return nil
 	}
 	if result.Code != 0 {
 		cleanupFailedAdd(repo, path, branch, base)
-		log.Warn().Str("path", path).Str("git", strings.TrimSpace(result.Stderr)).Msg(unmade)
+		left()
+		log.Warn().Str("path", path).Str("git", strings.TrimSpace(result.Stderr)).Msg(fallback)
 		return nil
 	}
+	ignoreTrees(repo)
 	reason := w.processLock(false)
 	if _, err := run(steps, repo, nil, 10*time.Second, "worktree", "lock", "--reason", reason, path); err != nil {
 		log.Debug().Err(err).Msg("git worktree lock failed (non-fatal)")

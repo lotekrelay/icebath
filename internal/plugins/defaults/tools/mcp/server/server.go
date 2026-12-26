@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -223,10 +224,19 @@ func shown(cfg *config.Config, status mcptools.Status) *mcpv1.Server {
 	raw, _ := config.Masked(servers, map[string]any{status.Name: status.Raw}).(map[string]any)[status.Name].(map[string]any)
 	filter, _ := raw["tools"].(map[string]any)
 	_, included := filter["include"].([]any)
+	// The settings carry the arguments as a list, one item per argument, also when the settings file holds them as one line of text.
+	settings := maps.Clone(raw)
+	if line, ok := settings[mcpconfig.Args].(string); ok {
+		var args []any
+		for _, word := range mcptools.Args(line) {
+			args = append(args, word)
+		}
+		settings[mcpconfig.Args] = args
+	}
 	out := &mcpv1.Server{Name: status.Name, Transport: status.Transport, State: status.State, Error: status.Error, Tools: int32(status.Tools),
 		Enabled: status.Enabled, Extension: status.Extension, Oauth: status.OAuth, SignedIn: status.SignedIn, Url: toString(raw["url"]),
 		Command: toString(raw["command"]), Args: mcptools.Args(raw["args"]), Missing: status.Missing, Included: included, Include: stringList(filter["include"]),
-		Exclude: stringList(filter["exclude"]), Auth: toString(raw["auth"]), Settings: encode(raw), Sampling: counts(status.Sampling),
+		Exclude: stringList(filter["exclude"]), Auth: toString(raw["auth"]), Settings: encode(settings), Sampling: counts(status.Sampling),
 		Elicitation: counts(status.Elicitation), Shown: status.Words(), Values: status.Reads, NeedsAuth: status.NeedsAuth}
 	switch env := raw["env"].(type) {
 	case []any:

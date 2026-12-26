@@ -11,6 +11,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/crontab"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 )
 
 // A job store can be merged from an authored one, such as the jobs.json a profile distribution ships. The authored store owns each job's
@@ -59,7 +60,10 @@ func define(to, from *Job) {
 // merged refreshes local's definition from authored while keeping local's scheduler state, and returns the merged job. A schedule or
 // time zone change re-anchors the next run, because the instant on file belongs to the old schedule. It fails when the authored schedule
 // or time zone cannot be used.
-func merged(local, authored *Job, now time.Time, loc *time.Location) (*Job, error) {
+func merged(said *lang.Language, local, authored *Job, now time.Time, loc *time.Location) (*Job, error) {
+	if said == nil {
+		said = lang.English()
+	}
 	out := local.clone()
 	define(out, authored)
 	out.Repeat = Repeat{Completed: local.Repeat.Completed}
@@ -101,7 +105,7 @@ func merged(local, authored *Job, now time.Time, loc *time.Location) (*Job, erro
 		return out, nil
 	}
 	if out.Schedule.Kind == KindOnce && out.Schedule.RunAt.Before(now) && out.Repeat.Completed == 0 {
-		return nil, fmt.Errorf("its one-time schedule %s is already in the past", out.Schedule.RunAt.Format(time.DateTime))
+		return nil, fmt.Errorf("its one-time schedule %s is already in the past", said.When(out.Schedule.RunAt))
 	}
 	next, err := NextRun(out.Schedule, time.Time{}, now, jobZone(out, loc), out.Repeat.Completed)
 	if err != nil {
@@ -136,7 +140,7 @@ func (s *Store) Import(ctx context.Context, authored []*Job, reason string, loc 
 				continue
 			}
 			delete(pending, local.ID)
-			job, err := merged(local, incoming, now, loc)
+			job, err := merged(lang.Of(ctx), local, incoming, now, loc)
 			if err != nil {
 				return nil, fmt.Errorf("Scheduled job %q could not be imported: %w.", incoming.Title(), err)
 			}
@@ -148,7 +152,7 @@ func (s *Store) Import(ctx context.Context, authored []*Job, reason string, loc 
 				continue
 			}
 			seed := &Job{ID: id, Enabled: false, State: Paused, PausedAt: now, PausedReason: reason, CreatedAt: now}
-			job, err := merged(seed, incoming, now, loc)
+			job, err := merged(lang.Of(ctx), seed, incoming, now, loc)
 			if err != nil {
 				return nil, fmt.Errorf("Scheduled job %q could not be imported: %w.", incoming.Title(), err)
 			}

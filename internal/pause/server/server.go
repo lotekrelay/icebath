@@ -164,7 +164,7 @@ func who(ctx context.Context) string {
 }
 
 func message(stop pause.Stop) *pausev1.Stop {
-	out := &pausev1.Stop{Profile: stop.Profile, By: stop.By, Reason: stop.Reason, Scope: stop.Scope(), Notice: stop.Notice()}
+	out := &pausev1.Stop{Profile: stop.Profile, By: stop.By, Reason: stop.Reason, Scope: stop.Label(), Notice: stop.Notice()}
 	if !stop.At.IsZero() {
 		out.At = timestamppb.New(stop.At)
 	}

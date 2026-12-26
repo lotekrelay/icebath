@@ -97,10 +97,40 @@ func Register(registry *gateway.Registry) {
 		Render: render,
 		Hint:   hint,
 		Access: weixinconfig.Shape,
-		// Linking happens via QR code after the platform is enabled.
-		Ready:   func(*config.Config) bool { return true },
+		// Linking happens via QR code after the platform is enabled, so only a half-filled pair of settings keeps it from connecting.
+		Ready:   func(cfg *config.Config) bool { return unpaired(cfg) == "" },
+		Lacks:   lacks,
 		Connect: connect,
 	})
+}
+
+// unpaired says which of Account ID and Token is missing when only the other is set, which keeps Weixin from connecting, or returns "".
+func unpaired(cfg *config.Config) string {
+	account, token := strings.TrimSpace(cfg.GetString(weixinconfig.AccountID)), strings.TrimSpace(cfg.GetString(weixinconfig.Token))
+	switch {
+	case account == "" && token != "":
+		return "WeChat Account ID is missing. Fill in Account ID in Weixin settings, or clear Token to link by QR code."
+	case account != "" && token == "":
+		return "WeChat Token is missing. Fill in Token in Weixin settings, or clear Account ID to link by QR code."
+	}
+	return ""
+}
+
+// lacks says what Weixin lacks in cfg's profile before it holds the credentials it connects with: the other half of a pair of
+// settings, or a linked WeChat account, which turning it on links by QR code. It returns "" once either is there.
+func lacks(cfg *config.Config) string {
+	if half := unpaired(cfg); half != "" {
+		return half
+	}
+	if strings.TrimSpace(cfg.GetString(weixinconfig.AccountID)) != "" {
+		return ""
+	}
+	var held credentials
+	if data, err := os.ReadFile(filepath.Join(gateway.Folder(cfg, weixinconfig.Name), "account.json")); err == nil &&
+		json.Unmarshal(data, &held) == nil && strings.TrimSpace(held.Account) != "" && strings.TrimSpace(held.Token) != "" {
+		return ""
+	}
+	return "No WeChat account is linked yet. Turn Weixin on, then scan the QR code it shows with WeChat on your phone."
 }
 
 // credentials identifies a linked WeChat account.
@@ -183,11 +213,8 @@ func connect(ctx context.Context, link *gateway.Link) (gateway.Connection, error
 		return nil, err
 	}
 	a.Account, a.Token = strings.TrimSpace(cfg.GetString(weixinconfig.AccountID)), strings.TrimSpace(cfg.GetString(weixinconfig.Token))
-	if (a.Account == "") != (a.Token == "") {
-		if a.Account == "" {
-			return nil, gateway.Stop(errors.New("WeChat Account ID is missing. Fill in Account ID in Weixin settings, or clear Token to link by QR code."))
-		}
-		return nil, gateway.Stop(errors.New("WeChat Token is missing. Fill in Token in Weixin settings, or clear Account ID to link by QR code."))
+	if half := unpaired(cfg); half != "" {
+		return nil, gateway.Stop(errors.New(half))
 	}
 	if a.Account == "" && a.Token == "" {
 		if data, err := os.ReadFile(a.path("account.json")); err == nil {

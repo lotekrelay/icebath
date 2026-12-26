@@ -74,7 +74,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(bluebubblesconfig.ServerURL)) != "" && strings.TrimSpace(cfg.GetString(bluebubblesconfig.Password)) != ""
 		},
-		Connect: connect,
+		Requires: []string{bluebubblesconfig.ServerURL, bluebubblesconfig.Password},
+		Connect:  connect,
 	})
 }
 

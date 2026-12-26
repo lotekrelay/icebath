@@ -4,8 +4,10 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
@@ -77,7 +79,8 @@ func (s *service) Status(ctx context.Context, request *relayv1.StatusRequest) (*
 	standing := s.relay.Standing(cfg)
 	address, _ := addresses(cfg)
 	response := &relayv1.StatusResponse{Enabled: standing.On, Address: standing.Address, Loopback: Loopback(address), Listening: standing.Listening,
-		Here: standing.Here, Problem: standing.Problem, Notice: relayconfig.Notice, Log: LogPath(cfg), BaseUrl: standing.URL}
+		Here: standing.Here, Starting: standing.Starting, Problem: standing.Problem, Notice: relayconfig.Notice, Log: LogPath(cfg),
+		BaseUrl: standing.URL}
 	clients, err := s.relay.Clients(cfg)
 	if err != nil {
 		return nil, refuse(err)
@@ -91,6 +94,52 @@ func (s *service) Status(ctx context.Context, request *relayv1.StatusRequest) (*
 			Offered: len(allowed) == 0 || slices.Contains(allowed, instance.ID)})
 	}
 	return response, nil
+}
+
+// Watch sends what Status answers at once, then again each time it changes: a listener opens or closes, a problem is recorded or
+// cleared, the relay service starts or stops, a client is added, changed or removed or sends a request, or a setting changes. A relay
+// another icebath process serves is looked at again every few seconds, since its changes reach this process by no other way.
+func (s *service) Watch(ctx context.Context, request *relayv1.StatusRequest, stream relayv1connect.RelayServiceWatchServerStream) error {
+	changed := make(chan struct{}, 1)
+	stop := s.config.FollowProfiles(func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	defer stop()
+	var last *relayv1.StatusResponse
+	for {
+		moved := s.relay.Moved()
+		response, err := s.Status(ctx, request)
+		if err != nil {
+			return err
+		}
+		if !proto.Equal(response, last) {
+			if err := stream.Send(response); err != nil {
+				return err
+			}
+			last = response
+		}
+		var timer *time.Timer
+		var tick <-chan time.Time
+		if response.GetEnabled() && !response.GetHere() {
+			timer = time.NewTimer(keepEvery)
+			tick = timer.C
+		}
+		select {
+		case <-ctx.Done():
+		case <-moved:
+		case <-changed:
+		case <-tick:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
 }
 
 // AddClient runs once per request ID, so a request sent again after its answer was lost gets the key the first one issued instead of

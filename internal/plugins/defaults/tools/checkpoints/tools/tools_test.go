@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,36 @@ func (programs) Tools() []tools.Def {
 			code, _ := call.Args["code"].(string)
 			return code, "", true
 		}},
+		{Name: "write_file", Title: "Write", Paths: func(_ *tools.Env, args map[string]any) ([]string, bool) {
+			path, _ := args["path"].(string)
+			return []string{path}, true
+		}},
+	}
+}
+
+// TestCheckpointReasonNamesTheToolTitleAndTarget writes a file with a write tool and runs a command, and checks that each checkpoint
+// says what it was taken before in words for people: the tool's title and the file relative to the project, or the command.
+func TestCheckpointReasonNamesTheToolTitleAndTarget(t *testing.T) {
+	r := rigged(t)
+	put(t, r.path("a.txt"), "checkpoint")
+	r.snapshot(t)
+	put(t, r.path("a.txt"), "changed")
+	write := &tools.Call{Name: "write_file", ToolCallID: "call-1", SessionID: "sess-1", Args: map[string]any{"path": "src/a.go"},
+		Env: &tools.Env{Config: r.cfg, Cwd: r.wd}}
+	r.registry.Starting(t.Context(), write)
+	if entries := r.store.List(t.Context(), r.wd); len(entries) == 0 || entries[0].Reason != "Before Write: src/a.go" {
+		t.Fatalf("checkpoints after the write = %+v, want the newest taken before Write: src/a.go", entries)
+	}
+	def := tools.Def{Name: "command"}
+	for target, want := range map[string]string{"": "Before command", "rm -rf\n  build": "Before command: rm -rf build",
+		strings.Repeat("x", reasonTarget+10): "Before command: " + strings.Repeat("x", reasonTarget) + "..."} {
+		if got := reason(def, target); got != want {
+			t.Errorf("reason(%q) = %q, want %q", target, got, want)
+		}
+	}
+	if got := within(r.wd, filepath.Join(filepath.Dir(r.wd), "elsewhere", "b.txt")); got != fsx.Tilde(filepath.Join(filepath.Dir(r.wd),
+		"elsewhere", "b.txt")) {
+		t.Errorf("within(outside the project) = %q, want the full path", got)
 	}
 }
 

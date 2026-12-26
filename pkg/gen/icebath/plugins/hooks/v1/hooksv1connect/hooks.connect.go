@@ -249,9 +249,12 @@ type HooksServiceClient interface {
 	Accept(context.Context, *v1.AcceptRequest) (*v1.AcceptResponse, error)
 	// Validates a tool matcher pattern for an event and reports which tools of the profile it names and covers.
 	Match(context.Context, *v1.MatchRequest) (*v1.MatchResponse, error)
-	// Adds an outbound webhook endpoint. A request sent again with the same request_id gets the first answer and does nothing twice.
+	// Adds an outbound webhook endpoint. It refuses, with FailedPrecondition and a sentence that says which addresses work, an address
+	// where the web settings refuse to post, such as a local or private address while web.allow_private_urls is off. A request sent again
+	// with the same request_id gets the first answer and does nothing twice.
 	AddWebhook(context.Context, *v1.AddWebhookRequest) (*v1.ChangeResponse, error)
-	// Updates fields on an outbound webhook. A request sent again with the same request_id gets the first answer and does nothing twice.
+	// Updates fields on an outbound webhook. It refuses a new address the way AddWebhook does. A request sent again with the same
+	// request_id gets the first answer and does nothing twice.
 	EditWebhook(context.Context, *v1.EditWebhookRequest) (*v1.ChangeResponse, error)
 	// Removes an outbound webhook from settings. A request sent again with the same request_id gets the first answer and does nothing
 	// twice.
@@ -326,9 +329,12 @@ type HooksServiceHandler interface {
 	Accept(context.Context, *v1.AcceptRequest) (*v1.AcceptResponse, error)
 	// Validates a tool matcher pattern for an event and reports which tools of the profile it names and covers.
 	Match(context.Context, *v1.MatchRequest) (*v1.MatchResponse, error)
-	// Adds an outbound webhook endpoint. A request sent again with the same request_id gets the first answer and does nothing twice.
+	// Adds an outbound webhook endpoint. It refuses, with FailedPrecondition and a sentence that says which addresses work, an address
+	// where the web settings refuse to post, such as a local or private address while web.allow_private_urls is off. A request sent again
+	// with the same request_id gets the first answer and does nothing twice.
 	AddWebhook(context.Context, *v1.AddWebhookRequest) (*v1.ChangeResponse, error)
-	// Updates fields on an outbound webhook. A request sent again with the same request_id gets the first answer and does nothing twice.
+	// Updates fields on an outbound webhook. It refuses a new address the way AddWebhook does. A request sent again with the same
+	// request_id gets the first answer and does nothing twice.
 	EditWebhook(context.Context, *v1.EditWebhookRequest) (*v1.ChangeResponse, error)
 	// Removes an outbound webhook from settings. A request sent again with the same request_id gets the first answer and does nothing
 	// twice.

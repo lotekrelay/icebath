@@ -50,7 +50,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(feishuconfig.AppID)) != "" && strings.TrimSpace(cfg.GetString(feishuconfig.AppSecret)) != ""
 		},
-		Connect: connect,
+		Requires: []string{feishuconfig.AppID, feishuconfig.AppSecret},
+		Connect:  connect,
 	})
 }
 

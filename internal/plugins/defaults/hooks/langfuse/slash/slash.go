@@ -31,7 +31,8 @@ func Register(registry *slash.Registry, cfg *config.Config, traced *traces.Trace
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: langfuseconfig.Key, UiAction: slash.OpenView(langfuseconfig.Key), Usage: strings.TrimPrefix(usage, "/langfuse "),
-		Help: "Check Langfuse trace status, enable or disable export, test the connection, or flush queued traces", Run: c.run}}
+		Help: "Check Langfuse trace status, enable or disable export, test the connection, or flush queued traces", Run: c.run,
+		Shows: []string{"status"}}}
 }
 
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {

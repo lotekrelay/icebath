@@ -241,6 +241,57 @@ func TestSubagentTreesNeverCollide(t *testing.T) {
 	}
 }
 
+// TestCreateNeedsACommitToStartFrom verifies Create in a repository with no commit, and on a checked-out branch with no commit, makes
+// nothing, keeps .gitignore unchanged, and says why and what to do.
+func TestCreateNeedsACommitToStartFrom(t *testing.T) {
+	s := newScratch(t)
+	ctx := t.Context()
+	w, cfg := newTestWorktrees(t)
+	// untouched fails the test when Create left a .worktrees folder or a .gitignore in the repository.
+	untouched := func(t *testing.T) {
+		t.Helper()
+		for _, left := range []string{".worktrees", ".gitignore"} {
+			if fsx.Lexists(filepath.Join(s.dir, left)) {
+				t.Errorf("Create left %s in the repository, want nothing made", left)
+			}
+		}
+	}
+	var said []string
+	if made := w.Create(ctx, cfg, s.dir, Request{Name: "first"}, false, func(line string) { said = append(said, line) }); made != nil {
+		t.Fatalf("Create in a repository with no commit = %+v, want nil", made)
+	}
+	want := []string{"✗ The repository " + s.dir + " has no commit yet, so a worktree has nothing to start from.",
+		"  Make a first commit in it, then try again."}
+	if strings.Join(said, "\n") != strings.Join(want, "\n") {
+		t.Errorf("Create in a repository with no commit said %q, want %q", said, want)
+	}
+	untouched(t)
+
+	base := s.commit("base", "", 48*time.Hour)
+	s.point("refs/heads/main", base)
+	s.git("symbolic-ref", "HEAD", "refs/heads/fresh")
+	said = nil
+	if made := w.Create(ctx, cfg, s.dir, Request{}, false, func(line string) { said = append(said, line) }); made != nil {
+		t.Fatalf("Create on a branch with no commit = %+v, want nil", made)
+	}
+	want = []string{"✗ The branch fresh checked out in " + s.dir + " has no commit yet, so a worktree has nothing to start from.",
+		"  Make a commit on it, or check out a branch that has commits, then try again."}
+	if strings.Join(said, "\n") != strings.Join(want, "\n") {
+		t.Errorf("Create on a branch with no commit said %q, want %q", said, want)
+	}
+	untouched(t)
+
+	s.git("symbolic-ref", "HEAD", "refs/heads/main")
+	made := w.Create(ctx, cfg, s.dir, Request{Name: "second"}, false, func(string) {})
+	if made == nil {
+		t.Fatal("Create with a commit on main = nil, want a worktree")
+	}
+	data, err := os.ReadFile(filepath.Join(s.dir, ".gitignore"))
+	if err != nil || string(data) != ".worktrees/\n" {
+		t.Errorf(".gitignore after a worktree was made = (%q, %v), want .worktrees/ listed", data, err)
+	}
+}
+
 // TestCreateTakesOverAStaleRegistration verifies Create prunes a stale registration after its folder disappeared and continues on its branch.
 func TestCreateTakesOverAStaleRegistration(t *testing.T) {
 	s := newScratch(t)

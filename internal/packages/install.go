@@ -170,6 +170,16 @@ func (h *Packages) Missing(name string) (string, error) {
 	return p.Missing(CurrentTarget()), nil
 }
 
+// Lacking says in a sentence how a person installs the program name on this computer, and reports whether icebath runs the computer's
+// own copy of it here instead of installing one. It reports false for a name no program has.
+func (h *Packages) Lacking(name string) (string, bool) {
+	p, err := h.Package(name)
+	if err != nil || !p.fromSystem(CurrentTarget()) {
+		return "", false
+	}
+	return p.lacking(), true
+}
+
 // LazyAllowed reports whether a feature may install a missing program on first use.
 func (h *Packages) LazyAllowed(cfg *config.Config) bool {
 	return cfg.GetBool(packagesconfig.LazyInstalls)
@@ -259,6 +269,9 @@ type realizing struct {
 
 // realize installs or verifies a pinned package into the store and updates facts.json.
 func (h *Packages) realize(ctx context.Context, p *Package, l *lockfile, f *facts, s *store, target string, opts realizing) (string, error) {
+	if p.fromSystem(target) {
+		return "", Failure(p.Name, p.systemText(), p.lacking())
+	}
 	version, pinned := l.version(p.Name)
 	if !pinned && !p.termux(target) {
 		return "", Failure(p.Name, "No version is pinned.", "/programs pin "+p.Name+" <version> pins one.")

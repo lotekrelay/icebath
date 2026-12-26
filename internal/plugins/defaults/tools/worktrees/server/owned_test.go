@@ -157,6 +157,26 @@ func TestOpenSettlesTheTreeWhenTheMoveFails(t *testing.T) {
 	}
 }
 
+// TestCreateFailsInARepositoryWithNoCommit verifies Create in a repository with no commit fails with FailedPrecondition and a sentence
+// that says what to do, and makes nothing in the repository.
+func TestCreateFailsInARepositoryWithNoCommit(t *testing.T) {
+	h := newHarness(t)
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "--quiet", "--initial-branch=main")
+	repo = fsx.Resolved(repo)
+	created, err := h.client.Create(t.Context(), &worktreesv1.CreateRequest{Directory: repo, Name: "first"})
+	want := "The worktree could not be made. The repository " + repo + " has no commit yet, so a worktree has nothing to start from. " +
+		"Make a first commit in it, then try again."
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.HasSuffix(err.Error(), want) {
+		t.Fatalf("Create() = (%v, %v), want FailedPrecondition saying %q", created, err, want)
+	}
+	for _, left := range []string{".worktrees", ".gitignore"} {
+		if fsx.Lexists(filepath.Join(repo, left)) {
+			t.Errorf("Create() left %s in the repository, want nothing made", left)
+		}
+	}
+}
+
 // TestFinishOverTheService verifies Finish keeps a worktree with uncommitted changes pending, settles it by the choice given for its path,
 // and that Settle and Finish refuse a choice they do not know.
 func TestFinishOverTheService(t *testing.T) {

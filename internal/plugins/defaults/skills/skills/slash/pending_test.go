@@ -143,4 +143,9 @@ func TestApprovalOffNeedsASenderWhoMayLowerAProtection(t *testing.T) {
 	if said, err := run(ctx, "tui", "approval off"); err != nil || skillsconfig.Approval(cfg) {
 		t.Errorf("/skills approval off at an icebath window = %q, %v, approval %v, want it off", said, err, skillsconfig.Approval(cfg))
 	}
+	// A bare /skills, which also opens the client's view, answers with nothing but the waiting changes and says nothing about the
+	// setting.
+	if said, err := run(ctx, "tui", ""); err != nil || said != "No skill changes are waiting for approval." {
+		t.Errorf("bare /skills = %q, %v, want only that no change waits", said, err)
+	}
 }

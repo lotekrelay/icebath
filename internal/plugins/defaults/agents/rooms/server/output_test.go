@@ -32,8 +32,10 @@ func testLog() (room.Room, []room.Event) {
 	for i, payload := range payloads {
 		events[i] = room.Event{Room: "team", Seq: int64(i + 1), ID: fmt.Sprintf("e%d", i+1), Payload: payload, At: testAt}
 	}
+	events[0].Actor = room.Actor{Kind: room.ActorUser, ID: "local", Name: "default", Profile: "default"}
 	events[1].Actor = room.Actor{Kind: room.ActorUser, ID: "local", Name: "Nick"}
 	events[2].Actor = room.Actor{Kind: room.ActorMember, ID: "helper", Name: "Helper", Profile: "helper"}
+	events[4].Actor = room.Actor{Kind: room.ActorUser, ID: room.PeerActor + "install:away", Name: "Ann"}
 	return room.Room{ID: "team", Name: "Release", Members: []room.Member{reviewer, maple}}, events
 }
 
@@ -42,11 +44,11 @@ func TestChronicle(t *testing.T) {
 	found, events := testLog()
 	stamp := "#%d " + when(testAt) + "  "
 	lines := []string{
-		fmt.Sprintf(stamp, 1) + "Created room Release with members maple and Helper.",
+		fmt.Sprintf(stamp, 1) + "You created room Release with members maple and Helper.",
 		fmt.Sprintf(stamp, 2) + "Nick: @helpy inspect the release",
 		fmt.Sprintf(stamp, 3) + "Helper: Inspected.",
 		fmt.Sprintf(stamp, 4) + "Helper answered.",
-		fmt.Sprintf(stamp, 5) + "Updated room settings: lead Helper assigns each message to selected members and " +
+		fmt.Sprintf(stamp, 5) + "Ann updated room settings: lead Helper assigns each message to selected members and " +
 			"purpose is \"Ship the release\". Notes:\n    Line one\n    Line two",
 		fmt.Sprintf(stamp, 6) + "Updated members: reviewer joined and Helper left.",
 		fmt.Sprintf(stamp, 7) + "Updated room settings: all members reply to each message and no purpose is set. No notes are " +
@@ -116,6 +118,19 @@ func TestHappenedWordsEveryKind(t *testing.T) {
 	if said, _ := happened(room.Event{Payload: room.Membership{Members: []room.Member{{ID: "helper", Handle: "helpy"}}}}, cast{}); said !=
 		"Updated members: helpy joined." {
 		t.Errorf("initial roster: got %q", said)
+	}
+	local := room.Actor{Kind: room.ActorUser, ID: "local"}
+	if said, _ := happened(room.Event{Actor: local, Payload: room.Membership{
+		Previous: []room.Member{{ID: "a", Handle: "maple"}, {ID: "b", Handle: "reviewer"}},
+		Members:  []room.Member{{ID: "b", Handle: "reviewer"}, {ID: "a", Handle: "maple"}},
+	}}, cast{}); said != "You reordered members: reviewer and maple." {
+		t.Errorf("reordered roster: got %q", said)
+	}
+	if said, _ := happened(room.Event{Actor: local, Payload: room.Renaming{Name: "Ship"}}, cast{}); said != "You renamed the room to Ship." {
+		t.Errorf("renaming: got %q", said)
+	}
+	if said, _ := happened(room.Event{Actor: local, Payload: room.Disbanding{}}, cast{}); said != "You disbanded the room." {
+		t.Errorf("disbanding: got %q", said)
 	}
 	// Routing events resolve members from the event roster and fall back to the raw ID for unknown members.
 	voices := cast{roster: []room.Member{{ID: "default", Handle: "maple"}, {ID: "helper", Handle: "helpy", Name: "Helper"}}}

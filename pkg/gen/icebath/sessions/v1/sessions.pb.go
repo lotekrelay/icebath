@@ -3217,8 +3217,10 @@ type CreateRequest struct {
 	// Starts the session in its own git worktree, made from directory on a new branch under the .worktrees folder of directory's
 	// repository: true asks for one, false asks for none, and unset leaves it to the profile's tools.worktrees.own_tree setting. Asking is
 	// refused with PermissionDenied for a caller that is not on the server's computer or a hosted profile, with FailedPrecondition when
-	// directory is in no git repository on the server's computer or the worktree cannot be made, and with InvalidArgument for a child
-	// session. The setting alone starts the session in directory in those cases. The session owns the worktree (Session.worktree).
+	// directory is in no git repository on the server's computer, the repository has no commit yet or the worktree cannot be made, and
+	// with InvalidArgument for a child session. When only the setting asks for a worktree, the session starts in directory in those cases
+	// instead, but for a worktree that git fails to make in a repository with commits, which fails the call with FailedPrecondition too.
+	// The session owns the worktree (Session.worktree).
 	Worktree *bool `protobuf:"varint,12,opt,name=worktree,proto3,oneof" json:"worktree,omitempty"`
 	// Name of the worktree and of its branch icebath/<name>, or empty for a generated one. Read only when the session gets a worktree.
 	WorktreeName  string `protobuf:"bytes,13,opt,name=worktree_name,json=worktreeName,proto3" json:"worktree_name,omitempty"`
@@ -7553,7 +7555,9 @@ func (x *ImportableRequest) GetOffset() int32 {
 type Importable struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Path  string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
-	Title string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// Title of the conversation on one line: the title from its agent, or else the opening line of its first user message. A line longer
+	// than 100 characters gives its first sentence, or else its leading words up to 100 characters.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// Session working directory.
 	Directory string                 `protobuf:"bytes,3,opt,name=directory,proto3" json:"directory,omitempty"`
 	Modified  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=modified,proto3" json:"modified,omitempty"`
@@ -12075,13 +12079,16 @@ type InsightsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Days  int32                  `protobuf:"varint,1,opt,name=days,proto3" json:"days,omitempty"`
 	// Evaluated profile name.
-	Profile   string `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
-	Sessions  int64  `protobuf:"varint,3,opt,name=sessions,proto3" json:"sessions,omitempty"`
-	Messages  int64  `protobuf:"varint,4,opt,name=messages,proto3" json:"messages,omitempty"`
-	ToolCalls int64  `protobuf:"varint,5,opt,name=tool_calls,json=toolCalls,proto3" json:"tool_calls,omitempty"`
-	Input     int64  `protobuf:"varint,6,opt,name=input,proto3" json:"input,omitempty"`
-	Output    int64  `protobuf:"varint,7,opt,name=output,proto3" json:"output,omitempty"`
-	Cached    int64  `protobuf:"varint,8,opt,name=cached,proto3" json:"cached,omitempty"`
+	Profile string `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
+	// Sessions started in the window, counted the way SessionService.Analytics counts them.
+	Sessions int64 `protobuf:"varint,3,opt,name=sessions,proto3" json:"sessions,omitempty"`
+	// Messages and tool calls in those sessions and in the segments a compression or a reset closed in the window. The token, call and
+	// cost totals below read the same records.
+	Messages  int64 `protobuf:"varint,4,opt,name=messages,proto3" json:"messages,omitempty"`
+	ToolCalls int64 `protobuf:"varint,5,opt,name=tool_calls,json=toolCalls,proto3" json:"tool_calls,omitempty"`
+	Input     int64 `protobuf:"varint,6,opt,name=input,proto3" json:"input,omitempty"`
+	Output    int64 `protobuf:"varint,7,opt,name=output,proto3" json:"output,omitempty"`
+	Cached    int64 `protobuf:"varint,8,opt,name=cached,proto3" json:"cached,omitempty"`
 	// Estimated USD cost for priced calls.
 	Cost float64 `protobuf:"fixed64,9,opt,name=cost,proto3" json:"cost,omitempty"`
 	// Distinct days with at least one session start.
@@ -12100,7 +12107,7 @@ type InsightsResponse struct {
 	Weekdays []int64 `protobuf:"varint,17,rep,packed,name=weekdays,proto3" json:"weekdays,omitempty"`
 	// Session with the highest message count.
 	Longest *Session `protobuf:"bytes,18,opt,name=longest,proto3" json:"longest,omitempty"`
-	// Number of sessions sampled for tool statistics.
+	// Number of session records sampled for tool statistics, segments included.
 	ToolsRead int64 `protobuf:"varint,19,opt,name=tools_read,json=toolsRead,proto3" json:"tools_read,omitempty"`
 	// Applied source filter, or empty if unfiltered.
 	Source     string `protobuf:"bytes,20,opt,name=source,proto3" json:"source,omitempty"`
@@ -12124,7 +12131,7 @@ type InsightsResponse struct {
 	Streak      int32             `protobuf:"varint,33,opt,name=streak,proto3" json:"streak,omitempty"`
 	Notable     []*NotableSession `protobuf:"bytes,34,rep,name=notable,proto3" json:"notable,omitempty"`
 	Skills      *SkillsInsight    `protobuf:"bytes,35,opt,name=skills,proto3" json:"skills,omitempty"`
-	// Number of sessions sampled for skill and message-role breakdowns.
+	// Number of session records sampled for skill and message-role breakdowns, segments included.
 	SkillsRead int64 `protobuf:"varint,36,opt,name=skills_read,json=skillsRead,proto3" json:"skills_read,omitempty"`
 	// Count of finished sessions contributing to active_hours.
 	Finished int64 `protobuf:"varint,37,opt,name=finished,proto3" json:"finished,omitempty"`
@@ -12467,10 +12474,13 @@ type AnalyticsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Target profile. Defaults to the active profile when empty.
 	Profile string `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
-	// Lower bound on session start timestamp. Unset includes all sessions.
+	// Reads the sessions started at or after this moment. Unset includes all sessions, and days replaces it when set.
 	After *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=after,proto3" json:"after,omitempty"`
 	// Excludes sessions with an empty model field from totals.
 	ModelRowsOnly bool `protobuf:"varint,3,opt,name=model_rows_only,json=modelRowsOnly,proto3" json:"model_rows_only,omitempty"`
+	// Reads the last days calendar days on the server's clock, today included: the same window that InsightsRequest.days reads, so both
+	// answers give the same numbers. 0 leaves the window to after.
+	Days          int32 `protobuf:"varint,4,opt,name=days,proto3" json:"days,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12526,6 +12536,13 @@ func (x *AnalyticsRequest) GetModelRowsOnly() bool {
 	return false
 }
 
+func (x *AnalyticsRequest) GetDays() int32 {
+	if x != nil {
+		return x.Days
+	}
+	return 0
+}
+
 // Grouped usage aggregation row. Non-grouping keys stay empty and unsupported metrics stay unset.
 type UsageRow struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -12544,7 +12561,8 @@ type UsageRow struct {
 	// Estimated and provider-billed USD costs (0 if unknown).
 	EstimatedCost float64 `protobuf:"fixed64,10,opt,name=estimated_cost,json=estimatedCost,proto3" json:"estimated_cost,omitempty"`
 	ActualCost    float64 `protobuf:"fixed64,11,opt,name=actual_cost,json=actualCost,proto3" json:"actual_cost,omitempty"`
-	// Distinct session count.
+	// Sessions in the row, counted the way a listing shows them (see SessionService.Analytics). A row with nothing but segments has
+	// usage and no sessions.
 	Sessions int64 `protobuf:"varint,12,opt,name=sessions,proto3" json:"sessions,omitempty"`
 	// Model API call count.
 	ApiCalls *int64 `protobuf:"varint,13,opt,name=api_calls,json=apiCalls,proto3,oneof" json:"api_calls,omitempty"`
@@ -12705,9 +12723,9 @@ type AnalyticsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Evaluated profile name.
 	Profile string `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
-	// Daily totals sorted chronologically (populates day, tokens, costs, sessions, api_calls).
+	// Daily totals sorted chronologically (populates day, tokens, costs, sessions, api_calls, tool_calls).
 	Daily []*UsageRow `protobuf:"bytes,2,rep,name=daily,proto3" json:"daily,omitempty"`
-	// Usage grouped by session model, including an empty-model bucket (populates model, input, output, estimated_cost, sessions, api_calls).
+	// Usage grouped by session model, including an empty-model bucket (populates model, tokens, costs, sessions, api_calls, tool_calls).
 	Models []*UsageRow `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty"`
 	// Overall totals across all matching sessions (or non-empty model sessions when model_rows_only is true).
 	Totals *UsageRow `protobuf:"bytes,4,opt,name=totals,proto3" json:"totals,omitempty"`
@@ -14737,11 +14755,12 @@ const file_icebath_sessions_v1_sessions_proto_rawDesc = "" +
 	"\x14stored_user_messages\x18' \x01(\x03R\x12storedUserMessages\x12:\n" +
 	"\x19stored_assistant_messages\x18( \x01(\x03R\x17storedAssistantMessages\x120\n" +
 	"\x14stored_tool_messages\x18) \x01(\x03R\x12storedToolMessages\x12=\n" +
-	"\ftool_results\x18* \x03(\v2\x1a.icebath.sessions.v1.TallyR\vtoolResults\"\x86\x01\n" +
+	"\ftool_results\x18* \x03(\v2\x1a.icebath.sessions.v1.TallyR\vtoolResults\"\x9a\x01\n" +
 	"\x10AnalyticsRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\x120\n" +
 	"\x05after\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05after\x12&\n" +
-	"\x0fmodel_rows_only\x18\x03 \x01(\bR\rmodelRowsOnly\"\x88\x05\n" +
+	"\x0fmodel_rows_only\x18\x03 \x01(\bR\rmodelRowsOnly\x12\x12\n" +
+	"\x04days\x18\x04 \x01(\x05R\x04days\"\x88\x05\n" +
 	"\bUsageRow\x12\x10\n" +
 	"\x03day\x18\x01 \x01(\tR\x03day\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x1a\n" +

@@ -77,7 +77,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(simplexconfig.SocketURL)) != ""
 		},
-		Connect: connect,
+		Requires: []string{simplexconfig.SocketURL},
+		Connect:  connect,
 	})
 }
 

@@ -82,6 +82,12 @@ const guide = "**/extensions**: find, install, and manage this profile's extensi
 // Options of the subcommands that install, update or change one extension.
 var changeOptions = slash.Options{Flags: "yes anyway purge", Values: "ref"}
 
+// Names reports whether word names an extension installed in cfg's profile, which /extensions shows when given that word alone.
+func (v *Verbs) Names(cfg *config.Config, word string) bool {
+	_, ok := v.service.host.Extension(cfg, word)
+	return ok
+}
+
 // Run executes a /extensions subcommand against cfg; folder specifies the active session working directory if any. An "@profile"
 // prefix runs it against that profile instead, when the connection may reach it.
 func (v *Verbs) Run(ctx context.Context, cfg *config.Config, folder, line string) (string, error) {
@@ -178,8 +184,8 @@ func (v *Verbs) Run(ctx context.Context, cfg *config.Config, folder, line string
 	return v.one(ctx, cfg, verb, name, given)
 }
 
-// source reports whether word names something /extensions install takes: an owner/repo, a git URL or a directory (each holds a slash,
-// or starts with a tilde), or the name of a catalog entry of cfg's profile.
+// source reports whether word names something /extensions install takes: an owner/repo, a git URL, a directory (each holds a slash,
+// or starts with a tilde), or a catalog entry name in cfg's profile.
 func (v *Verbs) source(ctx context.Context, cfg *config.Config, word string) bool {
 	if strings.ContainsAny(word, `/\`) || strings.HasPrefix(word, "~") {
 		return true

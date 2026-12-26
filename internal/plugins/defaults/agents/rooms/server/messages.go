@@ -26,6 +26,16 @@ func posting(ctx context.Context, from From, name string) room.Actor {
 	return room.Actor{Kind: room.ActorUser, ID: "local", Name: name, Profile: from.Profile}
 }
 
+// changing returns ctx naming the maker of room changes made for from (room.Changing): the user of a peer icebath from names, or
+// else the /room chat sender ctx carries, or else the user here.
+func changing(ctx context.Context, from From) context.Context {
+	by := from.By
+	if by == (room.Actor{}) {
+		by = posting(ctx, from, from.Profile)
+	}
+	return room.Changing(ctx, by)
+}
+
 // signed attaches the /room chat sender to draft's Message payload so triggered member replies run with their permissions,
 // or leaves draft unchanged for the local user.
 func signed(ctx context.Context, draft room.Draft) room.Draft {

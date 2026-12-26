@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
@@ -81,5 +82,25 @@ func TestStarterHearsOfEachCallClearedToAct(t *testing.T) {
 	}
 	if _, ran := before["remote"]; !ran || starts["remote"] != 0 {
 		t.Errorf("remote: ran %t, heard %d starts, want its handler to run on the user's computer and no start heard", ran, starts["remote"])
+	}
+}
+
+// TestRiskKindsNameEveryToolThatAsks verifies that each risky action kind is listed once with a capitalized title and concise about text
+// naming the tools that request approval.
+func TestRiskKindsNameEveryToolThatAsks(t *testing.T) {
+	registry := &Registry{}
+	registry.Register(offering{
+		{Name: "write", Title: "Write", Risks: []string{"writes a shell startup file", "writes the SSH client config"}},
+		{Name: "edit", Title: "Edit", Risks: []string{"writes a shell startup file"}},
+		{Name: "shell", Title: "Shell", Risks: []string{"recursive delete"}},
+	})
+	got := registry.Risks()
+	want := []config.Option{
+		{Value: "writes a shell startup file", Title: "Writes a shell startup file", About: "Approval requested by Write and Edit"},
+		{Value: "writes the SSH client config", Title: "Writes the SSH client config", About: "Approval requested by Write"},
+		{Value: "recursive delete", Title: "Recursive delete", About: "Approval requested by Shell"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Risks() = %+v, want %+v", got, want)
 	}
 }

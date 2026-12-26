@@ -33,7 +33,10 @@ const (
 	verbStatus = "status"
 	verbPause  = "pause"
 	verbResume = "resume"
-	verbStop   = "stop"
+	// verbStop ends a loop or heartbeat and keeps it, so a resume runs it again.
+	verbStop = "stop"
+	// verbRemove deletes a loop or heartbeat, ended or not.
+	verbRemove = "remove"
 	verbHelp   = "help"
 	// verbWritable shows, replaces or clears the folders that wakeups may change without asking.
 	verbWritable = "writable"
@@ -46,8 +49,10 @@ func control(text string) string {
 		return verbStatus
 	case verbPause, verbResume, verbHelp:
 		return word
-	case verbStop, "clear", "cancel", "off":
+	case verbStop, "cancel", "off":
 		return verbStop
+	case verbRemove, "clear", "delete":
+		return verbRemove
 	case "--help", "-h":
 		return verbHelp
 	}
@@ -128,9 +133,8 @@ type owners struct {
 	loop, beat string
 }
 
-// ownersOf finds the loop and heartbeat of session. Each comes from the session itself, or else from the nearest earlier session in
-// its compression lineage whose wakeup is still running: such entries move to the continuation only once that wakeup ends, and
-// until then they are the session's own.
+// ownersOf returns the loop and heartbeat for session, falling back to the nearest ancestor in its compression lineage with an active
+// wakeup until that wakeup finishes and migrates.
 func ownersOf(sets map[string]*Set, session string, earlier []string) owners {
 	out := owners{set: &Set{}}
 	for i, id := range append([]string{session}, earlier...) {
@@ -264,7 +268,7 @@ func (l *Loops) SetLoop(ctx context.Context, cfg *config.Config, session string,
 	case loop.MaxTicks > 0:
 		lines = append(lines, "Pauses after "+writtenOr(cfg, loopsconfig.MaxTicks, strs.Count(loop.MaxTicks, "wakeup"))+".")
 	default:
-		lines = append(lines, "No run limit: it runs until /loop stop.")
+		lines = append(lines, "No run limit: it runs until you stop it.")
 	}
 	if loop.Until != "" {
 		lines = append(lines, "Stops when: "+loop.Until+".")
@@ -273,7 +277,7 @@ func (l *Loops) SetLoop(ctx context.Context, cfg *config.Config, session string,
 	if spec.Later {
 		first = "First wakeup in " + strs.Span(loop.Delay) + "."
 	}
-	lines = append(lines, first+" Use /loop status, /loop pause, /loop resume, or /loop stop to control it.")
+	lines = append(lines, first+" Use /loop pause, /loop resume, /loop stop, or /loop remove at any time.")
 	return strings.Join(lines, "\n"), nil
 }
 
@@ -364,13 +368,13 @@ func cleared(word string) bool {
 	return false
 }
 
-// Control applies status, pause, resume, stop, or help to a session's loop or heartbeat.
+// Control applies status, pause, resume, stop, remove, or help to a session's loop or heartbeat.
 func (l *Loops) Control(ctx context.Context, cfg *config.Config, session, kind, verb string) (string, error) {
 	return l.apply(ctx, cfg, session, kind, verb, false)
 }
 
 // apply applies a control verb to the loop or heartbeat of session. When reach is set, a loop verb on a session without a loop acts on
-// its heartbeat instead, and a loop status also describes the heartbeat.
+// its heartbeat instead, and a loop status also describes the heartbeat. A stop or a removal also cancels the wakeup in flight.
 func (l *Loops) apply(ctx context.Context, cfg *config.Config, session, kind, verb string, reach bool) (string, error) {
 	if verb == verbHelp {
 		if kind == KindHeartbeat {
@@ -378,8 +382,8 @@ func (l *Loops) apply(ctx context.Context, cfg *config.Config, session, kind, ve
 		}
 		return LoopHelp, nil
 	}
-	if !slices.Contains([]string{verbStatus, verbPause, verbResume, verbStop}, verb) {
-		return "", fmt.Errorf("Cannot apply %q to a %s; expected status, pause, resume, or stop.", verb, kind)
+	if !slices.Contains([]string{verbStatus, verbPause, verbResume, verbStop, verbRemove}, verb) {
+		return "", fmt.Errorf("Unknown %s action %q. Use status, pause, resume, stop, or remove.", kind, verb)
 	}
 	found, err := l.owned(ctx, cfg, session)
 	if err != nil {
@@ -403,15 +407,18 @@ func (l *Loops) apply(ctx context.Context, cfg *config.Config, session, kind, ve
 	if err != nil {
 		return "", err
 	}
-	if verb == verbStop && acted != "" {
+	switch {
+	case verb == verbStop && acted != "":
 		l.host.CancelOf(cfg.Profile(), acted, holder, "The "+acted+" was stopped.")
+	case verb == verbRemove && acted != "":
+		l.host.CancelOf(cfg.Profile(), acted, holder, "The "+acted+" was removed.")
 	}
 	return msg, nil
 }
 
 // loopControl applies verb to the loop of set and returns the confirmation with the kind it acted on, or "" when nothing changed.
-// When reach is set and the session has no loop to act on, a pause, resume, or stop acts on its heartbeat, and the status describes
-// both.
+// When reach is set and the session has no loop to act on, a pause, resume, stop, or removal acts on its heartbeat, and the status
+// describes both.
 func loopControl(set *Set, verb string, used time.Time, reach bool) (string, string) {
 	loop, beat := set.Loop, set.Heartbeat
 	live := loop != nil && loop.Status != done
@@ -421,8 +428,8 @@ func loopControl(set *Set, verb string, used time.Time, reach bool) (string, str
 			return loop.status() + "\n" + beat.status(used), ""
 		case verb == verbStatus:
 			return beat.status(used), ""
-		// A loop that ended can still be resumed, so resume reaches the heartbeat only when there is no loop at all.
-		case verb == verbResume && loop == nil, verb != verbResume && !live:
+		// A loop that ended can still be resumed or removed, so those reach the heartbeat only when there is no loop at all.
+		case (verb == verbResume || verb == verbRemove) && loop == nil, (verb == verbPause || verb == verbStop) && !live:
 			return heartbeatControl(set, verb, used)
 		}
 	}
@@ -430,15 +437,20 @@ func loopControl(set *Set, verb string, used time.Time, reach bool) (string, str
 	case verb == verbStatus:
 		return loop.status(), ""
 	case loop == nil:
-		return "No loop is set.", ""
-	case verb == verbStop:
+		return "No loop is set on this session.", ""
+	case verb == verbRemove:
 		set.Loop = nil
-		return "Loop stopped.", KindLoop
+		return "Loop removed: " + loop.Prompt, KindLoop
+	case verb == verbStop && loop.Status == done:
+		return "The loop has already ended. Run /loop resume to start it again, or /loop remove to delete it.", ""
+	case verb == verbStop:
+		loop.Status, loop.Reason = done, "Stopped by user."
+		return "Loop stopped: " + loop.Prompt + "\nRun /loop resume to start it again, or /loop remove to delete it.", KindLoop
 	case verb == verbPause && loop.Status == done:
-		return "The loop has already ended. Use /loop resume to run it again, or set a new one with /loop.", ""
+		return "The loop has already ended. Run /loop resume to start it again, or /loop [interval] <prompt> to set a new loop.", ""
 	case verb == verbPause:
 		loop.Status, loop.Reason = paused, "Paused by user."
-		return "Loop paused: " + loop.Prompt + "\nUse /loop resume to continue.", KindLoop
+		return "Loop paused: " + loop.Prompt + "\nRun /loop resume to continue.", KindLoop
 	}
 	now := time.Now()
 	if loop.Status != active {
@@ -466,15 +478,20 @@ func heartbeatControl(set *Set, verb string, used time.Time) (string, string) {
 	case verb == verbStatus:
 		return beat.status(used), ""
 	case beat == nil:
-		return "No heartbeat is set.", ""
-	case verb == verbStop:
+		return "No heartbeat is set on this session.", ""
+	case verb == verbRemove:
 		set.Heartbeat = nil
-		return "Heartbeat stopped.", KindHeartbeat
+		return "Heartbeat removed: " + beat.Prompt, KindHeartbeat
+	case verb == verbStop && beat.Status == done:
+		return "The heartbeat has already ended. Run /heartbeat resume to start it again, or /heartbeat remove to delete it.", ""
+	case verb == verbStop:
+		beat.Status, beat.Reason = done, "Stopped by user."
+		return "Heartbeat stopped: " + beat.Prompt + "\nRun /heartbeat resume to start it again, or /heartbeat remove to delete it.", KindHeartbeat
 	case verb == verbPause && beat.Status == done:
-		return "The heartbeat has already ended. Use /heartbeat resume to run it again, or set a new one with /heartbeat.", ""
+		return "The heartbeat has already ended. Run /heartbeat resume to start it again, or /heartbeat every <interval> <prompt> to set a new heartbeat.", ""
 	case verb == verbPause:
 		beat.Status, beat.Reason = paused, "Paused by user."
-		return "Heartbeat paused: " + beat.Prompt + "\nUse /heartbeat resume to continue.", KindHeartbeat
+		return "Heartbeat paused: " + beat.Prompt + "\nRun /heartbeat resume to continue.", KindHeartbeat
 	}
 	// Idle time counts from the resume, so resuming never fires a tick that came due while the heartbeat was paused.
 	if beat.Status != active {
@@ -558,8 +575,8 @@ func (l *Loops) Listing(ctx context.Context, cfg *config.Config) (string, error)
 		return "", err
 	}
 	if len(entries) == 0 {
-		return "No loops or heartbeats are set in this profile. Start one with /loop [interval] <prompt> or /heartbeat every <interval> " +
-			"<prompt>.", nil
+		return "No loops or heartbeats are set in this profile. Run /loop [interval] <prompt> or /heartbeat every <interval> " +
+			"<prompt> to create a schedule.", nil
 	}
 	lines := make([]string, 0, len(entries))
 	for _, entry := range entries {
@@ -609,7 +626,7 @@ func (l *Loops) Status(ctx context.Context, cfg *config.Config, session, kind st
 		out = append(out, l.entriesOf(ctx, held.at(KindHeartbeat, session), found.GetTitle(), &Set{Heartbeat: set.Heartbeat}, used)...)
 	}
 	if kind == "" && set.Loop == nil && set.Heartbeat == nil {
-		lines = []string{"No loop or heartbeat is set. Start one with /loop [interval] <prompt> or /heartbeat every <interval> <prompt>."}
+		lines = []string{"No loop or heartbeat is set on this session. Run /loop [interval] <prompt> or /heartbeat every <interval> <prompt> to schedule wakeups."}
 	}
 	return strings.Join(lines, "\n"), out, nil
 }

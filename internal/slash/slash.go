@@ -72,6 +72,16 @@ type Command struct {
 	// carries it. Every command runs on the server: one with no Run of its own would only ask a client to act, which makes it the
 	// client's own command, so the registry leaves it out (Registry.Dropped).
 	UiAction *UiAction
+	// Shows lists the verbs that only show data the view of UiAction holds (a UiActionOpenView): a call whose verb words (VerbOf)
+	// start with one of them asks the client for that view narrowed to the whole argument, beside the text it answers with, and so does
+	// a call whose argument is an "@profile" word alone when the usage takes one. A verb is matched the way a rule's verbs are
+	// (Who.Verbs): "*" is any one word and "..." any number of words, so "*" alone makes every call that runs without a usage error show
+	// the view. A verb that changes something is never listed: it answers with what it did. A Run that asked for something itself keeps
+	// what it asked.
+	Shows []string
+	// ShowsNot lists the forms of the verbs in Shows that change something, each matched against the whole of a call's verb words the
+	// way a rule's Except is, such as "suggest ... apply ..." for a suggest verb that applies what it suggests when told to.
+	ShowsNot []string
 }
 
 // Reports whether the command applies to sessions in cwd.

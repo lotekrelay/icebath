@@ -120,8 +120,9 @@ func Register(registry *gateway.Registry, sounds *speech.Speech, listed *skills.
 			id, thread, _ := strings.Cut(address, ":")
 			return gateway.Chat{ID: strings.TrimSpace(id), Thread: strings.TrimSpace(thread)}
 		},
-		Access: discordconfig.Shape,
-		Ready:  func(cfg *config.Config) bool { return strings.TrimSpace(cfg.GetString(discordconfig.Token)) != "" },
+		Access:   discordconfig.Shape,
+		Ready:    func(cfg *config.Config) bool { return strings.TrimSpace(cfg.GetString(discordconfig.Token)) != "" },
+		Requires: []string{discordconfig.Token},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, registry, sounds, listed, commands, offered)
 		},

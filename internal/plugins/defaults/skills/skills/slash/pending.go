@@ -117,17 +117,22 @@ func state(scope *skills.Scope) string {
 	return "Skill changes apply immediately without asking (skills.write_approval is off). Previously pending changes remain until handled."
 }
 
-// listed formats all pending skill edits oldest first with origin, source, age, and reason.
+// listed formats all pending skill edits oldest first with origin, source, age, and reason. It mentions the approval setting only when
+// the setting explains the list: changes that still wait after skills.write_approval was turned off. /skills approval tells the state
+// of the setting.
 func listed(ctx context.Context, scope *skills.Scope) (string, error) {
 	writes, err := scope.Waiting(ctx, true)
 	if err != nil {
 		return "", err
 	}
-	lines := []string{state(scope), ""}
 	if len(writes) == 0 {
-		return strings.Join(append(lines, "No pending skill changes."), "\n"), nil
+		return "No skill changes are waiting for approval.", nil
 	}
-	lines = append(lines, fmt.Sprintf("**%s pending:**", strs.Count(len(writes), "change")))
+	lines := []string{fmt.Sprintf("**%s pending:**", strs.Count(len(writes), "change"))}
+	if !skillsconfig.Approval(scope.Config) {
+		lines = []string{"These changes remain pending from before skills.write_approval was turned off. New skill changes apply right away.", "",
+			lines[0]}
+	}
 	for _, w := range writes {
 		where := ""
 		if w.Source != "" {
@@ -161,7 +166,7 @@ func approved(ctx context.Context, scope *skills.Scope, id string) (string, erro
 		return "", err
 	}
 	if len(writes) == 0 {
-		return "No pending skill changes.", nil
+		return "No skill changes are waiting for approval.", nil
 	}
 	var said []string
 	for _, w := range writes {

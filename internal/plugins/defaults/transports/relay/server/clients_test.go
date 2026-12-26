@@ -85,3 +85,23 @@ func TestTheBaseURLIsTheRelayRoutes(t *testing.T) {
 		t.Errorf("BaseURL() = %q", got)
 	}
 }
+
+// TestAnEnabledRelaySaysItIsStarting verifies that an enabled relay that neither listens nor has a problem yet reads as starting when
+// this process manages its profile and runs the relay service, and otherwise names what keeps it from starting.
+func TestAnEnabledRelaySaysItIsStarting(t *testing.T) {
+	for _, c := range []struct {
+		claimed, serving bool
+		starting         bool
+		problem          string
+	}{
+		{true, true, true, ""},
+		{false, true, false, "No running icebath process manages profile default, so its relay is inactive."},
+		{true, false, false, "The Relay service is stopped, so the relay for profile default is not listening. Start the Relay service to resume."},
+	} {
+		got := waiting(Standing{On: true}, "default", c.claimed, c.serving)
+		if got.Starting != c.starting || got.Problem != c.problem {
+			t.Errorf("waiting(claimed %v, serving %v) = starting %v, problem %q, want starting %v, problem %q", c.claimed, c.serving,
+				got.Starting, got.Problem, c.starting, c.problem)
+		}
+	}
+}

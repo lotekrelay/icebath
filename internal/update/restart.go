@@ -457,6 +457,10 @@ func (u *Updater) restartRoute(ctx context.Context) (restartRoute, string) {
 		// A program that runs this server in its own process starts it again: the server stops with the restart status, which that
 		// program reads, and the service manager that may run the program is never asked.
 		if !exits {
+			if install.Standalone() {
+				return restartRoute{}, "This icebath server runs inside this client process and cannot restart itself here. Close and " +
+					"reopen icebath."
+			}
 			return restartRoute{}, "This icebath server runs inside another program and cannot stop itself for a restart here. " +
 				"Restart that program."
 		}

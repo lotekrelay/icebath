@@ -19,7 +19,7 @@ func registerSlash(registry *slash.Registry, verbs *server.Verbs) {
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: server.Command, UiAction: slash.OpenView(server.Command), Usage: server.Usage, Help: "Warn the agent when writing dangerous code",
-			Run: c.run, Values: c.verbs.Values, Sessionless: true},
+			Run: c.run, Values: c.verbs.Values, Sessionless: true, Shows: []string{"status", "rules", "scan"}},
 	}
 }
 

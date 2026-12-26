@@ -16,7 +16,8 @@ import (
 // Maximum session IDs included per skill in an insights response alongside the total count.
 const skillSessions = 10
 
-// Analytics returns daily, per-model, route, and task usage metrics for the requested profile after request.GetAfter().
+// Analytics returns daily, per-model, route, and task usage metrics for the requested profile from request.GetAfter(), or over the last
+// request.GetDays() calendar days that Insights reads for the same days.
 func (s *service) Analytics(ctx context.Context, request *sessionsv1.AnalyticsRequest) (*sessionsv1.AnalyticsResponse, error) {
 	// An unset After defaults to time.Time{}, which precedes all stored session start timestamps.
 	var after time.Time
@@ -26,6 +27,14 @@ func (s *service) Analytics(ctx context.Context, request *sessionsv1.AnalyticsRe
 				"years 1 and 9999, or omit it to include all sessions.")
 		}
 		after = moment.AsTime()
+	}
+	switch days := request.GetDays(); {
+	case days < 0:
+		return nil, connect.NewError(connect.CodeInvalidArgument, "The number of days must be 0 or more. Send how many days to read, or 0 to "+
+			"read from the after time.")
+	case days > 0:
+		// The window that Insights reads for the same days, so both answers give the same numbers.
+		after = sessions.Since(int(days), time.Now())
 	}
 	profile, err := s.profile(ctx, request.GetProfile())
 	if err != nil {

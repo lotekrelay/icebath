@@ -174,8 +174,9 @@ type WorktreeServiceClient interface {
 	// nothing twice.
 	Restore(context.Context, *v1.RestoreRequest) (*v1.RestoreResponse, error)
 	// Creates an isolated git worktree on a dedicated branch, owned by a session when the request names one. A directory outside a git
-	// repository is refused with FailedPrecondition. A request sent again with the same request_id gets the first answer and does nothing
-	// twice.
+	// repository is refused with FailedPrecondition. When the worktree cannot be made, for example because the repository has no commit
+	// yet, the call fails with FailedPrecondition and says why, and nothing is left in the repository. A request sent again with the same
+	// request_id gets the first answer and does nothing twice.
 	Create(context.Context, *v1.CreateRequest) (*v1.CreateResponse, error)
 	// Creates a worktree from the folder a session works in, moves the session into it, and gives the worktree to the session. When the
 	// move fails, the new worktree is settled again by the server's own rule, so a worktree nobody works in does not stay behind, and the
@@ -225,8 +226,9 @@ type WorktreeServiceHandler interface {
 	// nothing twice.
 	Restore(context.Context, *v1.RestoreRequest) (*v1.RestoreResponse, error)
 	// Creates an isolated git worktree on a dedicated branch, owned by a session when the request names one. A directory outside a git
-	// repository is refused with FailedPrecondition. A request sent again with the same request_id gets the first answer and does nothing
-	// twice.
+	// repository is refused with FailedPrecondition. When the worktree cannot be made, for example because the repository has no commit
+	// yet, the call fails with FailedPrecondition and says why, and nothing is left in the repository. A request sent again with the same
+	// request_id gets the first answer and does nothing twice.
 	Create(context.Context, *v1.CreateRequest) (*v1.CreateResponse, error)
 	// Creates a worktree from the folder a session works in, moves the session into it, and gives the worktree to the session. When the
 	// move fails, the new worktree is settled again by the server's own rule, so a worktree nobody works in does not stay behind, and the

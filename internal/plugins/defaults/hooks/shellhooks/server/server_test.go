@@ -322,8 +322,79 @@ func TestTestingAHookUsesACallItWouldReceive(t *testing.T) {
 	}
 }
 
+// TestACommandOnThePathCanStart verifies that a hook that runs a program by its name on the PATH lists as runnable, while a program on
+// no PATH and a missing script the command passes to its program list as unrunnable with a sentence that quotes them in their written
+// form, and that adding a hook says it waits for approval in words that hold in any client.
+func TestACommandOnThePathCanStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the sample commands are POSIX programs")
+	}
+	s, _ := served(t)
+	ctx := t.Context()
+	for _, command := range []string{"echo hello", "icebath-no-such-program --flag", "sh ${HOOK_DIR}/missing.sh"} {
+		added, err := s.Add(ctx, &hooksv1.AddRequest{Event: hooks.PostToolCall, Command: command})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said := added.GetSaid(); !strings.HasSuffix(said, " It runs once you approve it.") || strings.Contains(said, "/hooks") {
+			t.Errorf("Add(%q) said %q, want it to wait for approval without naming a slash command", command, said)
+		}
+	}
+	listing, err := s.List(ctx, &hooksv1.ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unread(t, "listing", listing.String())
+	listed := map[string]*hooksv1.Hook{}
+	for _, hook := range listing.GetHooks() {
+		listed[hook.GetCommand()] = hook
+	}
+	if hook := listed["echo hello"]; !hook.GetRunnable() || hook.GetUnrunnable() != "" {
+		t.Errorf("echo hello lists as runnable %t: %q, want it runnable", hook.GetRunnable(), hook.GetUnrunnable())
+	}
+	for command, want := range map[string]string{
+		"icebath-no-such-program --flag": "The program icebath-no-such-program is not on the PATH",
+		"sh ${HOOK_DIR}/missing.sh":      "The script ${HOOK_DIR}/missing.sh does not exist.",
+	} {
+		if hook := listed[command]; hook.GetRunnable() || !strings.Contains(hook.GetUnrunnable(), want) {
+			t.Errorf("%s lists as runnable %t: %q, want it unrunnable saying %q", command, hook.GetRunnable(), hook.GetUnrunnable(), want)
+		}
+	}
+}
+
+// TestAWebhookIsRefusedAnAddressItCouldNotPostTo verifies that AddWebhook and EditWebhook refuse a local address while private
+// addresses are off, with a sentence that names the setting that allows them, and save nothing, and that AddWebhook takes the address
+// once private addresses are on.
+func TestAWebhookIsRefusedAnAddressItCouldNotPostTo(t *testing.T) {
+	s, _ := served(t)
+	ctx := t.Context()
+	local := "http://127.0.0.1:9/hook"
+	_, err := s.AddWebhook(ctx, &hooksv1.AddWebhookRequest{Url: local, Events: []string{hooks.PostToolCall}})
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), webconfig.PrivateURLs) {
+		t.Fatalf("AddWebhook(%s) = %v, want it refused naming %s", local, err, webconfig.PrivateURLs)
+	}
+	_, err = s.EditWebhook(ctx, &hooksv1.EditWebhookRequest{Key: "team", Fields: []string{shellconfig.URL}, Url: local})
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), webconfig.PrivateURLs) {
+		t.Fatalf("EditWebhook(team, %s) = %v, want it refused naming %s", local, err, webconfig.PrivateURLs)
+	}
+	listing, err := s.List(ctx, &hooksv1.ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if webhooks := listing.GetWebhooks(); len(webhooks) != 1 || webhooks[0].GetUrl() == local {
+		t.Fatalf("webhooks after the refusals = %v, want team alone, at its own address", webhooks)
+	}
+	if err := s.config.Set(webconfig.PrivateURLs, true); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := s.AddWebhook(ctx, &hooksv1.AddWebhookRequest{Url: local, Events: []string{hooks.PostToolCall}}); err != nil ||
+		added.GetKey() == "" {
+		t.Fatalf("AddWebhook(%s) with private addresses on = %v, %v, want it added", local, added, err)
+	}
+}
+
 // TestRevokingUnderAutomaticApprovalSaysItStillRuns verifies that a revoke while automatic approval is on reports that the hook
-// still runs, and how to turn automatic approval off.
+// still runs, and how to turn automatic approval off in words that hold in any client.
 func TestRevokingUnderAutomaticApprovalSaysItStillRuns(t *testing.T) {
 	s, _ := served(t)
 	ctx := t.Context()
@@ -339,7 +410,7 @@ func TestRevokingUnderAutomaticApprovalSaysItStillRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !revoked.GetRuns() || !strings.Contains(revoked.GetSaid(), "Automatic approval is on, so it still runs.") ||
-		!strings.Contains(revoked.GetSaid(), "/hooks auto-accept off") {
+		!strings.Contains(revoked.GetSaid(), "Turn automatic approval off to stop it.") || strings.Contains(revoked.GetSaid(), "/hooks") {
 		t.Fatalf("Revoke under automatic approval = %v", revoked)
 	}
 }

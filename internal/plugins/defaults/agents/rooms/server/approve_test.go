@@ -31,7 +31,7 @@ func TestAnsweringARoomApprovalHoldsAClientNotTheHTTPOwner(t *testing.T) {
 	testFine(t, "marshaling host status", err)
 	_, err = v.store.Ingest(t.Context(), room.Pushed{
 		Room: "copy", Name: "Release", Members: []room.Member{maple, helper}, Authority: "install:home", Epoch: 1, Latest: 1,
-		Events: []room.Event{{Room: "copy", Seq: 1, ID: "system:room-created", Actor: room.Actor{Kind: room.ActorSystem, ID: "room-control"},
+		Events: []room.Event{{Room: "copy", Seq: 1, ID: "system:room-created", Actor: room.Actor{Kind: room.ActorUser, ID: "local"},
 			Epoch: 1, Payload: room.Creation{Name: "Release", Members: []string{maple.ID, helper.ID}}, At: testAt}},
 		Home: "home", Label: "Home", Profile: "default", Status: string(status),
 	})

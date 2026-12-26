@@ -29,8 +29,8 @@ const TicketSeconds = int32(server.TicketLife / time.Second)
 var TicketPurposes = []string{server.PurposeNativeHTTP, server.PurposeProfileCreate, server.PurposeProfileRegistry, server.PurposeInteractive}
 
 // ErrElsewhere refuses a change to the background service asked from anywhere but this computer.
-var ErrElsewhere = errors.New("This computer's background service can be changed only from this computer. Run /service in your " +
-	"icebath client on it.")
+var ErrElsewhere = errors.New("This computer's background service can be changed only from this computer. Change it in your " +
+	"icebath client on that computer.")
 
 // Parked is a profile the server of the settings folder does not serve on this computer, and why.
 type Parked struct {
@@ -65,7 +65,13 @@ func Look(ctx context.Context, host *server.Server, d *install.Daemon, cfg *conf
 	if report.Action, _ = client.Next(observed); observed.Older() {
 		report.Action = ActReplaceOwner
 	}
-	if observed.Why != nil {
+	// A program that hosts the folder with its embedded server answers the folder's control channel itself, so it is the folder's server
+	// just like the icebath program registered for the folder.
+	if id := observed.Identity; id.Instance != "" && id.Instance == report.Runtime.Instance && id.PID == report.Runtime.PID {
+		report.Serving = true
+	}
+	// The sentence about the program that hosts the folder is about this process itself when it serves the folder.
+	if observed.Why != nil && (!report.Serving || observed.State != client.StateHosted) {
 		report.Detail = observed.Why.Error()
 	}
 	for _, name := range cfg.Profiles() {

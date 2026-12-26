@@ -154,9 +154,28 @@ func (r *Registrant) once(ctx context.Context, cfg *config.Config, spec Spec, fi
 	return run, nil
 }
 
+// argvOf splits a hook command into the words it runs, the way a POSIX shell splits them, with a leading ~ of each word expanded to the
+// home folder, so a script passed to the program, such as ~/hooks/check.py in python3 ~/hooks/check.py, is found where it is.
+func argvOf(command string) ([]string, error) {
+	argv, err := strs.Shell(command)
+	if err != nil {
+		return nil, err
+	}
+	for i, word := range argv {
+		argv[i] = fsx.ExpandHome(word)
+	}
+	return argv, nil
+}
+
+// Environ returns the environment a hook of cfg's profile runs with: the profile's command environment, which makes nested icebath
+// commands target the hook's profile.
+func (r *Registrant) Environ(cfg *config.Config) map[string]string {
+	return r.terminal.ChildEnv(cfg, map[string]string{profileconfig.ActiveEnv: cfg.Profile()})
+}
+
 // spawn runs the hook command with stdin input, killing its process tree on timeout or context cancellation.
 func (r *Registrant) spawn(ctx context.Context, cfg *config.Config, spec Spec, stdin string) (*Run, error) {
-	argv, err := strs.Shell(fsx.ExpandHome(spec.Command))
+	argv, err := argvOf(spec.Command)
 	if err != nil {
 		log.Debug().Msg("shell hook command unparsable: " + err.Error())
 		return &Run{Error: fmt.Sprintf("The command %s can't be read, because its quotes or escapes are not closed.", spec.Written)}, nil
@@ -186,8 +205,7 @@ func (r *Registrant) exec(ctx context.Context, cfg *config.Config, argv []string
 		return run, nil
 	}
 	started := time.Now()
-	// Build the profile's command environment so nested icebath commands target the hook's profile.
-	env := r.terminal.ChildEnv(cfg, map[string]string{profileconfig.ActiveEnv: cfg.Profile()})
+	env := r.Environ(cfg)
 	prefix, err := r.interpreter(ctx, argv, shown, env)
 	if err != nil {
 		run.Error = err.Error()
@@ -282,7 +300,7 @@ func startFailure(name, runs string, err error) string {
 	case errors.Is(err, fs.ErrNotExist) || errors.Is(err, exec.ErrNotFound):
 		return "Command " + name + " was not found."
 	case errors.Is(err, fs.ErrPermission):
-		return "Command " + name + " is not executable. Run chmod +x on the file."
+		return "Command " + name + " is not executable. " + execFix() + "."
 	case badFormat(err):
 		return name + " " + notDirect + " (for example, bash " + name + ")."
 	}

@@ -66,7 +66,8 @@ service RunnerService {
   rpc Runs(RunsRequest) returns (RunsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // Lists queued, abandoned, or uncertain-status deliveries for a profile, newest first.
+  // Lists a profile's queued deliveries, newest first, in the states DeliveriesRequest.states asks for, or in every state when it is
+  // empty: the deliveries that arrived as well as those waiting, being sent, failed or of unknown outcome.
   rpc Deliveries(DeliveriesRequest) returns (DeliveriesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -226,7 +227,8 @@ message Run {
   string failure = 9;
   // Truncated prefix of the run reply.
   string reply = 10;
-  // Comma-separated delivery target addresses.
+  // Comma-separated addresses the run's result goes to, each once: the addresses the runner sends it to, then those the source that
+  // started the run sends it to itself, such as a scheduled job, which delivers its own results.
   string deliver = 11;
   // Delivery status per target in attempt order.
   repeated Sending sent = 12;
@@ -430,7 +432,8 @@ message DeliveriesRequest {
   string profile = 1;
   // Optional run ID filter; empty matches all runs.
   string run = 2;
-  // Optional state filters; empty matches all states.
+  // States to list: "waiting", "sending", "delivered", "failed" or "unknown". Empty lists every state, and any other word is refused
+  // with InvalidArgument.
   repeated string states = 3;
   // Maximum deliveries to return (capped at 500; defaults to 100 when 0).
   int32 limit = 4;

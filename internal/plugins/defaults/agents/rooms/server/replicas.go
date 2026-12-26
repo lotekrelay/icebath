@@ -196,6 +196,9 @@ type queuedChange struct {
 	// Revision and Members carry a roster change against the room revision the replica showed.
 	Revision int64         `json:"revision,omitempty"`
 	Members  []room.Member `json:"members,omitempty"`
+	// Chat user who made a rename, settings, roster or disband change via /room, or zero when made locally. A promoted replica records
+	// the change under them.
+	By tools.Author `json:"by,omitzero"`
 }
 
 // answering returns the approval prompts the replica outbox already answers and the host has not refused, keyed by answerKey.

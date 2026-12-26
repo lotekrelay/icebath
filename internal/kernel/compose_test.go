@@ -4,7 +4,10 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
@@ -65,6 +68,30 @@ func TestTheServerIsComposed(t *testing.T) {
 	for _, section := range cfg.Sections() {
 		if section.Global && !cfg.Global(section.Key) {
 			t.Errorf("section %s is marked Global but stored per-profile", section.Key)
+		}
+	}
+	// Every setting has no-value words, and a Zero that a setting declares is at most three words, starting with a capital letter or
+	// a digit (docs/RULES.md section 7.2).
+	var zeroed func(key string, setting config.Setting)
+	zeroed = func(key string, setting config.Setting) {
+		if setting.NoValue() == "" {
+			t.Errorf("setting %s has no no-value words", key)
+		}
+		if zero := setting.Zero; zero != "" {
+			first, _ := utf8.DecodeRuneInString(zero)
+			if len(strings.Fields(zero)) > 3 || !unicode.IsUpper(first) && !unicode.IsDigit(first) {
+				t.Errorf("setting %s Zero %q is not at most three words starting with a capital letter or a digit", key, zero)
+			}
+		}
+		if setting.Entry != nil {
+			for _, field := range setting.Entry.Fields {
+				zeroed(key+"."+field.Key, field)
+			}
+		}
+	}
+	for _, section := range cfg.Sections() {
+		for _, setting := range section.Settings {
+			zeroed(setting.Key, setting)
 		}
 	}
 	// Verify that server services are mounted.

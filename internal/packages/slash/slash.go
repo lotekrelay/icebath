@@ -61,7 +61,8 @@ func Register(registry *slash.Registry, cfg *config.Config, p *packages.Packages
 // Commands returns /programs.
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "programs", Usage: usage, Help: "Install, repair, update and remove managed programs", LocalOnly: true,
-		Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("programs"), Run: c.run}}
+		Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("programs"), Run: c.run,
+		Shows: []string{"updates", "history", "log", "env", "verify", "resolve"}, ShowsNot: []string{"verify repair ..."}}}
 }
 
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
@@ -354,6 +355,11 @@ func standing(p packages.Program) string {
 	switch p.Standing {
 	case packages.Unsupported:
 		return "unavailable here"
+	case packages.FromSystem:
+		if p.System == "" {
+			return "missing from this computer"
+		}
+		return "from this computer, " + p.System
 	case packages.Broken:
 		return "broken"
 	case packages.Outdated:

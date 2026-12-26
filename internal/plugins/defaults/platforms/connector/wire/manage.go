@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Link error codes, stable slugs a client can branch on.
@@ -99,9 +100,10 @@ func (m Links) ManagedBy(ctx context.Context) (string, error) {
 	return "connector", nil
 }
 
-// Code is a one-time link code.
+// Code is a one-time link code and when the connector said it expires, or the zero time when it did not say.
 type Code struct {
-	Code, Expires string
+	Code    string
+	Expires time.Time
 }
 
 // RequestLink mints a code that binds the chat account which sends it to the shared bot to this agent.
@@ -124,7 +126,7 @@ func (m Links) RequestLink(ctx context.Context, platform string) (Code, error) {
 	if code == "" {
 		return Code{}, &LinkError{Code: LinkRefused, Message: "The connector did not issue a link code."}
 	}
-	return Code{Code: code, Expires: answer.text("expiresAt")}, nil
+	return Code{Code: code, Expires: answer.moment("expiresAt")}, nil
 }
 
 // LinkState reports "pending" until code is redeemed, "inactive" once used or expired, or "refused" with the connector's reason.
@@ -138,9 +140,10 @@ func (m Links) LinkState(ctx context.Context, code string) (state, reason string
 	return firstOf(answer.text("state"), "inactive"), answer.text("reason"), nil
 }
 
-// Account is a chat account linked to this agent.
+// Account is a chat account linked to this agent, and when it was linked, or the zero time when the connector did not say.
 type Account struct {
-	ID, Name, Linked string
+	ID, Name string
+	Linked   time.Time
 }
 
 // Accounts lists the accounts linked to this agent on each of platforms.
@@ -174,11 +177,19 @@ func (m Links) Accounts(ctx context.Context, platforms []string) (map[string][]A
 			out[platform] = append(out[platform], Account{
 				ID:     firstOf(account.text("platformUserId"), account.text("userId"), account.text("id")),
 				Name:   firstOf(account.text("displayName"), account.text("username"), account.text("name")),
-				Linked: firstOf(account.text("linkedAt"), account.text("createdAt")),
+				Linked: linkedAt(account),
 			})
 		}
 	}
 	return out, nil
+}
+
+// linkedAt returns when the connector says an account was linked, from linkedAt or else createdAt.
+func linkedAt(account object) time.Time {
+	if at := account.moment("linkedAt"); !at.IsZero() {
+		return at
+	}
+	return account.moment("createdAt")
 }
 
 // Unlink removes a linked account from this agent.

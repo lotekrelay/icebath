@@ -37,7 +37,8 @@ message Stop {
   google.protobuf.Timestamp at = 3;
   // User-supplied reason for the stop.
   string reason = 4;
-  // Human-readable scope label ("icebath" or the profile name).
+  // Label of what the stop pauses, for a list or a heading: "icebath" for a global stop, or "Profile <name>" for a profile stop, such
+  // as "Profile default".
   string scope = 5;
   // Message returned to users who send requests while paused.
   string notice = 6;

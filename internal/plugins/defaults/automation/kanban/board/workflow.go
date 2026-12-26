@@ -16,23 +16,23 @@ type Choice struct {
 	Value, Title, About string
 }
 
-// Kinds lists the reasons a blocked task waits on, as the block move offers them.
+// Kinds lists the block reasons offered by the block transition.
 var Kinds = []Choice{{Value: NeedsInput, Title: "Input", About: "A user's answer"},
 	{Value: Dependency, Title: "Dependency", About: "Another task"},
 	{Value: Capability, Title: "Capability", About: "An agent able to do it"},
 	{Value: Transient, Title: "Retry", About: "A failure that may pass"}}
 
-// Move defines a manual status transition: its verb, target column, effect, the statuses it leaves, and the fields its request takes.
+// Move defines a manual status transition: verb, display title, target column, summary, allowed source statuses, and request fields.
 type Move struct {
-	Verb, To, About string
-	From            []string
+	Verb, Title, To, About string
+	From                   []string
 	// Whether the move takes a reason, the label of that field, and whether the reason is required.
 	Asks   bool
 	Reason string
 	Needs  bool
 	// Whether the move takes a wake time.
 	Until bool
-	// Block kinds the move takes, empty when it takes none.
+	// Block kinds accepted by the move, empty when unused.
 	Kinds []Choice
 	// Whether the move takes a reviewer profile, a result, and JSON metadata.
 	Reviewer, Result, Metadata bool
@@ -42,22 +42,25 @@ type Move struct {
 
 // Moves lists all user-accessible status transitions in display order.
 var Moves = []Move{
-	{Verb: "specify", To: Todo, About: "written up by the helper model, then ready when unblocked", From: []string{Triage}},
-	{Verb: "promote", To: Ready, About: "ready for a worker to pick up", From: []string{Todo, Blocked}, Asks: true, Reason: "Why",
-		DryRun: true},
-	{Verb: "unblock", To: Ready, About: "back to work", From: []string{Blocked, Scheduled}, Asks: true, Reason: "Answer"},
-	{Verb: "request-review", To: Review, About: "done, waiting for a review", From: []string{Ready, Running}, Asks: true,
-		Reason: "Summary", Reviewer: true, Metadata: true},
-	{Verb: "request-changes", To: Ready, About: "back to its implementer with the changes the review asks for", From: []string{Running},
-		Asks: true, Reason: "Changes", Needs: true},
-	{Verb: "reopen-review", To: Ready, About: "back for changes", From: []string{Review}, Asks: true, Reason: "Changes"},
-	{Verb: "block", To: Blocked, About: "waiting on a person", From: []string{Ready, Running}, Asks: true, Reason: "Why", Kinds: Kinds},
-	{Verb: "schedule", To: Scheduled, About: "waiting on a time", From: []string{Todo, Ready, Running, Blocked}, Asks: true, Reason: "Why",
-		Until: true},
-	{Verb: "complete", To: Done, About: "done", From: []string{Ready, Running, Blocked, Review}, Asks: true, Reason: "Resolution",
-		Result: true, Metadata: true},
-	{Verb: "reopen", To: Ready, About: "back to work", From: []string{Done, Archived}, Asks: true, Reason: "Why"},
-	{Verb: "archive", To: Archived, About: "off the board (it can be reopened)",
+	{Verb: "specify", Title: "Specify", To: Todo, About: "written up by the helper model, then ready when unblocked",
+		From: []string{Triage}},
+	{Verb: "promote", Title: "Promote", To: Ready, About: "ready for a worker to pick up", From: []string{Todo, Blocked}, Asks: true,
+		Reason: "Why", DryRun: true},
+	{Verb: "unblock", Title: "Unblock", To: Ready, About: "back to work", From: []string{Blocked, Scheduled}, Asks: true, Reason: "Answer"},
+	{Verb: "request-review", Title: "Request review", To: Review, About: "done, waiting for a review", From: []string{Ready, Running},
+		Asks: true, Reason: "Summary", Reviewer: true, Metadata: true},
+	{Verb: "request-changes", Title: "Request changes", To: Ready, About: "back to its implementer with the changes the review asks for",
+		From: []string{Running}, Asks: true, Reason: "Changes", Needs: true},
+	{Verb: "reopen-review", Title: "Reopen for changes", To: Ready, About: "back for changes", From: []string{Review}, Asks: true,
+		Reason: "Changes"},
+	{Verb: "block", Title: "Block", To: Blocked, About: "waiting on a person", From: []string{Ready, Running}, Asks: true, Reason: "Why",
+		Kinds: Kinds},
+	{Verb: "schedule", Title: "Schedule", To: Scheduled, About: "waiting on a time", From: []string{Todo, Ready, Running, Blocked},
+		Asks: true, Reason: "Why", Until: true},
+	{Verb: "complete", Title: "Complete", To: Done, About: "done", From: []string{Ready, Running, Blocked, Review}, Asks: true,
+		Reason: "Resolution", Result: true, Metadata: true},
+	{Verb: "reopen", Title: "Reopen", To: Ready, About: "back to work", From: []string{Done, Archived}, Asks: true, Reason: "Why"},
+	{Verb: "archive", Title: "Archive", To: Archived, About: "off the board (it can be reopened)",
 		From: []string{Triage, Todo, Scheduled, Ready, Running, Blocked, Review, Done}},
 }
 
@@ -72,8 +75,8 @@ func MovesFrom(status string) []Move {
 	return moves
 }
 
-// MovesOf returns the transitions valid for task: those of its status, and for a blocked task that holds no block kind and no open run,
-// the block move, which records what the task waits on while it stays blocked, as Block does.
+// MovesOf returns the transitions valid for task: those for its current status, plus the block move for an unclassified blocked task
+// without an open run so its block reason can be recorded while staying blocked.
 func MovesOf(task Task) []Move {
 	unclassified := task.Status == Blocked && task.BlockKind == "" && task.Run == 0
 	var moves []Move
@@ -82,7 +85,7 @@ func MovesOf(task Task) []Move {
 		case slices.Contains(move.From, task.Status):
 			moves = append(moves, move)
 		case move.Verb == "block" && unclassified:
-			move.About, move.From = "what it waits on recorded, staying blocked", []string{Blocked}
+			move.Title, move.About, move.From = "Set block reason", "block reason recorded while staying blocked", []string{Blocked}
 			moves = append(moves, move)
 		}
 	}

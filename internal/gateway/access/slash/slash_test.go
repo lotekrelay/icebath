@@ -99,7 +99,7 @@ func TestPairingLocal(t *testing.T) {
 	if got := c.access.Admit(ctx, cfg, stranger); got.Verdict != access.Allow {
 		t.Fatalf("post-approval verdict = %+v, want Allow", got)
 	}
-	if said := run(t, c, here, ""); !strings.Contains(said, "Allowed:\n  Ann (ID: 111) on Telegram") {
+	if said := run(t, c, here, ""); !strings.Contains(said, "Allowed:\n  Ann (ID: 111) on Telegram, approved from a pairing request") {
 		t.Fatalf("list output = %q", said)
 	}
 	// Deny a request by ID prefix, and exercise add/block/unblock/revoke/clear.
@@ -113,6 +113,9 @@ func TestPairingLocal(t *testing.T) {
 	}
 	if said := run(t, c, here, "add telegram 333 Cy Young"); said != "Cy Young (ID: 333) can now message on Telegram." {
 		t.Fatalf("add output = %q", said)
+	}
+	if said := run(t, c, here, "list"); !strings.Contains(said, "  Cy Young (ID: 333) on Telegram, added by ID") {
+		t.Fatalf("list output after add = %q, want the user marked as added by ID", said)
 	}
 	if said := run(t, c, here, "block telegram 333"); !strings.HasPrefix(said, "Blocked Cy Young (ID: 333)") {
 		t.Fatalf("block output = %q", said)

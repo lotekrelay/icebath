@@ -61,6 +61,8 @@ func Register(registry *slash.Registry, verbs *secretsserver.Verbs, told status.
 		Sessionless: true,
 		ReadOnly:    true,
 		UiAction:    slash.OpenView("secrets"),
+		Shows:       []string{"status", "sync"},
+		ShowsNot:    []string{"sync ... apply ..."},
 		// Loading secrets past the settings, or changing which secret a variable gets, holds the caller as SecretService does.
 		Who: []slash.Who{{Verbs: []string{"on", "off", "order *", "set", "rename", "sync"}, Callers: slash.Clients, Grant: server.CanLower,
 			Because: "changes the secrets loaded into this profile"}},

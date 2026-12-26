@@ -160,7 +160,7 @@ func TestASavedServerIsRefusedUnlessAClientCanConnectToIt(t *testing.T) {
 		}
 		_, err := Read(dir, "default")
 		if unreadable, ok := errors.AsType[*Unreadable](err); !ok || unreadable.Profile != "default" ||
-			!strings.Contains(err.Error(), "/server disconnect") {
+			!strings.Contains(err.Error(), "Clear the saved server, then save the server again.") {
 			t.Errorf("Read() of %q = %v, want *Unreadable saying what to do", data, err)
 		}
 	}
@@ -227,8 +227,8 @@ func TestReachTellsARefusedPasswordFromAServerThatDoesNotAnswer(t *testing.T) {
 	err := Reach(t.Context(), linkTo(t, web, "wrong-password"), noEnv, 5*time.Second)
 	unreached, ok := errors.AsType[*Unreached](err)
 	if !ok || !unreached.Rejected || err.Error() != "The server at "+web.URL+" rejected the password." ||
-		!strings.Contains(unreached.Fix(), "/server link") {
-		t.Fatalf("Reach() with a wrong password = %v, want a refused password naming %s", err, web.URL)
+		unreached.Fix() != "Use that server's password, or paste the connection link shown on that computer." {
+		t.Fatalf("Reach() with a wrong password = %v, %q, want a refused password naming %s", err, unreached.Fix(), web.URL)
 	}
 
 	closed, err := net.Listen("tcp", "127.0.0.1:0")
@@ -241,6 +241,11 @@ func TestReachTellsARefusedPasswordFromAServerThatDoesNotAnswer(t *testing.T) {
 	if unreached, ok := errors.AsType[*Unreached](err); !ok || unreached.Rejected ||
 		err.Error() != "icebath cannot reach the server at http://"+closed.Addr().String()+"." || strings.Contains(err.Error(), "right-password") {
 		t.Fatalf("Reach() of a closed port = %v, want an unreached server named without its password", err)
+	}
+	// The fix is right in the form that saves the server, too, so it says what to do in words and without a slash command.
+	if unreached, _ := errors.AsType[*Unreached](err); unreached.Fix() !=
+		"Start icebath on that computer, and check that the address is right and that this computer can reach it." {
+		t.Fatalf("Fix() of a closed port = %q, want what to do in words", unreached.Fix())
 	}
 
 	target, asked := answering(t, "right-password")

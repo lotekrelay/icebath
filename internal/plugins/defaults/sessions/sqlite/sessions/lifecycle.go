@@ -428,6 +428,9 @@ func emptyChatRule(profile string) emptyRule {
 		AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id) AND (? = '' OR s.profile = ?)`, args: []any{profile, profile}}
 }
 
+// emptyNone is what the delete_empty task answers when no session matches emptyChatRule.
+const emptyNone = "No ended session without messages is left to delete. Archived and pinned sessions are always kept."
+
 // deleteEmpty runs the delete_empty maintenance task, counting or deleting sessions matched by emptyChatRule while skipping live or
 // busy sessions (upstream count_empty_sessions, delete_empty_sessions).
 func (s *store) deleteEmpty(ctx context.Context, r *sessionsv1.MaintainRequest, progress sessions.Progress) error {
@@ -436,14 +439,19 @@ func (s *store) deleteEmpty(ctx context.Context, r *sessionsv1.MaintainRequest, 
 		return err
 	}
 	if len(found) == 0 {
-		return &sessions.Unneeded{Text: "No non-archived, unpinned empty ended sessions to delete."}
+		return &sessions.Unneeded{Text: emptyNone}
 	}
-	what := strs.Count(len(found), "empty ended session")
+	what := strs.Count(len(found), "ended session") + " without messages"
 	switch {
 	case r.GetDryRun():
-		progress("Dry run: would delete "+what+". Run without dry-run to delete.", sessions.ToneGood)
+		pronoun := "them"
+		if len(found) == 1 {
+			pronoun = "it"
+		}
+		progress("Dry run: would delete "+what+". Run /storage empty apply to delete "+pronoun+".", sessions.ToneGood)
 	case stopped:
-		progress("Deleted "+what+", stopping early due to database contention. Run again for remaining sessions.", sessions.ToneWarn)
+		progress("Deleted "+what+", then stopped because another process was writing to the session database. Run it again for the "+
+			"remaining sessions.", sessions.ToneWarn)
 	default:
 		progress("Deleted "+what+".", sessions.ToneGood)
 	}

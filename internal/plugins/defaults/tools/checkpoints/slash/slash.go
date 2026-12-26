@@ -37,7 +37,8 @@ const usage = "[list | diff [N] | <N> [file] [--all]]"
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
-		{Name: "rollback", UiAction: slash.OpenView("rollback"), Usage: usage, Help: "Restore files from a checkpoint", Run: c.rollback},
+		{Name: "rollback", UiAction: slash.OpenView("rollback"), Usage: usage, Help: "Restore files from a checkpoint", Run: c.rollback,
+			Shows: []string{"list", "diff"}},
 		{Name: "checkpoints", Usage: server.Usage, Help: "Inspect and free file checkpoint storage", Sessionless: true, Run: c.checkpoints},
 	}
 }

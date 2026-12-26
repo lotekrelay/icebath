@@ -36,7 +36,8 @@ func Register(registry *slash.Slash, mo *monitoring.Monitoring, srv *server.Serv
 }
 
 func (c commands) Commands(*config.Config) []slash.Command {
-	return []slash.Command{{Name: "monitoring", UiAction: slash.OpenView("monitoring"), Usage: usage, Help: "Show what icebath sends to a collector and the export status", Run: c.run}}
+	return []slash.Command{{Name: "monitoring", UiAction: slash.OpenView("monitoring"), Usage: usage, Help: "Show what icebath sends to a collector and the export status",
+		Run: c.run, Shows: []string{"status", "measures", "events"}}}
 }
 
 // run handles the /monitoring verbs. Callers outside icebath's own clients see hashed opaque IDs and cannot run /monitoring test or

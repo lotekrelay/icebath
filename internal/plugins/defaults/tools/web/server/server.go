@@ -136,12 +136,20 @@ func uses(use webv1.Use) web.Use {
 	return web.Unchanged
 }
 
+// named returns the backend a Choose request asks for. An empty backend resets the choice to Automatic.
+func named(backend string) string {
+	if strings.TrimSpace(backend) == "" {
+		return webconfig.Auto
+	}
+	return backend
+}
+
 func (s *service) Choose(ctx context.Context, request *webv1.ChooseRequest) (*webv1.ChooseResponse, error) {
 	cfg, err := server.Profile(ctx, s.config, request.GetProfile())
 	if err != nil {
 		return nil, err
 	}
-	note, err := s.backends.Choose(cfg, request.GetBackend(), uses(request.GetUse()), request.GetPlan())
+	note, err := s.backends.Choose(cfg, named(request.GetBackend()), uses(request.GetUse()), request.GetPlan())
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
 	}

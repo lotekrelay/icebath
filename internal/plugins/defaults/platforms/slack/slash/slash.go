@@ -27,6 +27,8 @@ func (c commands) Commands(*config.Config) []slash.Command {
 		Name: "slackmanifest",
 		Help: "Show the slash commands to paste into your Slack app manifest",
 		Run:  c.manifest,
+		// The slash commands of the manifest are what the Slack app view shows.
+		UiAction: slash.OpenView("slackmanifest"),
 	}, c.appCommand()}
 }
 

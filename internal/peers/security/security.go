@@ -39,7 +39,7 @@ func (c checks) urls(_ context.Context, cfg *config.Config) ([]security.Finding,
 		out = append(out, security.Finding{Key: peer.Name, Severity: security.High,
 			Title: "Peer " + peer.Name + " uses an unencrypted HTTP connection",
 			About: "Requests expose the peer's key to anyone who can intercept network traffic. They could use it to run the remote agent as you.",
-			Fix:   "Enable HTTPS on the peer, then update it with /peers set " + peer.Name + " --address."})
+			Fix:   "Turn on HTTPS on the peer's server, then edit the peer to use its https:// address."})
 	}
 	return out, nil
 }

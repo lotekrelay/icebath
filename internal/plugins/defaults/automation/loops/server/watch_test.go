@@ -47,8 +47,8 @@ func TestWatchSendsLoopsOnceEachTimeTheyChange(t *testing.T) {
 	if got := second.GetLoops(); len(got) != 1 || got[0].GetKind() != KindHeartbeat || got[0].GetState() != active {
 		t.Fatalf("second Watch answer = %v, want the active heartbeat", got)
 	}
-	if got := second.GetLoops()[0].GetActions(); !slices.Equal(got, []string{ActionPause, ActionStop, ActionWritable}) {
-		t.Errorf("actions of an active heartbeat = %v, want [pause stop writable]", got)
+	if got := second.GetLoops()[0].GetActions(); !slices.Equal(got, []string{ActionPause, ActionStop, ActionRemove, ActionWritable}) {
+		t.Errorf("actions of an active heartbeat = %v, want [pause stop remove writable]", got)
 	}
 	// Writing the file again unchanged sends nothing, so the next answer is the pause.
 	path := loops.storeOf(cfg).path()
@@ -70,8 +70,8 @@ func TestWatchSendsLoopsOnceEachTimeTheyChange(t *testing.T) {
 	if got := third.GetLoops(); len(got) != 1 || got[0].GetState() != paused {
 		t.Fatalf("third Watch answer = %v, want the paused heartbeat (an unchanged answer was sent again)", got)
 	}
-	if got := third.GetLoops()[0].GetActions(); !slices.Equal(got, []string{ActionResume, ActionStop, ActionWritable}) {
-		t.Errorf("actions of a paused heartbeat = %v, want [resume stop writable]", got)
+	if got := third.GetLoops()[0].GetActions(); !slices.Equal(got, []string{ActionResume, ActionStop, ActionRemove, ActionWritable}) {
+		t.Errorf("actions of a paused heartbeat = %v, want [resume stop remove writable]", got)
 	}
 }
 

@@ -60,7 +60,7 @@ func (c *Config) general() {
 		Order: 20,
 		Settings: []Setting{
 			{Key: Timezone, Title: "Time zone", About: "The time zone for dates, times and schedules.", Default: "", Empty: true,
-				Env: []string{"ICEBATH_TIMEZONE"}, Names: zones},
+				Zero: "Server time zone", Env: []string{"ICEBATH_TIMEZONE"}, Names: zones},
 		},
 	}})
 	c.Guard(Timezone, Guard{Check: func(_ *Config, _ string, value any) error {

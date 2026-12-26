@@ -181,11 +181,11 @@ func (c commands) Commands(*config.Config) []slash.Command {
 		{Name: "retry", Help: "Send your last message again for a new reply", Run: c.retry, Steers: true, Busy: slash.BusyIdle},
 		{Name: "undo", Usage: "[n]", Help: "Take back your last n messages and their replies", Run: c.undo, Steers: true, Busy: slash.BusyIdle},
 		{Name: "rewind", Usage: RewindUsage, Help: "Take back one of your messages with everything after it and send new text in its place",
-			Run: c.rewind, Steers: true, Busy: slash.BusyIdle},
+			Run: c.rewind, Steers: true, Busy: slash.BusyIdle, UiAction: slash.OpenView("history")},
 		{Name: "history", Help: "List the messages you sent in this session, numbered as /rewind numbers them", Run: c.history,
-			ReadOnly: true},
+			UiAction: slash.OpenView("history"), ReadOnly: true},
 		{Name: "replay", Usage: ReplayUsage, Help: "Show the subagents a reply started, saved when the reply ended", Run: c.replay,
-			ReadOnly: true, UiAction: slash.OpenView("agents")},
+			ReadOnly: true, UiAction: slash.OpenView("agents").WithArgument("replay")},
 		{Name: "replay-diff", Usage: ReplayDiffUsage, Help: "Compare the subagents of two replies", Run: c.replayDiff, ReadOnly: true},
 		// A chat sender reaches the server's files only through the agent's tools, under the chat's tool limits and its approvals, so
 		// attaching one directly is kept to icebath's clients.
@@ -202,10 +202,11 @@ func (c commands) Commands(*config.Config) []slash.Command {
 		{Name: "yolo", Help: "Skip approvals in this session, or ask again", Run: c.yolo},
 		{Name: "status", Help: "Show the state of this session (/system shows the full install)", Run: c.status, ReadOnly: true},
 		{Name: "reasoning", Usage: ReasoningUsage, Help: "Set reasoning effort for this session or for this model globally",
-			Run: c.reasoning, Values: c.efforts},
+			Run: c.reasoning, Values: c.efforts, UiAction: slash.OpenView("reasoning")},
 		{Name: "approvals", Usage: ApprovalsUsage,
 			Help: "Choose when the agent asks before risky commands, edit what runs without asking, and check a command", Run: c.approvals,
-			UiAction: slash.OpenView("approvals")},
+			UiAction: slash.OpenView("approvals"), Shows: []string{"list", "kinds", "suggest", "test"},
+			ShowsNot: []string{"suggest ... apply ..."}},
 		{Name: "diff", Usage: "[staged|all|session] [--stat] [path...]",
 			Help: "Show git changes in this directory", Run: c.diff, ReadOnly: true},
 		{Name: "version", Aliases: []string{"v"}, Help: "Show the icebath version", Run: c.version, Sessionless: true, ReadOnly: true},
@@ -213,20 +214,22 @@ func (c commands) Commands(*config.Config) []slash.Command {
 		{Name: "model", Usage: ModelUsage, Help: "Switch this session's model", Run: c.model, Values: c.models,
 			UiAction: slash.OpenView("model")},
 		{Name: "personality", Usage: "[name|none]", Help: "Choose the agent's personality", Run: c.personality,
-			Values: personalities},
-		{Name: "usage", Usage: "[reset [--force]]", Help: "Show tokens used and your account's limits", Run: c.usage},
+			Values: personalities, UiAction: slash.OpenView("personality")},
+		{Name: "usage", Usage: "[reset [--force]]", Help: "Show tokens used and your account's limits", Run: c.usage,
+			UiAction: slash.OpenView("usage")},
 		{Name: "compress", Aliases: []string{"compact"}, Usage: "[here [N] | focus topic] [--preview] [--aggressive]",
 			Help: "Summarize older messages to free context", Run: c.compress},
 		{Name: "context", Aliases: []string{"ctx"}, Usage: "[all]",
-			Help: "Show what fills the model's context window", Run: c.context, ReadOnly: true},
+			Help: "Show what fills the model's context window", Run: c.context, ReadOnly: true, UiAction: slash.OpenView("context"),
+			Shows: []string{"all"}},
 		{Name: "agents", Aliases: []string{"tasks"}, Usage: "[pause|resume|status]",
-			Help: "Show running subagents, or pause new ones", Run: c.agents, UiAction: slash.OpenView("agents")},
+			Help: "Show running subagents, or pause new ones", Run: c.agents, UiAction: slash.OpenView("agents"), Shows: []string{"status"}},
 		{Name: "delegation", Usage: DelegationUsage, Help: "Choose where subagents run", Run: c.delegation, Values: c.places},
 		{Name: "review", Usage: "[instructions]", Help: "Have a subagent review the work just discussed", Run: c.review},
 		{Name: "steer", Aliases: []string{"s"}, Usage: "<message>", Help: "Steer the agent and its subagents at their next step", Run: c.steer},
 		{Name: "busy", Usage: BusyUsage, Help: "Choose what happens to messages you send while the agent is replying", Run: c.busy},
 		{Name: "queue", Aliases: []string{"q"}, Usage: QueueUsage, Help: "Queue a message for after the current reply, or manage queued messages",
-			Run: c.queue, Steers: true, UiAction: slash.OpenView("queue")},
+			Run: c.queue, Steers: true, UiAction: slash.OpenView("queue"), Shows: []string{"list", "ls", "show"}},
 		// A gate is held to the grant AgentService.AddGate holds, since its shell command runs at every turn boundary without asking.
 		{Name: "goal", Usage: GoalUsage, Help: "Set a persistent goal that runs until verified complete", Run: c.goal,
 			Forms: goalForms(), UiAction: slash.OpenView("goals"), Who: []slash.Who{{Verbs: []string{"gate add"}, Grant: server.CanLower,
@@ -769,7 +772,11 @@ func (c commands) model(ctx context.Context, call *slash.Call) (string, error) {
 	case len(said) == 0 && c.agent.Picks(ctx):
 		return c.agent.PickModel(ctx, call.SessionID)
 	case len(said) == 0:
-		return c.agent.ModelNow(ctx, call.SessionID)
+		out, err := c.agent.ModelNow(ctx, call.SessionID)
+		if err == nil {
+			call.Open(slash.OpenView("model").WithArgument(strings.TrimSpace(call.Argument)))
+		}
+		return out, err
 	}
 	return strings.Join(said, " "), nil
 }

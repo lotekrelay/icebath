@@ -426,7 +426,7 @@ func (a *Agent) keptBesides(ctx context.Context, session *sessionsv1.Session) bo
 			return true
 		}
 	}
-	automations, err := a.sessions.Automations(ctx, a.config.In(session.GetProfile()), session.GetId())
+	automations, _, err := a.sessions.Automations(ctx, a.config.In(session.GetProfile()), session.GetId())
 	if err != nil {
 		// An automation that cannot be read keeps the session, since the end would stop it.
 		log.Debug().Str("session", session.GetId()).Err(err).Msg("Could not read the automations of a session nobody closed")

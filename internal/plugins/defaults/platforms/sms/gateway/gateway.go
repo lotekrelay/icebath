@@ -66,7 +66,8 @@ func Register(registry *gateway.Registry) {
 			}
 			return true
 		},
-		Connect: connect,
+		Requires: []string{smsconfig.AccountSID, smsconfig.AuthToken, smsconfig.PhoneNumber},
+		Connect:  connect,
 	})
 }
 

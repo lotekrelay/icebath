@@ -47,7 +47,7 @@ type commands struct {
 func Register(registry *slash.Registry, manager *lsptools.Servers) {
 	c := commands{manager: manager}
 	registry.Register(slash.Commands{{Name: "lsp", Usage: usage, Help: "Check the code the agent writes with language servers",
-		LocalOnly: true, Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("lsp"), Run: c.run}})
+		LocalOnly: true, Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("lsp"), Shows: []string{"status", "which"}, Run: c.run}})
 }
 
 // run answers /lsp: how the language servers stand when bare, or what its verb says.

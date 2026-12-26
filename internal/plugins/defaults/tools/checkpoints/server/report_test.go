@@ -16,7 +16,7 @@ func said(lines []string, text string) bool {
 // TestReportNamesTheCheckpointThatUndoesARestore checks that a restore that changed files names the checkpoint holding the files as they
 // were and the command that returns to it, for the whole project and for one file, and names the files it removed.
 func TestReportNamesTheCheckpointThatUndoesARestore(t *testing.T) {
-	lines := Report(&checkpointsv1.RestoreResponse{RestoredTo: "aaaa1111", Reason: "before write_file", Safety: "bbbb2222",
+	lines := Report(&checkpointsv1.RestoreResponse{RestoredTo: "aaaa1111", Reason: "Before Write: src/a.txt", Safety: "bbbb2222",
 		Deleted: []string{"extra.txt"}})
 	for _, want := range []string{"Restored your files to checkpoint aaaa1111", "Checkpoint bbbb2222 saved your files before this rollback.",
 		"Run /rollback bbbb2222 --all to undo it.", "Removed extra.txt (not in the checkpoint)."} {

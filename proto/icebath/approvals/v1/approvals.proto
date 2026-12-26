@@ -133,9 +133,9 @@ message ListRequest {
 message Kind {
   // Kind value as an allowlist entry names it.
   string value = 1;
-  // What actions of this kind do.
+  // Which tools request approval for actions of this kind, such as "Approval requested by Shell".
   string about = 2;
-  // Title of the kind.
+  // Title of the kind, which says what its actions do, such as "Recursive delete".
   string title = 3;
   // True when the allowlist allows this kind as a whole.
   bool allowed = 4;
@@ -151,7 +151,7 @@ message Entry {
   string title = 3;
   // Concise summary of what the entry permits.
   string through = 4;
-  // What actions of the kind do, for a kind entry the allowlist names directly, empty otherwise.
+  // Which tools request approval for actions of this kind, for a kind entry named directly in the allowlist, empty otherwise.
   string about = 5;
   // True when the entry refers to environment variables or stored values with ${NAME}.
   bool referencing = 6;
@@ -261,6 +261,6 @@ message SkipRequest {
 }
 
 message SkipResponse {
-  // Status summary of the session's mode.
+  // What the session does from now on, in a sentence, such as "This session now runs every command without asking for approval."
   string note = 1;
 }

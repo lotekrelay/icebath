@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -135,13 +136,13 @@ func Plan(current *Retry, failure Failure, may bool, next, now time.Time, expr s
 	return &Retry{Attempt: taken + 1, At: at, Expr: expr, Cause: cause}, 0
 }
 
-// Said formats a status line describing the pending retry attempt.
-func (r *Retry) Said() string {
+// Said formats a status line describing the pending retry attempt, with its time in said's words.
+func (r *Retry) Said(said *lang.Language) string {
 	what := "Model unreachable"
 	if r.Of() == CauseBusy {
 		what = "Session storage busy"
 	}
-	return what + ", retrying at " + r.At.Local().Format(time.DateTime) + " (attempt " + strconv.Itoa(r.Attempt) +
+	return what + ", retrying at " + said.When(r.At.Local()) + " (attempt " + strconv.Itoa(r.Attempt) +
 		" of " + strconv.Itoa(r.Steps()) + ")."
 }
 
@@ -180,9 +181,9 @@ type Hold struct {
 	Main     bool      `json:"main,omitempty"`
 }
 
-// Said formats a status line describing the active provider delay.
-func (h *Hold) Said() string {
-	return "Delayed by " + h.Provider + " rate limit until " + h.Until.Local().Format(time.DateTime) + "."
+// Said formats a status line describing the active provider delay, with its time in said's words.
+func (h *Hold) Said(said *lang.Language) string {
+	return "Delayed by " + h.Provider + " rate limit until " + said.When(h.Until.Local()) + "."
 }
 
 // Until returns the hold expiration timestamp by adding Slack to resets.
@@ -289,17 +290,19 @@ func Recovery(next, end time.Time, cadence time.Duration, catchUp, fired, parked
 	return next.Sub(end) >= cadence/2
 }
 
-// Notice formats the rate-limit alert message describing the outage duration, delay expiry, and other affected jobs.
+// Notice formats the rate-limit alert describing the outage duration, delay expiry, and other affected jobs. Because it is sent without
+// a specific reader locale, timestamps use English formatting with the job timezone abbreviation.
 func Notice(resets, until, now time.Time, recurring bool, others int) string {
+	through := lang.English().When(until) + " " + until.Format("MST")
 	var lines []string
 	if recurring {
 		lines = append(lines, fmt.Sprintf("The provider's usage window is closed for about %.1fh. This job is held through %s and resumes at the "+
 			"first safe opportunity afterwards. No further alerts are sent while the provider is unavailable.", resets.Sub(now).Hours(),
-			until.Format("2006-01-02 15:04 MST")))
+			through))
 	}
 	if others > 0 {
 		lines = append(lines, strs.Agreeing(others, "other job", "on the same provider is", "on the same provider are")+" held through "+
-			until.Format("2006-01-02 15:04 MST")+" too.")
+			through+" too.")
 	}
 	return strings.Join(lines, " ")
 }

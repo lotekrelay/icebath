@@ -193,14 +193,18 @@ type Source struct {
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// Name for people, such as 1Password.
 	DisplayName string `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	// on (in use), off (turned off) or missing (its program is not installed).
+	// on (in use), off (turned off), needs_setting (installed, and a setting keeps it from use until it changes, which needs names) or
+	// missing (its program is not installed, which missing explains).
 	State string `protobuf:"bytes,3,opt,name=state,proto3" json:"state,omitempty"`
 	// In use and locked: it has to be unlocked before the agent signs in with it.
 	Locked bool `protobuf:"varint,4,opt,name=locked,proto3" json:"locked,omitempty"`
 	// In use without any unlock, such as with a service account token.
 	Ready bool `protobuf:"varint,5,opt,name=ready,proto3" json:"ready,omitempty"`
 	// Why it is missing and how to install it; empty when it is not missing.
-	Missing       string `protobuf:"bytes,6,opt,name=missing,proto3" json:"missing,omitempty"`
+	Missing string `protobuf:"bytes,6,opt,name=missing,proto3" json:"missing,omitempty"`
+	// The setting to change before it can be used and how, such as turning on browser.use_real_profile; empty unless its state is
+	// needs_setting.
+	Needs         string `protobuf:"bytes,7,opt,name=needs,proto3" json:"needs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -273,6 +277,13 @@ func (x *Source) GetReady() bool {
 func (x *Source) GetMissing() string {
 	if x != nil {
 		return x.Missing
+	}
+	return ""
+}
+
+func (x *Source) GetNeeds() string {
+	if x != nil {
+		return x.Needs
 	}
 	return ""
 }
@@ -1727,14 +1738,15 @@ const file_icebath_vault_v1_vault_proto_rawDesc = "" +
 	"identifier\x12\x16\n" +
 	"\x06origin\x18\x06 \x01(\tR\x06origin\x12\x14\n" +
 	"\x05local\x18\a \x01(\bR\x05local\x12\x10\n" +
-	"\x03otp\x18\b \x01(\bR\x03otp\"\x9d\x01\n" +
+	"\x03otp\x18\b \x01(\bR\x03otp\"\xb3\x01\n" +
 	"\x06Source\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x14\n" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x16\n" +
 	"\x06locked\x18\x04 \x01(\bR\x06locked\x12\x14\n" +
 	"\x05ready\x18\x05 \x01(\bR\x05ready\x12\x18\n" +
-	"\amissing\x18\x06 \x01(\tR\amissing\"\xde\x01\n" +
+	"\amissing\x18\x06 \x01(\tR\amissing\x12\x14\n" +
+	"\x05needs\x18\a \x01(\tR\x05needs\"\xde\x01\n" +
 	"\x03Key\x12\x18\n" +
 	"\astorage\x18\x01 \x01(\tR\astorage\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x18\n" +

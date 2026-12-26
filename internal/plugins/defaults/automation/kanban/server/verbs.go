@@ -227,6 +227,41 @@ func (v *Verbs) find(word string) (verb, bool) {
 	return verb{}, false
 }
 
+// Reading returns read-only /kanban verb forms (with aliases, including parent verbs that default to a read-only list, such as boards)
+// and the mutating sub-verb patterns to exclude from read-only matching (such as "boards create ...").
+func (v *Verbs) Reading() (reading, changing []string) {
+	for _, found := range v.catalog() {
+		names := append([]string{found.name}, found.aliases...)
+		switch {
+		case found.reads:
+			reading = append(reading, names...)
+		case len(found.subs) > 0 && slices.ContainsFunc(found.subs, func(sub verb) bool { return sub.reads && sub.name == found.name+" list" }):
+			reading = append(reading, names...)
+		}
+		for _, sub := range found.subs {
+			if sub.reads {
+				continue
+			}
+			words := append([]string{strings.TrimPrefix(sub.name, found.name+" ")}, sub.aliases...)
+			for _, parent := range names {
+				for _, name := range prefixed(parent, words) {
+					changing = append(changing, name+" ...")
+				}
+			}
+		}
+	}
+	return reading, changing
+}
+
+// prefixed joins each nested verb word to its parent verb name.
+func prefixed(under string, aliases []string) []string {
+	out := make([]string, len(aliases))
+	for i, alias := range aliases {
+		out[i] = under + " " + alias
+	}
+	return out
+}
+
 // readers lists all read-only command names available to restricted gateway callers.
 func (v *Verbs) readers() []string {
 	names := []string{"help"}

@@ -21,7 +21,8 @@ func registerSlash(registry *slash.Registry, cfg *config.Config, calls *meet.Mee
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "meet", UiAction: slash.OpenView("meet"), Usage: strings.TrimPrefix(words.Usage, "/meet "),
-		Help: "Join a Google Meet call, transcribe captions, speak, and leave", Run: c.run}}
+		Help: "Join a Google Meet call, transcribe captions, speak, and leave", Run: c.run,
+		Shows: []string{"status", "transcript", "calls", "signed"}}}
 }
 
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {

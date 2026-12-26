@@ -140,8 +140,7 @@ func (g *writing) validText(key, text string) (string, string, error) {
 	return g.dry(key, false, []*write{&w})
 }
 
-// validName checks name as the name of a new entry of the table at key, or, with from, as the new name of the entry from, the way Set
-// and Rename would take it.
+// validName validates name for a new entry in the table at key, or for renaming the existing entry from, matching Set and Rename rules.
 func (g *writing) validName(key, name, from string) error {
 	w, _, ok := target(g.cfg, key)
 	if !ok {
@@ -178,7 +177,7 @@ func (g *writing) validName(key, name, from string) error {
 
 // dry checks writes as writeAll checks them before it writes anything, the masked copies of keys they would save and the locks, pins and
 // guards of every key they change, and returns what they would store, single-line YAML with each secret masked, and how a settings list
-// says it. For a section, key, the value is a mapping of what each of its settings would store.
+// says it. For a section key, the value maps each setting in the section to what it would store.
 func (g *writing) dry(key string, section bool, writes []*write) (string, string, error) {
 	for _, w := range writes {
 		if !w.changes {
@@ -235,10 +234,17 @@ func (g *writing) storedSaid(w *write) (string, string, error) {
 		return value, text, nil
 	}
 	shown, _ := g.cfg.Showing(setting, stored)
+	var said string
 	if config.Equal(stored, setting.DefaultValue()) {
-		return value, setting.Say(shown), nil
+		said = setting.Say(shown)
+	} else {
+		said = security.Said(setting, shown)
 	}
-	return value, security.Said(setting, shown), nil
+	// An empty value takes the no-value words, the same words that List shows.
+	if strings.TrimSpace(said) == "" {
+		said = setting.NoValue()
+	}
+	return value, said, nil
 }
 
 // envSaid returns the value change would save to the .env file, single-line YAML with a secret masked, and how a settings list says it.

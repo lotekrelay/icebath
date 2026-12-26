@@ -44,4 +44,33 @@ func TestTheAddressIsSaidAsWritten(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "${ICEBATH_TEST_CAMOFOX}/health") || strings.Contains(err.Error(), at) {
 		t.Fatalf("send() error = %v, want ${ICEBATH_TEST_CAMOFOX}/health without expanded host %s", err, at)
 	}
+	if err := (&Camofox{}).Setup(cfg, "${ICEBATH_TEST_CAMOFOX}", ""); err != nil {
+		t.Fatalf("Setup() with a set reference = %v, want it saved", err)
+	}
+	if written := cfg.Written(camofoxconfig.URL); written != "${ICEBATH_TEST_CAMOFOX}" {
+		t.Fatalf("Setup() saved %v, want the reference as written", written)
+	}
+}
+
+// TestAWrongAddressIsToldWhatToEnter verifies that invalid Camofox URLs return clear guidance with a valid example address.
+func TestAWrongAddressIsToldWhatToEnter(t *testing.T) {
+	cases := map[string]string{
+		"not a url":      `Camofox URL "not a url" is not a web address. Enter an address such as http://localhost:9377.`,
+		"localhost:9377": `Camofox URL "localhost:9377" has no scheme. Start it with http:// or https://, for example http://localhost:9377.`,
+		"127.0.0.1:9377": `Camofox URL "127.0.0.1:9377" has no scheme. Start it with http:// or https://, for example http://127.0.0.1:9377.`,
+		"camofox.lan":    `Camofox URL "camofox.lan" has no scheme. Start it with http:// or https://, for example http://camofox.lan.`,
+		"ftp://camofox":  `Camofox URL "ftp://camofox" starts with ftp://. Start it with http:// or https:// instead.`,
+		"http://":        `Camofox URL "http://" has no host. Enter an address such as http://localhost:9377.`,
+		"/camofox":       `Camofox URL "/camofox" is not a web address. Enter an address such as http://localhost:9377.`,
+	}
+	for raw, want := range cases {
+		if _, err := prepare(raw); err == nil || err.Error() != want {
+			t.Errorf("prepare(%q) = %v, want %q", raw, err, want)
+		}
+	}
+	for _, raw := range []string{"http://localhost:9377", "https://camofox.lan/base"} {
+		if _, err := prepare(raw); err != nil {
+			t.Errorf("prepare(%q) = %v, want it taken", raw, err)
+		}
+	}
 }

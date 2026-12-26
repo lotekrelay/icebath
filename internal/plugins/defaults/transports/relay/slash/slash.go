@@ -36,7 +36,8 @@ func Register(registry *slash.Registry, relay *relayserver.Relay, providers *pro
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: relayconfig.Name, UiAction: slash.OpenView(relayconfig.Name), Usage: usage,
-		Help: "Show the relay, turn it on or off, and manage the application keys it accepts", Run: c.run, Values: c.values}}
+		Help: "Show the relay, turn it on or off, and manage the application keys it accepts", Run: c.run, Values: c.values,
+		Shows: []string{"status", "models"}}}
 }
 
 // values offers the relay's clients for the <name> placeholder and the profile's providers for the [provider ...] placeholder.
@@ -229,6 +230,8 @@ func (c commands) status(cfg *config.Config) (string, error) {
 		b.WriteString("Relay is off.\n")
 	case standing.Listening:
 		b.WriteString("Relay is listening at " + standing.URL + ".\n")
+	case standing.Starting:
+		b.WriteString("Relay is starting and will listen at " + standing.URL + " within a few seconds.\n")
 	default:
 		b.WriteString("Relay is enabled but not listening. " + standing.Problem + "\n")
 	}

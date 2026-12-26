@@ -350,8 +350,11 @@ func pinArtifacts(ctx context.Context, cfg *config.Config, p *Package, d *decisi
 // pinVersion resolves archive URLs and digests for an explicit package version on the current target.
 func (h *Packages) pinVersion(ctx context.Context, cfg *config.Config, p *Package, version string, r Reporter) (map[string]Archives, error) {
 	target := CurrentTarget()
+	if p.fromSystem(target) {
+		return nil, fmt.Errorf("%s Its version comes from this computer, so icebath does not pin a version.", p.systemText())
+	}
 	if reason := p.Missing(target); reason != "" {
-		return nil, fmt.Errorf("unsupported on this system: %s", reason)
+		return nil, fmt.Errorf("Unsupported on this system: %s", strs.Sentence(reason))
 	}
 	urls, err := p.urls(version, target)
 	if err != nil {

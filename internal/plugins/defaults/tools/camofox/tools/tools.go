@@ -185,7 +185,7 @@ func (s *scope) navigateTab(task, target string) (*session, any, error) {
 		if !errors.As(err, &he) || he.status != 404 && he.status != 410 {
 			return nil, nil, err
 		}
-		log.Warn().Msgf("Camofox tab %s returned %d; creating a new tab.", text(ss.tab()), he.status)
+		log.Warn().Msgf("Camofox tab %s returned %d, opening a new tab", text(ss.tab()), he.status)
 		ss.setTab(nil)
 	}
 	ss, data, err := s.ensureTab(task, target)
@@ -232,7 +232,7 @@ func (s *scope) onTab(ss *session, body tabBody, readOnly bool) (string, error) 
 	if ss.tab() == tracked {
 		return "", err
 	}
-	log.Info().Msgf("Camofox tab %s expired; switched session to live tab %s", text(tracked), text(ss.tab()))
+	log.Info().Msgf("Camofox tab %s expired, switched session to live tab %s", text(tracked), text(ss.tab()))
 	if !readOnly {
 		place := "another page"
 		if u := s.tabURL(ss); u != "" {
@@ -1063,13 +1063,19 @@ func (c *Camofox) Status(ctx context.Context, cfg *config.Config) Status {
 	return st
 }
 
-// Setup saves the Camofox server URL and optional API key to the profile.
+// Setup saves the Camofox server URL and optional API key to the profile. The URL is checked with its ${NAME} references filled in,
+// and saved as written.
 func (c *Camofox) Setup(cfg *config.Config, address, key string) error {
 	address = strings.TrimRight(strings.TrimSpace(address), "/")
 	if address == "" {
 		address = camofoxconfig.DefaultURL
 	}
-	if _, err := prepare(address); err != nil {
+	read, _ := cfg.Expanded(address).(string)
+	if _, err := parse(strings.TrimRight(strings.TrimSpace(read), "/"), address); err != nil {
+		_, setting, _ := cfg.Setting(camofoxconfig.URL)
+		if unset := cfg.Unset(setting, address); unset != "" {
+			return errors.New(err.Error() + " " + unset)
+		}
 		return err
 	}
 	if err := cfg.Set(camofoxconfig.URL, address); err != nil {

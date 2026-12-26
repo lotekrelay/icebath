@@ -121,9 +121,10 @@ message Bot {
   string name = 4;
   // Bot title.
   string title = 5;
-  // Role summary on one line, shown to teammate bots.
+  // What the bot does, on one line: the opening sentence of its description, shown to teammate bots beside its name. Empty when the bot
+  // has no description, and never only the name or the title again.
   string role = 6;
-  // Description of what the bot is good at.
+  // What the bot is good at: the description of its profile, or the one its peer or relaying client gave.
   string description = 7;
   // True for the primary bot on a peer, which the peer name alone reaches.
   bool own = 8;

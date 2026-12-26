@@ -33,7 +33,8 @@ type Checkpoint struct {
 	Short string `protobuf:"bytes,2,opt,name=short,proto3" json:"short,omitempty"`
 	// When the checkpoint was saved.
 	When *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=when,proto3" json:"when,omitempty"`
-	// Snapshot trigger reason, such as "before patch".
+	// What the checkpoint was saved before, in words for people, such as "Before Write: src/main.go", "Before Terminal: npm install" or
+	// "Before restoring 1a2b3c4d".
 	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	// Diff summary relative to the preceding checkpoint.
 	Files int32 `protobuf:"varint,5,opt,name=files,proto3" json:"files,omitempty"`

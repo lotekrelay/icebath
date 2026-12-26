@@ -50,8 +50,21 @@ type Loops struct {
 }
 
 func New(cfg *config.Config, host *runner.Runner, stores *sessions.Registry) *Loops {
-	return &Loops{config: cfg, host: host, stores: stores, ending: map[string]bool{}, woken: make(chan struct{}, 1),
+	l := &Loops{config: cfg, host: host, stores: stores, ending: map[string]bool{}, woken: make(chan struct{}, 1),
 		withheld: map[string]bool{}}
+	if stores != nil {
+		stores.OnDeleted(func(*config.Config) { l.wake() })
+		stores.OnMoved(func(_, _ string, _ []string) { l.wake() })
+	}
+	return l
+}
+
+// wake signals Start to re-check profiles for due wakeups or tombstone pruning without blocking.
+func (l *Loops) wake() {
+	select {
+	case l.woken <- struct{}{}:
+	default:
+	}
 }
 
 // automated tells the session registry that the loop or heartbeat of session changed.
@@ -166,7 +179,7 @@ func claimRequest(kind, claim string, attempt int) string {
 	return kind + ":" + claim + ":" + strconv.Itoa(attempt)
 }
 
-// claimOf returns the claim named in a wakeup's admission request ID, or "" when the ID names none.
+// claimOf extracts the wakeup claim from an admission request ID, returning "" if absent.
 func claimOf(request string) string {
 	kind, rest, found := strings.Cut(request, ":")
 	if !found || (kind != KindLoop && kind != KindHeartbeat) {
@@ -184,9 +197,9 @@ func usedAt(session *sessionsv1.Session) time.Time {
 	return session.GetUpdated().AsTime()
 }
 
-// due dispatches due wakeups for cfg, claims them before launch to prevent duplicates,
-// clears orphaned claims, and removes entries for missing or cross-profile sessions.
-// It returns false only when the profile has no loops or heartbeats configured.
+// due dispatches due wakeups for cfg, claims them before launch to prevent duplicates, clears orphaned claims, and prunes entries and
+// tombstones for missing or cross-profile sessions. It returns false when no loops or heartbeats remain configured, avoiding polling
+// while still pruning empty tombstone entries on wakeups, startup, or session deletion.
 func (l *Loops) due(ctx context.Context, cfg *config.Config) bool {
 	listed, err := l.storeOf(cfg).Load()
 	if err == nil && len(listed) == 0 {
@@ -194,7 +207,7 @@ func (l *Loops) due(ctx context.Context, cfg *config.Config) bool {
 	}
 	store, err := l.host.Store(cfg)
 	if err != nil {
-		return true
+		return listed == nil || entered(listed)
 	}
 	now := time.Now()
 	live := map[string]bool{}
@@ -208,12 +221,16 @@ func (l *Loops) due(ctx context.Context, cfg *config.Config) bool {
 	// the refund would claim the same tick again on every check.
 	startable := sync.OnceValue(func() bool { return cfg.Available() == nil && cfg.Parseable() == nil })
 	var wakes []wake
+	hasEntries := false
 	look := func(sets map[string]*Set) error {
 		for session, set := range sets {
 			found, err := store.Get(ctx, session)
 			if errors.Is(err, sessions.ErrNotFound) || (err == nil && found.GetProfile() != cfg.Profile()) {
-				// Remove entries for missing sessions or sessions belonging to another profile.
+				// Remove entries and tombstones for missing sessions or sessions belonging to another profile.
 				delete(sets, session)
+				continue
+			}
+			if set.empty() {
 				continue
 			}
 			// A claim with no run left never reached its turn (icebath stopped between the claim and the run, or the run was cut off
@@ -252,7 +269,7 @@ func (l *Loops) due(ctx context.Context, cfg *config.Config) bool {
 			if err != nil || waiting || !l.host.Idle(session) || l.host.Owned(ctx, session) {
 				continue
 			}
-			// A wakeup whose setter may no longer write in the session's chat waits, uncounted, and fires once they may again.
+			// Skip wakeups when the schedule author can no longer post in the session's chat, leaving them uncounted until allowed again.
 			if loop := set.Loop; loop != nil && loop.Status == active && loop.Prompt != "" && !now.Before(loop.Next) &&
 				l.host.Refuses(ctx, cfg, session, loop.By) == "" {
 				if !startable() {
@@ -279,6 +296,7 @@ func (l *Loops) due(ctx context.Context, cfg *config.Config) bool {
 					writable: beat.Writable, quiet: true, by: beat.By})
 			}
 		}
+		hasEntries = entered(sets)
 		return nil
 	}
 	// Inspect the cached copy first so we only acquire the store lock when state changes.
@@ -286,19 +304,19 @@ func (l *Loops) due(ctx context.Context, cfg *config.Config) bool {
 		before, _ := json.Marshal(listed)
 		look(listed)
 		if after, _ := json.Marshal(listed); bytes.Equal(before, after) {
-			return true
+			return hasEntries
 		}
 		wakes = nil
 	}
 	err = l.storeOf(cfg).Change(ctx, look)
 	if err != nil {
 		log.Warn().Str("profile", cfg.Profile()).Err(err).Msg("Failed to read loops state")
-		return true
+		return listed == nil || entered(listed)
 	}
 	for _, w := range wakes {
 		l.fire(ctx, cfg, w)
 	}
-	return true
+	return hasEntries
 }
 
 // fire dispatches a wakeup run and refunds its claim if dispatch fails. The run is attributed to the schedule creator so any
@@ -368,10 +386,9 @@ func (l *Loops) admission(cfg *config.Config, w wake) func(ctx context.Context, 
 	}
 }
 
-// admit returns why a claimed wakeup may no longer start, or "" when it starts now. The session must still be open, idle, and free of
-// an active goal, the profile must not be paused, the claim must still be the one in flight on an active loop or heartbeat set or
-// resumed after any conversation boundary of its session, and the person who set it from a chat must still be allowed in that chat. The last check and the mark that the wakeup started are one locked write,
-// so a pause, stop, or replacement either lands first and refuses the wakeup, or lands after it and leaves the wakeup counted.
+// admit checks whether a claimed wakeup may start now, returning "" when allowed. The session must be open, idle, and without an
+// active goal, the profile must not be paused, the claim must match an active entry created or resumed after any conversation boundary,
+// and a chat author must still be permitted in that chat. The final check and Started flag update run in one locked write.
 func (l *Loops) admit(ctx context.Context, cfg *config.Config, w wake) string {
 	store, err := l.host.Store(cfg)
 	if err != nil {
@@ -410,7 +427,7 @@ func (l *Loops) admit(ctx context.Context, cfg *config.Config, w wake) string {
 		case !ended.IsZero() && in.since.Before(ended):
 			why = "The session ended before the wakeup started."
 		case refused != "":
-			// The person who set it lost access in the session's chat after the claim; the refunded tick waits for them.
+			// The author lost access in the session's chat after the claim, so the refunded tick waits until allowed again.
 			why = refused + " The wakeup did not run."
 		default:
 			*in.started, why = true, ""
@@ -446,9 +463,9 @@ type unset string
 
 func (u unset) Error() string {
 	if string(u) == KindHeartbeat {
-		return "No heartbeat is configured for this session. Create a heartbeat with /heartbeat every <interval> <prompt>."
+		return "No heartbeat is set on this session. Set a heartbeat first, then choose the folders its wakeups may change."
 	}
-	return "No loop is configured for this session. Create a loop with /loop [interval] <prompt>."
+	return "No loop is set on this session. Set a loop first, then choose the folders its wakeups may change."
 }
 
 // Writable replaces the extra unattended writable folders for a session's loop or heartbeat (beyond the session directory) and
@@ -492,7 +509,7 @@ func (l *Loops) Writable(ctx context.Context, cfg *config.Config, session, kind 
 	return writableSaid(kind, checked), nil
 }
 
-// widened returns the first folder of next that held lacks, or "" when next adds none.
+// widened returns the first folder in next that is not in held, or "" if no new folders are added.
 func widened(held, next []string) string {
 	for _, folder := range next {
 		if !slices.Contains(held, folder) {
@@ -636,6 +653,10 @@ func (l *Loops) ended(cfg *config.Config, w wake, run *runner.Run) {
 // complete updates loop state after a wakeup finishes and returns a notification message if it paused or ended, or "".
 func (l *Loops) complete(cfg *config.Config, loop *Loop, run *runner.Run, reply string, judged bool, verdict runner.Verdict) string {
 	loop.settle()
+	// A loop stopped while its wakeup ran stays ended, with the reason the stop gave it, and its wakeup says nothing more.
+	if loop.Status == done {
+		return ""
+	}
 	runs := strs.Count(loop.Fired, "run")
 	stop := func(status, reason, notice string) string {
 		loop.Status, loop.Reason = status, reason

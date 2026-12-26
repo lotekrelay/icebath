@@ -102,6 +102,7 @@ func (a *Apps) Platforms(*config.Config) []gateway.Platform {
 		Address:      address,
 		Access:       connectorconfig.Shape,
 		Ready:        func(cfg *config.Config) bool { return strings.TrimSpace(cfg.GetString(connectorconfig.URL)) != "" },
+		Requires:     []string{connectorconfig.URL},
 		Exclusive:    exclusive,
 		Connect:      a.connect,
 	}}

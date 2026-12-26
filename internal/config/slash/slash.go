@@ -65,7 +65,10 @@ func settings(ctx context.Context, cfg *config.Config, call *slash.Call, target 
 	}
 	if _, setting, ok := cfg.Setting(target); ok {
 		call.Open(slash.OpenSetting(setting.Key))
-		said := fmt.Sprintf("%s (%s) is %s. %s", setting.Title, setting.Key, held(cfg, setting), setting.About)
+		said := fmt.Sprintf("%s (%s): %s.", setting.Title, setting.Key, held(cfg, setting))
+		if setting.About != "" {
+			said += " " + setting.About
+		}
 		return said + together(cfg, verbs, setting), nil
 	}
 	if section, ok := cfg.Section(target); ok {
@@ -158,14 +161,18 @@ func entry(cfg *config.Config, call *slash.Call, table config.Setting, path stri
 	if field, ok := table.EntryField(path); ok {
 		field.Secret = field.Secret || table.Secret
 		call.Open(slash.OpenSetting(field.Key))
-		return fmt.Sprintf("%s of %s %s (%s) is %s. %s", field.Title, noun, name, field.Key, held(cfg, field), field.About)
+		said := fmt.Sprintf("%s of %s %s (%s): %s.", field.Title, noun, name, field.Key, held(cfg, field))
+		if field.About != "" {
+			said += " " + field.About
+		}
+		return said
 	}
 	key := table.Key + "." + config.Escape(name)
 	call.Open(slash.OpenSetting(key))
 	// A table whose entries are single values says the value of the entry as its one field says it.
 	if part, ok := table.Part(config.Escape(name)); ok && rest == "" {
 		part.Secret = part.Secret || table.Secret
-		return fmt.Sprintf("%s %s of %s (%s) is %s.", strs.Capital(noun), name, table.Title, key, held(cfg, part))
+		return fmt.Sprintf("%s %s of %s (%s): %s.", strs.Capital(noun), name, table.Title, key, held(cfg, part))
 	}
 	lines := []string{fmt.Sprintf("%s %s of %s (%s):", strs.Capital(noun), name, table.Title, key)}
 	if table.Entry != nil {
@@ -187,11 +194,11 @@ func entry(cfg *config.Config, call *slash.Call, table config.Setting, path stri
 		return fmt.Sprintf("%s %s of %s (%s) declares no field %s.", strs.Capital(noun), name, table.Title, key, rest)
 	}
 	// An entry of a table that declares no fields is said only to be there, so nothing it holds is printed.
-	state := "not set"
+	state := "Not set"
 	if config.Dig(cfg.Written(table.Key), config.Escape(name)) != nil {
-		state = "set"
+		state = "Set"
 	}
-	return fmt.Sprintf("%s %s of %s (%s) is %s.", strs.Capital(noun), name, table.Title, key, state)
+	return fmt.Sprintf("%s %s of %s (%s): %s.", strs.Capital(noun), name, table.Title, key, state)
 }
 
 // entryNoun returns the noun one entry of table is, or empty when the table names none.
@@ -316,16 +323,17 @@ func found(cfg *config.Config, target string) (config.Section, bool) {
 func held(cfg *config.Config, setting config.Setting) string {
 	if setting.Secret {
 		if filled(cfg.Get(setting.Key)) {
-			return "set"
+			return "Set"
 		}
-		return "not set"
+		return setting.NoValue()
 	}
 	shown, _ := cfg.Showing(setting, cfg.Written(setting.Key))
-	text := security.Said(setting, shown)
+	text := strs.Line(security.Said(setting, shown))
 	if text == "" {
-		return "blank"
+		// A setting with no value takes the no-value words that its copy declares, the same words that a settings view shows.
+		return setting.NoValue()
 	}
-	return strs.Line(text)
+	return text
 }
 
 // filled reports whether value holds anything: a non-blank text, a non-empty list or table, or any other value.

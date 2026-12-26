@@ -116,6 +116,10 @@ type Job struct {
 	// Exit reason (exited, killed, lost, or failed_start) and termination source.
 	reason string
 	source string
+	// Termination source and active signal count for a kill in progress, or "" while none is: an exit seen while signaling runs
+	// belongs to the kill, whoever sees it first
+	killing      string
+	killingCount int
 	// Retained output, masked incrementally by the profile scrubber.
 	output string
 	total  int
@@ -245,10 +249,15 @@ func (j *Job) addIfRunning(text string) bool {
 }
 
 // markExited flushes the scrubber and records an exit unless one is already recorded, so the first observer's result (a raced kill,
-// an environment-close settlement, a reconcile) stands. It reports whether it recorded. Called under j.mu.
+// an environment-close settlement, a reconcile) stands. While a kill runs, the exit it caused is recorded the way the kill records
+// it, so a process with a terminal ends killed too, also when its reader sees it end before the kill returns. It reports whether it
+// recorded. Called under j.mu.
 func (j *Job) markExited(code *int, reason, source string) bool {
 	if j.exited {
 		return false
+	}
+	if j.killing != "" {
+		code, reason, source = ptr(-15), "killed", j.killing
 	}
 	j.appendLocked("", true)
 	j.exited, j.code, j.reason = true, code, reason
@@ -263,6 +272,26 @@ func (j *Job) Exited() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.exited
+}
+
+// beginKill marks j as actively being signaled by source and returns a cleanup that decrements the active kill count, clearing
+// j.killing only when the last overlapping kill finishes.
+func (j *Job) beginKill(source string) func() {
+	j.mu.Lock()
+	j.killingCount++
+	if j.killing == "" {
+		j.killing = source
+	}
+	j.mu.Unlock()
+	return func() {
+		j.mu.Lock()
+		j.killingCount--
+		if j.killingCount <= 0 {
+			j.killingCount = 0
+			j.killing = ""
+		}
+		j.mu.Unlock()
+	}
 }
 
 func (j *Job) readerAlive() bool {

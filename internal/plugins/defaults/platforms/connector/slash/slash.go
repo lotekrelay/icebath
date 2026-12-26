@@ -30,7 +30,8 @@ func Register(registry *slash.Registry, verbs *connectorserver.Verbs, stores *se
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: connectorserver.Command, Usage: "[status|link [app]|code <code>|unlink <app> <user ID>]",
-		Help: "Link chat accounts to this agent through the relay connector", Run: c.run}}
+		Help: "Link chat accounts to this agent through the relay connector", Run: c.run, UiAction: slash.OpenView(connectorserver.Command),
+		Shows: []string{"status"}}}
 }
 
 // admitting lists the /connector verbs that change which chat accounts reach the agent.

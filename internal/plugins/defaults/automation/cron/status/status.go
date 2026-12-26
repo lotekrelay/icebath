@@ -11,6 +11,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/pausing"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/server"
 	"github.com/lotekrelay/icebath/v2/internal/status"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -22,9 +23,9 @@ func Register(registry *status.Registry, scheduler *server.Scheduler) {
 	registry.Register(report{scheduler: scheduler})
 }
 
-// Sections reports scheduled job counts, failures, incidents, and active provider delays.
-func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
-	cfg := ask.Config
+// Sections reports scheduled job counts, failures, incidents, and active provider delays, each time in the language of ctx.
+func (r report) Sections(ctx context.Context, ask status.Ask) []status.Section {
+	cfg, said := ask.Config, lang.Of(ctx)
 	jobs, err := r.scheduler.List(cfg)
 	if err != nil {
 		return []status.Section{{Name: status.Automation, Rows: []status.Row{{Label: "Scheduled jobs", Value: "Unreadable", Mark: status.Bad,
@@ -72,29 +73,29 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		for _, i := range book.Of(job.ID, true) {
 			item.Mark = status.Warn
 			item.Rows = append(item.Rows, status.Row{Label: "Incident " + i.ID, Mark: status.Warn, Value: i.State + ", " +
-				strings.ReplaceAll(i.Kind, "_", " ") + ", " + strs.Count(i.Failures, "failure") + " since " + i.First.Local().Format(time.DateTime),
+				strings.ReplaceAll(i.Kind, "_", " ") + ", " + strs.Count(i.Failures, "failure") + " since " + said.When(i.First.Local()),
 				Notes: []string{strs.Full(strs.Line(i.Error))}})
 		}
 		if h := r.scheduler.Holding(cfg, job); h != nil {
 			item.Mark = status.Warn
-			item.Rows = append(item.Rows, status.Row{Label: "Held", Value: "until " + h.Until.Local().Format(time.DateTime), Mark: status.Warn,
-				Notes: []string{h.Said()}})
+			item.Rows = append(item.Rows, status.Row{Label: "Held", Value: "until " + said.When(h.Until.Local()), Mark: status.Warn,
+				Notes: []string{h.Said(said)}})
 		}
 		if job.Retry != nil {
 			item.Mark = status.Warn
-			item.Rows = append(item.Rows, status.Row{Label: "Retry", Value: job.Retry.At.Local().Format(time.DateTime), Mark: status.Warn,
-				Notes: []string{job.Retry.Said()}})
+			item.Rows = append(item.Rows, status.Row{Label: "Retry", Value: said.When(job.Retry.At.Local()), Mark: status.Warn,
+				Notes: []string{job.Retry.Said(said)}})
 		}
 		if job.LastFireError != "" {
 			item.Mark = status.Warn
-			item.Rows = append(item.Rows, status.Row{Label: "Held", Value: job.LastFireErrorAt.Local().Format(time.DateTime), Mark: status.Warn,
+			item.Rows = append(item.Rows, status.Row{Label: "Held", Value: said.When(job.LastFireErrorAt.Local()), Mark: status.Warn,
 				Notes: []string{job.LastFireError}})
 		}
 		switch {
 		case !job.Enabled:
 			item.Value, item.Mark = item.Value+", paused", status.Off
 			if !job.ResumeAt.IsZero() {
-				item.Value += " until " + job.ResumeAt.Local().Format(time.DateTime)
+				item.Value += " until " + said.When(job.ResumeAt.Local())
 			}
 			if job.PausedReason != "" {
 				item.Notes = append(item.Notes, strs.Full(job.PausedReason))
@@ -102,10 +103,10 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		case r.scheduler.Running(cfg, job.ID):
 			item.Value += ", running now"
 		case !job.NextRunAt.IsZero():
-			item.Value += ", next " + job.NextRunAt.Local().Format(time.DateTime)
+			item.Value += ", next " + said.When(job.NextRunAt.Local())
 		}
 		if !job.LastRunAt.IsZero() {
-			last := status.Row{Label: "Last run", Value: job.LastRunAt.Local().Format(time.DateTime) + ", " + strs.Filled(job.LastStatus, "done")}
+			last := status.Row{Label: "Last run", Value: said.When(job.LastRunAt.Local()) + ", " + strs.Filled(job.LastStatus, "done")}
 			if job.LastError != "" {
 				item.Mark, last.Mark = status.Bad, status.Bad
 				last.Notes = []string{strs.Full(job.LastError)}
@@ -134,9 +135,9 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		}
 		row.Rows = append(row.Rows, item)
 	}
-	rows := []status.Row{row, r.faulted(r.clock(cfg))}
+	rows := []status.Row{row, r.faulted(said, r.clock(said, cfg))}
 	if !store.Writable || store.Low {
-		storeRow := status.Row{Label: "Job store", Value: server.StoreWords(store), Mark: status.Bad, Notes: []string{store.Fix}}
+		storeRow := status.Row{Label: "Job store", Value: server.StoreWords(said, store), Mark: status.Bad, Notes: []string{store.Fix}}
 		if store.Writable {
 			storeRow.Value, storeRow.Mark = strs.Size(float64(store.Free))+" free", status.Warn
 			storeRow.Notes = []string{"The disk holding scheduled jobs is nearly full. Free disk space before job runs start failing to save."}
@@ -144,15 +145,15 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		rows = append(rows, storeRow)
 	}
 	for _, h := range holds {
-		rows = append(rows, status.Row{Label: "Held by " + h.Provider, Value: "until " + h.Until.Local().Format(time.DateTime), Mark: status.Warn,
-			Notes: []string{strings.ReplaceAll(cmp.Or(h.Kind, "limit"), "_", " ") + " active since " + h.Since.Local().Format(time.DateTime) +
-				". Run /cron lift " + h.Provider + " to lift."}})
+		rows = append(rows, status.Row{Label: "Held by " + h.Provider, Value: "until " + said.When(h.Until.Local()), Mark: status.Warn,
+			Notes: []string{strings.ReplaceAll(cmp.Or(h.Kind, "limit"), "_", " ") + " active since " + said.When(h.Since.Local()) +
+				". Lift the delay to run its jobs before it expires."}})
 	}
 	return []status.Section{{Name: status.Automation, Rows: rows}}
 }
 
-// clock builds the status row for the active job scheduler (built-in or external).
-func (r report) clock(cfg *config.Config) status.Row {
+// clock builds the status row for the active job scheduler (built-in or external), with its time in said's words.
+func (r report) clock(said *lang.Language, cfg *config.Config) status.Row {
 	clock, why := r.scheduler.Clock(cfg)
 	row := status.Row{Label: "Scheduler", Value: clock.Title}
 	if why != "" {
@@ -165,7 +166,7 @@ func (r report) clock(cfg *config.Config) status.Row {
 	}
 	row.Mark = status.Good
 	if driving := r.scheduler.Driving(cfg.Profile()); driving.Clock == clock.Name {
-		row.Value += ", " + strs.Count(driving.Fired, "fire") + " since " + driving.Since.Local().Format(time.DateTime)
+		row.Value += ", " + strs.Count(driving.Fired, "fire") + " since " + said.When(driving.Since.Local())
 	}
 	if missed := r.scheduler.Pulse().Unfired[cfg.Profile()]; missed > 0 {
 		row.Mark = status.Warn
@@ -174,13 +175,13 @@ func (r report) clock(cfg *config.Config) status.Row {
 	return row
 }
 
-// faulted appends any unresolved tick read failure note to the scheduler status row.
-func (r report) faulted(row status.Row) status.Row {
+// faulted appends any unresolved tick read failure note to the scheduler status row, with its time in said's words.
+func (r report) faulted(said *lang.Language, row status.Row) status.Row {
 	p := r.scheduler.Pulse()
 	if p.Fault == "" {
 		return row
 	}
 	row.Mark = status.Warn
-	row.Notes = append(row.Notes, "Job check at "+p.FaultAt.Local().Format(time.DateTime)+" failed: "+strs.Lower(strs.Full(p.Fault)))
+	row.Notes = append(row.Notes, "Job check at "+said.When(p.FaultAt.Local())+" failed: "+strs.Lower(strs.Full(p.Fault)))
 	return row
 }

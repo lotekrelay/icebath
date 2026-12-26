@@ -15,6 +15,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/agents/rooms/room"
 	"github.com/lotekrelay/icebath/v2/internal/server"
 	"github.com/lotekrelay/icebath/v2/internal/sessions"
+	"github.com/lotekrelay/icebath/v2/internal/tools"
 	roomsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/rooms/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
@@ -232,6 +233,7 @@ func (v *Verbs) Log(ctx context.Context, from From, id string, after int64, limi
 // Create provisions a new locally hosted room owned by the caller, reserving any remote peer seats first.
 // Re-creating an existing owned room with the same ID returns it with fresh=false; seat or ownership failures release reserved seats.
 func (v *Verbs) Create(ctx context.Context, from From, spec room.Spec) (room.Room, bool, error) {
+	ctx = changing(ctx, from)
 	eligible, err := v.eligible(ctx)
 	if err != nil {
 		return room.Room{}, false, err
@@ -291,7 +293,7 @@ func (v *Verbs) Rename(ctx context.Context, from From, id, name, event string) (
 			return room.Room{}, room.Event{}, false, refuse(room.ErrInvalid, "Room names must be 1 to %d characters.", room.MaxName)
 		}
 		if _, err := v.queueOnce(ctx, copied, room.OpRename, event, queuedChange{Name: strings.TrimSpace(name),
-			Event: event}); err != nil {
+			Event: event, By: tools.AuthorOf(ctx)}); err != nil {
 			return room.Room{}, room.Event{}, false, err
 		}
 		return copied.Room, room.Event{Room: copied.Room.ID, ID: event, Payload: room.Renaming{Name: strings.TrimSpace(name)}}, false, nil
@@ -300,7 +302,7 @@ func (v *Verbs) Rename(ctx context.Context, from From, id, name, event string) (
 	if err != nil {
 		return room.Room{}, room.Event{}, false, err
 	}
-	return v.store.Rename(ctx, found.Binding(), event, name)
+	return v.store.Rename(changing(ctx, from), found.Binding(), event, name)
 }
 
 // disbandTries is the retry limit when held grants race with Disband.
@@ -316,11 +318,12 @@ func (v *Verbs) Disband(ctx context.Context, from From, id string) (room.Tombsto
 		if !copied.Room.Live() {
 			return room.Tombstone{Room: copied.Room.ID, Disbanded: copied.Room.Disbanded, Replayed: true}, 0, nil
 		}
-		if _, err := v.queue(ctx, copied, room.OpDisband, queuedChange{}); err != nil {
+		if _, err := v.queue(ctx, copied, room.OpDisband, queuedChange{By: tools.AuthorOf(ctx)}); err != nil {
 			return room.Tombstone{}, 0, err
 		}
 		return room.Tombstone{Room: copied.Room.ID}, 0, nil
 	}
+	ctx = changing(ctx, from)
 	found, err := v.store.Room(ctx, id, true)
 	// Treat expired rooms as already disbanded.
 	if errors.Is(err, room.ErrExpired) {
@@ -544,7 +547,7 @@ func (v *Verbs) Configure(ctx context.Context, from From, id, event, purpose, no
 	for i, member := range found.Members {
 		seated[i] = member.ID
 	}
-	saved, written, replayed, err := v.store.SaveSettings(ctx, found.Binding(), event, purpose, notes, routing, lead, seated)
+	saved, written, replayed, err := v.store.SaveSettings(changing(ctx, from), found.Binding(), event, purpose, notes, routing, lead, seated)
 	if err != nil {
 		return room.Settings{}, room.Event{}, false, err
 	}
@@ -580,7 +583,7 @@ func (v *Verbs) configureCopy(ctx context.Context, copied room.Replica, event, p
 		asked.Lead = ""
 	}
 	if _, err := v.queueOnce(ctx, copied, room.OpConfigure, event, queuedChange{Event: event, Purpose: purpose, Notes: notes,
-		Routing: routing, Lead: lead}); err != nil {
+		Routing: routing, Lead: lead, By: tools.AuthorOf(ctx)}); err != nil {
 		return room.Settings{}, room.Event{}, false, err
 	}
 	return asked, room.Event{Room: copied.Room.ID, ID: event, Payload: asked}, false, nil
@@ -596,7 +599,7 @@ func (v *Verbs) EditMembers(ctx context.Context, from From, id, event string, re
 		return room.Room{}, false, err
 	} else if ok {
 		if _, err := v.queueOnce(ctx, copied, room.OpMembers, event, queuedChange{Event: event, Revision: revision,
-			Members: members}); err != nil {
+			Members: members, By: tools.AuthorOf(ctx)}); err != nil {
 			return room.Room{}, false, err
 		}
 		return copied.Room, false, nil
@@ -634,7 +637,7 @@ func (v *Verbs) EditMembers(ctx context.Context, from From, id, event string, re
 				return err
 			}
 		}
-		edited, replayed, err = v.store.ReplaceMembers(ctx, found.Binding(), event, roster, revision, found.Latest, ready)
+		edited, replayed, err = v.store.ReplaceMembers(changing(ctx, from), found.Binding(), event, roster, revision, found.Latest, ready)
 		return err
 	})
 	if err != nil {

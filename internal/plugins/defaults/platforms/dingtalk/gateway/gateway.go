@@ -61,7 +61,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(dingconfig.ClientID)) != "" && strings.TrimSpace(cfg.GetString(dingconfig.ClientSecret)) != ""
 		},
-		Connect: connect,
+		Requires: []string{dingconfig.ClientID, dingconfig.ClientSecret},
+		Connect:  connect,
 	})
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,8 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 	var rows []status.Row
 	for at, failure := range r.logs.Failing() {
 		rows = append(rows, status.Row{Label: filepath.Base(at), Value: "Writes failing since " + failure.Since.Local().Format(time.DateTime),
-			Mark: status.Bad, Notes: []string{strs.Sentence(failure.Err.Error()), "Log entries are lost while writes fail. Use /doctor logs to diagnose the problem."}})
+			Mark: status.Bad, Notes: []string{strs.Sentence(failure.Err.Error()), "Log entries are lost while writes fail. Run the doctor's " +
+				"log checks to find the cause."}})
 	}
 	var ended, stopped []logs.Exit
 	for _, exit := range r.logs.Exits() {
@@ -60,11 +62,10 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		row := status.Row{Label: "Unexpected exits", Value: strs.Count(len(ended), "process") + " in the last week", Mark: status.Warn,
 			Notes: []string{"Processes were killed, crashed or interrupted by host shutdown. Check the icebath log for their last activity."}}
 		for _, exit := range ended {
-			said := "started " + exit.Started.Local().Format(time.DateTime) + ", found gone " + exit.Found.Local().Format(time.DateTime)
+			gone := exited(exit, "was found gone at "+exit.Found.Local().Format(time.DateTime))
 			if exit.Crashed {
-				said += " (crash details in crash.log)"
+				gone.Notes = append(gone.Notes, "Crash details are in crash.log.")
 			}
-			gone := status.Row{Label: strs.Capital(exit.Kind()) + " " + exit.Version, Value: said}
 			if exit.Memory != nil {
 				gone.Notes = append(gone.Notes, exit.Memory.Words()+".")
 			}
@@ -76,13 +77,12 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		row := status.Row{Label: "Recorded exits", Value: strs.Count(len(stopped), "process") + " in the last week",
 			Mark: status.Warn, Notes: []string{"Each process recorded why it exited, shown below with where to look next."}}
 		for _, exit := range stopped {
-			said := "started " + exit.Started.Local().Format(time.DateTime) + ", exited " +
-				cmp.Or(exit.Exited, exit.Found).Local().Format(time.DateTime)
-			notes := []string{exit.Why() + "."}
+			done := exited(exit, "exited at "+cmp.Or(exit.Exited, exit.Found).Local().Format(time.DateTime))
+			done.Notes = []string{exit.Why() + "."}
 			if exit.Class == logs.ExitMemoryStarved {
-				notes = append(notes, "Host memory was critical when it ended, so it was starved of memory rather than stuck.")
+				done.Notes = append(done.Notes, "Host memory was critical when it ended, so it was starved of memory rather than stuck.")
 			}
-			row.Rows = append(row.Rows, status.Row{Label: strs.Capital(exit.Kind()) + " " + exit.Version, Value: said, Notes: notes})
+			row.Rows = append(row.Rows, done)
 		}
 		rows = append(rows, row)
 	}
@@ -114,11 +114,26 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		}
 		if file.Name == "crash" && (file.Size > 0 || file.Older > 0) && !file.Written.IsZero() && time.Since(file.Written) < lately {
 			row.Mark = status.Warn
-			row.Notes = []string{"An icebath process crashed in the last week. /logs crash shows its last output."}
+			row.Notes = []string{"An icebath process crashed in the last week. Read the crash log for its last output."}
 		}
 		files.Rows = append(files.Rows, row)
 	}
 	return []status.Section{{Name: status.Logs, Rows: append([]status.Row{files}, rows...)}}
+}
+
+// exited returns the row of a process that ended: its process ID as a short label, and as the value a sentence that says what it was,
+// with its version, when it started and how it ended, which ended says with its time.
+func exited(exit logs.Exit, ended string) status.Row {
+	what := exit.Kind()
+	if exit.Version != "" {
+		what += " (" + exit.Version + ")"
+	}
+	article := "A "
+	if strings.HasPrefix(what, "icebath") {
+		article = "An "
+	}
+	return status.Row{Label: "Process " + strconv.Itoa(exit.PID), Value: article + what + " started at " +
+		exit.Started.Local().Format(time.DateTime) + " and " + ended + "."}
 }
 
 // console formats the Console output setting, including the effective level for Auto.

@@ -731,20 +731,40 @@ func readTree(path string) (*agentv1.SpawnTree, error) {
 	return tree, nil
 }
 
-// LoadTree reads a saved spawn tree after verifying the path stays within profile's spawn-trees directory.
+// LoadTree reads a saved spawn tree after verifying the path stays within the profile's spawn-trees directory. Containment is checked
+// before probing the filesystem so paths outside the directory do not reveal whether a file exists.
 func (a *Agent) LoadTree(profile, path string) (*agentv1.SpawnTree, error) {
-	resolved, err := fsx.Real(path)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeNotFound, "The saved subagent tree could not be opened. "+strs.Full(err.Error()))
+	if strings.TrimSpace(path) == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("Specify the path to a saved subagent tree for profile %s.", profile))
 	}
-	trees, err := fsx.Real(treesRoot(a.config, profile))
+	root := treesRoot(a.config, profile)
+	if !fsx.Inside(path, root) {
+		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Sprintf("%s is outside the saved subagent trees directory for profile %s.",
+			path, profile))
+	}
+	resolved, err := fsx.Real(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Sprintf("No saved subagent tree exists at %s for profile %s.", path, profile))
+	case errors.Is(err, os.ErrPermission):
+		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Sprintf("Cannot read %s due to file permissions. Check permissions on the "+
+			"saved subagent tree for profile %s.", path, profile))
+	case err != nil:
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Sprintf("Could not open saved subagent tree at %s for profile %s.", path, profile))
+	}
+	trees, err := fsx.Real(root)
 	if err != nil || !fsx.Within(resolved, trees) {
-		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Sprintf("%s is not a saved subagent tree in profile %s, so it can't be opened.", resolved,
-			profile))
+		return nil, connect.NewError(connect.CodePermissionDenied, fmt.Sprintf("%s is outside the saved subagent trees directory for profile %s.",
+			path, profile))
 	}
 	tree, err := readTree(resolved)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "The saved subagent tree could not be read. "+strs.Full(err.Error()))
+		if errors.Is(err, os.ErrPermission) {
+			return nil, connect.NewError(connect.CodePermissionDenied, fmt.Sprintf("Cannot read %s due to file permissions. Check permissions on the "+
+				"saved subagent tree for profile %s.", path, profile))
+		}
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("%s is not a valid saved subagent tree for profile %s.",
+			resolved, profile))
 	}
 	tree.Path = resolved
 	return tree, nil

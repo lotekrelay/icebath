@@ -68,6 +68,8 @@ func Register(registry *slash.Registry, verbs *vaultserver.Verbs, told status.Re
 		Sessionless: true,
 		ReadOnly:    true,
 		UiAction:    slash.OpenView("vault"),
+		Shows:       []string{"list", "item", "managers", "key"},
+		ShowsNot:    []string{"key move ..."},
 		// Changing which passwords the agent may fill or where the vault key is kept holds the caller as VaultService does.
 		Who: []slash.Who{{Verbs: []string{"on", "off", "key move"}, Callers: slash.Clients, Grant: server.CanLower,
 			Because: "changes what the agent may sign in with"}},
@@ -248,7 +250,7 @@ func (c commands) add(cfg *config.Config, given slash.Given) (string, error) {
 		case !ok || name == "":
 			return "", given.Wrong(strs.Typed(pair) + " is not field=value.")
 		case !slices.Contains(keys, name):
-			return "", given.Wrong(strs.Typed(name) + " is not a field of an item of kind " + kind + ". Its fields: " + strs.And(keys) + ".")
+			return "", given.Wrong(strs.Typed(name) + " is not a field for " + kind + " items. Valid fields: " + strs.And(keys) + ".")
 		}
 		values[name] = value
 	}
@@ -259,7 +261,7 @@ func (c commands) add(cfg *config.Config, given slash.Given) (string, error) {
 	return added.GetNote(), nil
 }
 
-// change changes a field of an item of the profile's own vault that holds no secret. name and site stand for label and origin.
+// change updates a non-secret field on a local vault item. name and site map to label and origin.
 func (c commands) change(ctx context.Context, cfg *config.Config, given slash.Given) (string, error) {
 	if len(given.Words) < 2 {
 		return "", given.Wrong("Give the handle, the field and the new value, such as /vault change vault_0123456789ab site https://github.com.")
@@ -362,6 +364,8 @@ func managers(listed *vaultv1.ListResponse, name string) string {
 			state = "In use, unlocked until icebath stops or the unlock times out."
 		case source.GetState() == "off":
 			state = "Off."
+		case source.GetState() == vault.SourceSetting:
+			state = "Waiting for a setting. " + strs.Full(source.GetNeeds())
 		default:
 			state = "Not installed. " + strs.Full(source.GetMissing())
 		}

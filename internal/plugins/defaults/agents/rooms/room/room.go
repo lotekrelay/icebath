@@ -292,6 +292,10 @@ func (s *Store) Create(ctx context.Context, spec Spec) (Room, bool, error) {
 			return Room{}, false, err
 		}
 	}
+	by, err := changer(ctx)
+	if err != nil {
+		return Room{}, false, err
+	}
 	var made Room
 	var fresh bool
 	err = s.write(ctx, func(t *tx) error {
@@ -355,7 +359,7 @@ func (s *Store) Create(ctx context.Context, spec Spec) (Room, bool, error) {
 		for i, member := range members {
 			ids[i] = member.ID
 		}
-		if _, err := t.put(ctx, empty, "system:room-created", system(), Creation{Name: name, Members: ids}, marginNone); err != nil {
+		if _, err := t.put(ctx, empty, "system:room-created", by, Creation{Name: name, Members: ids}, marginNone); err != nil {
 			return err
 		}
 		if made, _, err = roomOf(ctx, t, id); err != nil {
@@ -495,6 +499,10 @@ func (s *Store) Rename(ctx context.Context, binding Binding, event, name string)
 	if name, err = named(name); err != nil {
 		return Room{}, Event{}, false, err
 	}
+	by, err := changer(ctx)
+	if err != nil {
+		return Room{}, Event{}, false, err
+	}
 	var renamed Room
 	var written Event
 	var replayed bool
@@ -518,7 +526,7 @@ func (s *Store) Rename(ctx context.Context, binding Binding, event, name string)
 		if found.Authority != binding.Authority || found.Epoch != binding.Epoch {
 			return ErrAuthority
 		}
-		if written, err = t.put(ctx, found, event, system(), Renaming{Name: name}, marginNone); err != nil {
+		if written, err = t.put(ctx, found, event, by, Renaming{Name: name}, marginNone); err != nil {
 			return err
 		}
 		if _, err := t.ExecContext(ctx, `UPDATE rooms SET name = ?, revision = revision + 1 WHERE id = ?`, name, id); err != nil {
@@ -537,6 +545,10 @@ func (s *Store) Rename(ctx context.Context, binding Binding, event, name string)
 // Returns a replayed Tombstone if already disbanded, ErrAuthority on host/epoch mismatch, or ErrHeldGrants if unexpired held grants remain.
 func (s *Store) Disband(ctx context.Context, binding Binding) (Tombstone, error) {
 	id, err := ident(binding.Room, "room id")
+	if err != nil {
+		return Tombstone{}, err
+	}
+	by, err := changer(ctx)
 	if err != nil {
 		return Tombstone{}, err
 	}
@@ -582,7 +594,7 @@ func (s *Store) Disband(ctx context.Context, binding Binding) (Tombstone, error)
 		if _, err := t.ExecContext(ctx, `DELETE FROM owed WHERE room_id = ? AND held = 1 AND expires_at <= ?`, id, t.stamp()); err != nil {
 			return err
 		}
-		said, err := t.put(ctx, found, "system:room-disbanded", system(), Disbanding{}, marginLast)
+		said, err := t.put(ctx, found, "system:room-disbanded", by, Disbanding{}, marginLast)
 		if err != nil {
 			return err
 		}

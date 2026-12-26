@@ -59,28 +59,56 @@ func (s *Sessions) SourceTitle(source string) string {
 	return ""
 }
 
-// Insights aggregates usage, cost, tool, skill, and timing statistics for profile sessions started within the last days (optionally filtered by source).
+// Since returns the start for a window over the last days calendar days: local midnight days-1 days before now, so one day is today.
+// Insights reads this window, and a usage analytics request for the same days passes it as after.
+func Since(days int, now time.Time) time.Time {
+	now = now.Local()
+	year, month, day := now.Date()
+	return time.Date(year, month, day, 0, 0, 0, 0, time.Local).AddDate(0, 0, 1-max(days, 1))
+}
+
+// Insights aggregates usage, cost, tool, skill, and timing statistics for profile sessions started within the last days (optionally
+// filtered by source). Sessions are counted the way a listing shows them, and the segments that a compression or a reset closed in the
+// window add their usage, messages and tool calls without counting as sessions, the same way the usage analytics count them.
 func (s *Sessions) Insights(ctx context.Context, store Store, cfg *config.Config, days int, source string) (insights.Report, error) {
 	days, source = max(days, 1), s.placeOf(source)
 	// Flush queued usage deltas first so session counters reflect recent writes.
 	store.FlushUsage(ctx, UsageFlushWait)
 	now := time.Now().Local()
-	year, month, day := now.Date()
-	since := time.Date(year, month, day, 0, 0, 0, 0, time.Local).AddDate(0, 0, 1-days)
+	since := Since(days, now)
 	listed, _, err := ListBare(ctx, store, &sessionsv1.Filter{Profile: cfg.Profile(), IncludeArchived: true, IncludeChildren: true,
 		IncludeHidden: true, IncludePinned: true, IncludeOwned: true, StartedAfter: timestamppb.New(since), ByStart: true})
 	if err != nil {
 		return insights.Report{}, err
 	}
+	unlisted, err := store.Unlisted(ctx, cfg.Profile(), since)
+	if err != nil {
+		return insights.Report{}, err
+	}
 	in := insights.Input{Days: days, Since: since, Now: now, Source: source}
-	every, counted := make([]string, 0, len(listed)), []string{}
+	every := make([]string, 0, len(listed)+len(unlisted))
+	var read []insights.Session
 	for _, session := range listed {
 		record := recordOf(session)
 		in.Sessions = append(in.Sessions, record)
 		every = append(every, record.ID)
 		if insights.Matches(record, source) {
-			counted = append(counted, record.ID)
+			read = append(read, record)
 		}
+	}
+	for _, session := range unlisted {
+		record := recordOf(session)
+		in.Segments = append(in.Segments, record)
+		every = append(every, record.ID)
+		if insights.Matches(record, source) {
+			read = append(read, record)
+		}
+	}
+	// Messages and tool calls are read newest first across sessions and their segments alike, so a sample takes the most recent.
+	slices.SortStableFunc(read, func(a, b insights.Session) int { return b.Started.Compare(a.Started) })
+	counted := make([]string, len(read))
+	for i, record := range read {
+		counted[i] = record.ID
 	}
 	var known insights.Skills
 	if s.insight.skilled != nil {
@@ -137,9 +165,9 @@ func (s *Sessions) placeOf(word string) string {
 // recordOf converts a protobuf Session into an insights.Session.
 func recordOf(session *sessionsv1.Session) insights.Session {
 	usage := session.GetUsage()
-	record := insights.Session{ID: session.GetId(), Title: session.GetTitle(), Source: cmp.Or(session.GetSurface(), session.GetSource()),
-		Created: session.GetSource(),
-		Model:   session.GetModel(), Provider: session.GetProvider(), Folder: session.GetDirectory(), Started: session.GetCreated().AsTime(),
+	record := insights.Session{ID: session.GetId(), Title: session.GetTitle(), Conversation: session.GetConversationId(),
+		Source: cmp.Or(session.GetSurface(), session.GetSource()), Created: session.GetSource(),
+		Model: session.GetModel(), Provider: session.GetProvider(), Folder: session.GetDirectory(), Started: session.GetCreated().AsTime(),
 		Messages: session.GetMessages(), ToolCalls: session.GetToolCalls(), Status: usage.GetCostStatus(),
 		Usage: insights.Usage{Calls: usage.GetApiCalls(), Input: usage.GetInput(), Output: usage.GetOutput(), CacheRead: usage.GetCacheRead(),
 			CacheWrite: usage.GetCacheWrite(), Reasoning: usage.GetReasoning(), Cost: usage.GetEstimatedCost(), Actual: usage.GetActualCost()}}

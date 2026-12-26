@@ -63,7 +63,8 @@ func Register(registry *gateway.Registry) {
 			}
 			return true
 		},
-		Connect: connect,
+		Requires: []string{emailconfig.Address, emailconfig.Password, emailconfig.IMAPHost, emailconfig.SMTPHost},
+		Connect:  connect,
 	})
 }
 

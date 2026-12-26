@@ -35,7 +35,7 @@ func Register(registry *slash.Registry, codex *codexapptransport.Codex, provider
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "codex", Usage: usage, Help: "Run a provider through the Codex program, or show and manage the Codex app",
-		Run: c.run, Values: c.values}}
+		Run: c.run, Values: c.values, UiAction: slash.OpenView("codex"), Shows: []string{"status", "account", "extras"}}}
 }
 
 // values offers the profile's providers for the <provider> placeholder.

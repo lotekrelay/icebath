@@ -148,7 +148,7 @@ func (s *Service) unchangeable(ctx context.Context, cfg *config.Config, name str
 	case hook.Managed != "":
 		return "The webhook " + name + " is declared by your administrator, so it cannot be changed or removed. " + hook.Managed
 	}
-	return "The webhook " + name + " is configured in settings at " + hook.Setting + ". Change it under Webhooks, Declared routes in /settings."
+	return "The webhook " + name + " is configured in the setting " + hook.Setting + ". Change it in that setting."
 }
 
 // declaredSecret derives the deterministic HMAC secret for an internal declared route from the profile key.

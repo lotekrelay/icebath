@@ -206,7 +206,10 @@ service SessionService {
   rpc Insights(InsightsRequest) returns (InsightsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  // Returns aggregated usage breakdown rows (by day, model, route, and helper task).
+  // Returns aggregated usage breakdown rows (by day, model, route, and helper task). Analytics and Insights count sessions the way a
+  // listing shows them: each conversation once, by its newest segment, and only with something in it. Tokens, costs, model calls and
+  // tool calls also take in the segments a compression or a reset closed, so for the same days Analytics and Insights give the same
+  // numbers.
   rpc Analytics(AnalyticsRequest) returns (AnalyticsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -770,8 +773,10 @@ message CreateRequest {
   // Starts the session in its own git worktree, made from directory on a new branch under the .worktrees folder of directory's
   // repository: true asks for one, false asks for none, and unset leaves it to the profile's tools.worktrees.own_tree setting. Asking is
   // refused with PermissionDenied for a caller that is not on the server's computer or a hosted profile, with FailedPrecondition when
-  // directory is in no git repository on the server's computer or the worktree cannot be made, and with InvalidArgument for a child
-  // session. The setting alone starts the session in directory in those cases. The session owns the worktree (Session.worktree).
+  // directory is in no git repository on the server's computer, the repository has no commit yet or the worktree cannot be made, and
+  // with InvalidArgument for a child session. When only the setting asks for a worktree, the session starts in directory in those cases
+  // instead, but for a worktree that git fails to make in a repository with commits, which fails the call with FailedPrecondition too.
+  // The session owns the worktree (Session.worktree).
   optional bool worktree = 12;
   // Name of the worktree and of its branch icebath/<name>, or empty for a generated one. Read only when the session gets a worktree.
   string worktree_name = 13;
@@ -1426,6 +1431,8 @@ message ImportableRequest {
 // Summary of an importable external agent conversation file.
 message Importable {
   string path = 1;
+  // Title of the conversation on one line: the title from its agent, or else the opening line of its first user message. A line longer
+  // than 100 characters gives its first sentence, or else its leading words up to 100 characters.
   string title = 2;
   // Session working directory.
   string directory = 3;
@@ -2191,7 +2198,10 @@ message InsightsResponse {
   int32 days = 1;
   // Evaluated profile name.
   string profile = 2;
+  // Sessions started in the window, counted the way SessionService.Analytics counts them.
   int64 sessions = 3;
+  // Messages and tool calls in those sessions and in the segments a compression or a reset closed in the window. The token, call and
+  // cost totals below read the same records.
   int64 messages = 4;
   int64 tool_calls = 5;
   int64 input = 6;
@@ -2215,7 +2225,7 @@ message InsightsResponse {
   repeated int64 weekdays = 17;
   // Session with the highest message count.
   Session longest = 18;
-  // Number of sessions sampled for tool statistics.
+  // Number of session records sampled for tool statistics, segments included.
   int64 tools_read = 19;
   // Applied source filter, or empty if unfiltered.
   string source = 20;
@@ -2239,7 +2249,7 @@ message InsightsResponse {
   int32 streak = 33;
   repeated NotableSession notable = 34;
   SkillsInsight skills = 35;
-  // Number of sessions sampled for skill and message-role breakdowns.
+  // Number of session records sampled for skill and message-role breakdowns, segments included.
   int64 skills_read = 36;
   // Count of finished sessions contributing to active_hours.
   int64 finished = 37;
@@ -2255,10 +2265,13 @@ message InsightsResponse {
 message AnalyticsRequest {
   // Target profile. Defaults to the active profile when empty.
   string profile = 1;
-  // Lower bound on session start timestamp. Unset includes all sessions.
+  // Reads the sessions started at or after this moment. Unset includes all sessions, and days replaces it when set.
   google.protobuf.Timestamp after = 2;
   // Excludes sessions with an empty model field from totals.
   bool model_rows_only = 3;
+  // Reads the last days calendar days on the server's clock, today included: the same window that InsightsRequest.days reads, so both
+  // answers give the same numbers. 0 leaves the window to after.
+  int32 days = 4;
 }
 
 // Grouped usage aggregation row. Non-grouping keys stay empty and unsupported metrics stay unset.
@@ -2278,7 +2291,8 @@ message UsageRow {
   // Estimated and provider-billed USD costs (0 if unknown).
   double estimated_cost = 10;
   double actual_cost = 11;
-  // Distinct session count.
+  // Sessions in the row, counted the way a listing shows them (see SessionService.Analytics). A row with nothing but segments has
+  // usage and no sessions.
   int64 sessions = 12;
   // Model API call count.
   optional int64 api_calls = 13;
@@ -2294,9 +2308,9 @@ message UsageRow {
 message AnalyticsResponse {
   // Evaluated profile name.
   string profile = 1;
-  // Daily totals sorted chronologically (populates day, tokens, costs, sessions, api_calls).
+  // Daily totals sorted chronologically (populates day, tokens, costs, sessions, api_calls, tool_calls).
   repeated UsageRow daily = 2;
-  // Usage grouped by session model, including an empty-model bucket (populates model, input, output, estimated_cost, sessions, api_calls).
+  // Usage grouped by session model, including an empty-model bucket (populates model, tokens, costs, sessions, api_calls, tool_calls).
   repeated UsageRow models = 3;
   // Overall totals across all matching sessions (or non-empty model sessions when model_rows_only is true).
   UsageRow totals = 4;

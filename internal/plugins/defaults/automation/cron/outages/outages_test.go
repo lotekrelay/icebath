@@ -163,14 +163,14 @@ func TestWhatRunsWhenTheHoldEnds(t *testing.T) {
 		}
 		// Alert notice formats hold window and affected sibling count.
 		at := time.Date(2026, 9, 18, 12, 1, 0, 0, time.UTC)
-		want := "The provider's usage window is closed for about 2.0h. This job is held through 2026-09-18 14:02 UTC and resumes at the first " +
-			"safe opportunity afterwards. No further alerts are sent while the provider is unavailable. 2 other jobs on the same provider " +
-			"are held through 2026-09-18 14:02 UTC too."
+		want := "The provider's usage window is closed for about 2.0h. This job is held through September 18, 2026, 2:02 PM UTC and resumes " +
+			"at the first safe opportunity afterwards. No further alerts are sent while the provider is unavailable. 2 other jobs on the " +
+			"same provider are held through September 18, 2026, 2:02 PM UTC too."
 		if got := Notice(at.Add(2*time.Hour), Until(at.Add(2*time.Hour)), at, true, 2); got != want {
 			t.Fatalf("Notice = %q, want %q", got, want)
 		}
 		if got := Notice(at.Add(time.Hour), Until(at.Add(time.Hour)), at, false, 1); got !=
-			"1 other job on the same provider is held through 2026-09-18 13:02 UTC too." {
+			"1 other job on the same provider is held through September 18, 2026, 1:02 PM UTC too." {
 			t.Fatalf("one-time Notice = %q", got)
 		}
 		if got := Notice(at.Add(time.Hour), Until(at.Add(time.Hour)), at, false, 0); got != "" {

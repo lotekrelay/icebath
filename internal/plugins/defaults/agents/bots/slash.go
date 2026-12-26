@@ -18,7 +18,8 @@ func registerSlash(registry *slash.Registry, verbs *server.Verbs) {
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
-		{Name: "bots", UiAction: slash.OpenView("bots"), Usage: server.Usage, Help: "Manage bot profiles and inter-bot messages", Run: c.bots},
+		{Name: "bots", UiAction: slash.OpenView("bots"), Usage: server.Usage, Help: "Manage bot profiles and inter-bot messages", Run: c.bots,
+			Shows: c.verbs.Reading()},
 	}
 }
 

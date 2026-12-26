@@ -233,7 +233,8 @@ type RunnerServiceClient interface {
 	RunOf(context.Context, *v1.RunOfRequest) (*v1.RunOfResponse, error)
 	// Lists runs for a source and origin (e.g. a scheduled job) paired with their live sessions, newest first.
 	Runs(context.Context, *v1.RunsRequest) (*v1.RunsResponse, error)
-	// Lists queued, abandoned, or uncertain-status deliveries for a profile, newest first.
+	// Lists a profile's queued deliveries, newest first, in the states DeliveriesRequest.states asks for, or in every state when it is
+	// empty: the deliveries that arrived as well as those waiting, being sent, failed or of unknown outcome.
 	Deliveries(context.Context, *v1.DeliveriesRequest) (*v1.DeliveriesResponse, error)
 	// Retries a failed or uncertain delivery; non-idempotent targets may receive a duplicate. Sending.resendable and Queued.resendable say
 	// which deliveries it accepts. A request sent again with the same request_id gets the first answer and does nothing twice.
@@ -328,7 +329,8 @@ type RunnerServiceHandler interface {
 	RunOf(context.Context, *v1.RunOfRequest) (*v1.RunOfResponse, error)
 	// Lists runs for a source and origin (e.g. a scheduled job) paired with their live sessions, newest first.
 	Runs(context.Context, *v1.RunsRequest) (*v1.RunsResponse, error)
-	// Lists queued, abandoned, or uncertain-status deliveries for a profile, newest first.
+	// Lists a profile's queued deliveries, newest first, in the states DeliveriesRequest.states asks for, or in every state when it is
+	// empty: the deliveries that arrived as well as those waiting, being sent, failed or of unknown outcome.
 	Deliveries(context.Context, *v1.DeliveriesRequest) (*v1.DeliveriesResponse, error)
 	// Retries a failed or uncertain delivery; non-idempotent targets may receive a duplicate. Sending.resendable and Queued.resendable say
 	// which deliveries it accepts. A request sent again with the same request_id gets the first answer and does nothing twice.

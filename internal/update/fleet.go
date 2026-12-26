@@ -191,8 +191,13 @@ func (u *Updater) RestartAsked(ctx context.Context, tell func(string), ask Asker
 			continue
 		}
 		if m.Purpose == install.Embedded {
-			say(strs.Capital(processSaid(m.Process)) + " runs " + m.Build.Shown() + ", the icebath it was built with, which no update of " +
-				"this installation changes. Whoever runs it restarts it on a newer build of that program.")
+			base := filepath.Base(m.Program)
+			if m.Install == id && (strings.EqualFold(strings.TrimSuffix(base, ".exe"), "icebath") || install.Standalone()) {
+				say(fmt.Sprintf("icebath window (process %d) runs %s. Close and reopen it to run %s.", m.PID, m.Build.Shown(), disk.Shown()))
+			} else {
+				say(strs.Capital(processSaid(m.Process)) + " runs " + m.Build.Shown() + ", the icebath it was built with, which no update of " +
+					"this installation changes. Whoever runs it restarts it on a newer build of that program.")
+			}
 			continue
 		}
 		if m.Purpose != install.Server {
@@ -238,6 +243,8 @@ func (u *Updater) RestartAsked(ctx context.Context, tell func(string), ask Asker
 			}
 			say("Restarting this server on " + disk.Shown() + " via " + self.Supervisor.Said() + "...")
 			u.restartSelf(self.Supervisor, "", false, ask, disk)
+		case self.Purpose == install.Embedded && install.Standalone():
+			say("This icebath window runs " + self.Build.Shown() + ". Close and reopen icebath to run " + disk.Shown() + ".")
 		default:
 			say("This " + purposeSaid(self.Purpose) + " runs " + self.Build.Shown() + ". Restart it to run " + disk.Shown() + ".")
 		}

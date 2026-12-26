@@ -16,9 +16,9 @@ var authors = sync.OnceValue(func() map[string]string {
 		room.KindSettlement: room.ActorHost, room.KindFailure: room.ActorHost, room.KindCancellation: room.ActorHost,
 		room.KindDeferral: room.ActorHost, room.KindHalt: room.ActorHost, room.KindActivity: room.ActorHost,
 		room.KindContinuation: room.ActorHost, room.KindRouted: room.ActorHost, room.KindAssignment: room.ActorHost,
-		room.KindTools: room.ActorHost, room.KindOutage: room.ActorHost, room.KindCreation: room.ActorSystem,
-		room.KindRenaming: room.ActorSystem, room.KindDisbanding: room.ActorSystem, room.KindSettings: room.ActorSystem,
-		room.KindMembers: room.ActorSystem, room.KindClaim: room.ActorSystem, room.KindLoss: room.ActorSystem}
+		room.KindTools: room.ActorHost, room.KindOutage: room.ActorHost, room.KindCreation: room.ActorUser,
+		room.KindRenaming: room.ActorUser, room.KindDisbanding: room.ActorUser, room.KindSettings: room.ActorUser,
+		room.KindMembers: room.ActorUser, room.KindClaim: room.ActorSystem, room.KindLoss: room.ActorSystem}
 })
 
 // seats validates that roster can host a discussion (2 to 6 members, unique case-insensitive IDs/handles/profiles, valid non-reserved handles).

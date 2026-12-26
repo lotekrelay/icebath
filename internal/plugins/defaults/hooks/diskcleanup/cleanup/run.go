@@ -305,15 +305,15 @@ func (c *Cleanup) sweep(ctx context.Context, cfg *config.Config, why, only strin
 		return nil
 	})
 	if stopped {
-		c.Log(cfg, fmt.Sprintf("RUN (%s) stopped early: %d files, %d dirs, %s", why, run.Deleted, run.Folders, Size(run.Freed)))
+		c.Log(cfg, fmt.Sprintf("RUN (%s) stopped early: %d files, %d dirs, %s", why, run.Deleted, run.Folders, strs.Bytes(run.Freed)))
 		return run, cmp.Or(err, ErrStopped)
 	}
-	c.Log(cfg, fmt.Sprintf("RUN (%s): %d files, %d dirs, %s", why, run.Deleted, run.Folders, Size(run.Freed)))
+	c.Log(cfg, fmt.Sprintf("RUN (%s): %d files, %d dirs, %s", why, run.Deleted, run.Folders, strs.Bytes(run.Freed)))
 	// The line for a pass a turn's end started is written here, while the pass is still registered, so whoever waits for the pass
 	// to end (Halt before a profile's folder changes, Close on shutdown) waits for the line too.
 	if err == nil && why == BySessionEnd && (run.Deleted > 0 || run.Folders > 0) {
 		c.Log(cfg, "AUTO_QUICK (session_end): deleted="+strs.Number(float64(run.Deleted))+" dirs="+strs.Number(float64(run.Folders))+
-			" freed="+Size(run.Freed))
+			" freed="+strs.Bytes(run.Freed))
 	}
 	return run, err
 }
@@ -356,7 +356,7 @@ func (c *Cleanup) delete(ctx context.Context, cfg *config.Config, items []Item, 
 			run.Errors = append(run.Errors, item.Path+": "+err.Error())
 			continue
 		}
-		c.Log(cfg, fmt.Sprintf("DELETED: %s (%s, %s)", item.Path, item.Category, Size(item.Size)))
+		c.Log(cfg, fmt.Sprintf("DELETED: %s (%s, %s)", item.Path, item.Category, strs.Bytes(item.Size)))
 		deleted = append(deleted, item.Path)
 		run.Deleted++
 		run.Freed += item.Size

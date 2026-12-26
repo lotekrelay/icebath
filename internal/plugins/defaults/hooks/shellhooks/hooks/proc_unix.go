@@ -67,3 +67,9 @@ func usable(path string, run bool) bool {
 	}
 	return unix.Access(path, mode) == nil
 }
+
+// execFix returns Unix permission guidance for making a hook command executable.
+func execFix() string { return "Make it executable with chmod +x" }
+
+// readFix returns Unix permission guidance for making a hook script readable.
+func readFix() string { return "Make it readable with chmod +r" }

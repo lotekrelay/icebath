@@ -88,6 +88,62 @@ func TestShownHoldsNoPassword(t *testing.T) {
 	}
 }
 
+// TestASettingWithNoValueIsShownInWords verifies List and Validate never show a setting as a blank: a setting with no value is shown in
+// the no-value words that its copy declares, or in words by kind, and zero carries the same words for an empty editor.
+func TestASettingWithNoValueIsShownInWords(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(dir)
+	cfg.Register(config.Sections{{Key: "net", Title: "Net", Settings: []config.Setting{
+		{Key: "net.zone", Title: "Zone", Default: "", Empty: true, Zero: "Server time zone"},
+		{Key: "net.aliases", Title: "Aliases", Default: map[string]any{}, Empty: true, Entry: &config.Entry{Noun: "alias", Fields: []config.Setting{
+			{Key: "target", Title: "Target", Default: ""},
+		}}},
+		{Key: "net.tags", Title: "Tags", Default: []string{}},
+		{Key: "net.files", Title: "Files", Default: 0, Empty: true, Counts: "files"},
+		{Key: "net.size", Title: "Size", Default: 0, Empty: true, Unlimited: true, Counts: "files"},
+		{Key: "net.token", Title: "Token", Default: "", Secret: true},
+	}}})
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.ProfileDir("default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := &service{config: cfg, providers: &provider.Registry{}, credentials: &keeper{}}
+	listed, err := s.List(context.Background(), &configv1.ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"net.zone": "Server time zone", "net.aliases": "No aliases", "net.tags": "None", "net.files": "Not set",
+		"net.size": "Unlimited", "net.token": "Not set"}
+	for _, setting := range listed.GetSettings() {
+		words, ok := want[setting.GetKey()]
+		if !ok {
+			continue
+		}
+		delete(want, setting.GetKey())
+		if setting.GetShown() != words || setting.GetZero() != words {
+			t.Errorf("%s shown = %q and zero = %q, want %q", setting.GetKey(), setting.GetShown(), setting.GetZero(), words)
+		}
+		if !setting.GetSecret() && setting.GetDefaultShown() != words {
+			t.Errorf("%s default_shown = %q, want %q", setting.GetKey(), setting.GetDefaultShown(), words)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("List left out %v", want)
+	}
+	checked, err := s.Validate(context.Background(), &configv1.ValidateRequest{Key: "net.zone",
+		Input: &configv1.ValidateRequest_Value{Value: `""`}})
+	if err != nil || checked.GetProblem() != "" || checked.GetShown() != "Server time zone" {
+		t.Errorf("Validate(net.zone, empty) = %+v, %v, want it shown as Server time zone", checked, err)
+	}
+}
+
 // noApps lists no chat app.
 type noApps struct{}
 

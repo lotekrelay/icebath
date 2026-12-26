@@ -97,7 +97,7 @@ func (v *Verbs) due(cfg *config.Config) time.Time {
 func (v *Verbs) find(cfg *config.Config, name string) (gateway.Platform, *gatewayv1.App, gateway.Status, error) {
 	platform, ok := v.gateway.Platform(cfg, name)
 	if !ok {
-		return gateway.Platform{}, nil, gateway.Status{}, refuse(connect.CodeNotFound, "Unknown chat app %s. /chatapps lists them.",
+		return gateway.Platform{}, nil, gateway.Status{}, refuse(connect.CodeNotFound, "Unknown chat app %s. Check the available chat apps.",
 			strs.Typed(strings.TrimSpace(name)))
 	}
 	apps, statuses := v.apps(cfg)
@@ -107,20 +107,20 @@ func (v *Verbs) find(cfg *config.Config, name string) (gateway.Platform, *gatewa
 		}
 	}
 	// A registered app always has a status, so this is a platform the profile no longer lists.
-	return gateway.Platform{}, nil, gateway.Status{}, refuse(connect.CodeNotFound, "Unknown chat app %s. /chatapps lists them.",
+	return gateway.Platform{}, nil, gateway.Status{}, refuse(connect.CodeNotFound, "Unknown chat app %s. Check the available chat apps.",
 		strs.Typed(strings.TrimSpace(name)))
 }
 
 // Turn turns the chat app named name on or off in cfg's profile, keeping its settings, and applies the change at once. Turning on an
-// app that misses required settings is refused with a sentence naming its settings section.
+// app that misses what it cannot get itself is refused with the sentence saying what it misses, while an app that links an account
+// once turned on is turned on.
 func (v *Verbs) Turn(cfg *config.Config, name string, on bool) (gateway.Platform, error) {
 	platform, ok := v.gateway.Platform(cfg, name)
 	if !ok {
-		return gateway.Platform{}, refuse(connect.CodeNotFound, "Unknown chat app %s. /chatapps lists them.", strs.Typed(strings.TrimSpace(name)))
+		return gateway.Platform{}, refuse(connect.CodeNotFound, "Unknown chat app %s. Check the available chat apps.", strs.Typed(strings.TrimSpace(name)))
 	}
-	if on && platform.Ready != nil && !platform.Ready(cfg) {
-		return platform, refuse(connect.CodeFailedPrecondition, "%s is missing required settings. Fill them in with /settings %s, then turn it on.",
-			platform.Title, gatewayconfig.Platform(platform.Name))
+	if missing, links := gateway.Missing(cfg, platform); on && missing != "" && !links {
+		return platform, refuse(connect.CodeFailedPrecondition, "%s", missing)
 	}
 	if err := cfg.Set(gatewayconfig.Enabled(platform.Name), on); err != nil {
 		return platform, refuse(connect.CodeInvalidArgument, "%s", strs.Full(err.Error()))
@@ -135,7 +135,7 @@ func (v *Verbs) Turn(cfg *config.Config, name string, on bool) (gateway.Platform
 func (v *Verbs) Reconnect(cfg *config.Config, name string) (gateway.Platform, error) {
 	platform, ok := v.gateway.Platform(cfg, name)
 	if !ok {
-		return gateway.Platform{}, refuse(connect.CodeNotFound, "Unknown chat app %s. /chatapps lists them.", strs.Typed(strings.TrimSpace(name)))
+		return gateway.Platform{}, refuse(connect.CodeNotFound, "Unknown chat app %s. Check the available chat apps.", strs.Typed(strings.TrimSpace(name)))
 	}
 	return platform, v.reconnect(cfg, platform)
 }

@@ -1,10 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -14,6 +16,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/terminal"
 	terminalv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/terminal/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/terminal/v1/terminalv1connect"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 type service struct {
@@ -22,6 +25,7 @@ type service struct {
 	windows  *server.Windows
 	// Answers of the requests that carried a request ID
 	killed   server.Receipts[*terminalv1.KillResponse]
+	typed    server.Receipts[*terminalv1.InputResponse]
 	stopped  server.Receipts[*terminalv1.StopResponse]
 	answered server.Receipts[*terminalv1.AnswerSudoResponse]
 }
@@ -157,6 +161,7 @@ func process(view terminal.View) *terminalv1.Process {
 		OutputTail:       view.Tail,
 		Cwd:              view.Cwd,
 		Pid:              int32(view.Pid),
+		Interactive:      view.Interactive,
 	}
 	if view.Code != nil {
 		p.HasExitCode, p.ExitCode = true, int32(*view.Code)
@@ -183,6 +188,70 @@ func (s *service) Kill(ctx context.Context, request *terminalv1.KillRequest) (*t
 		report := s.terminal.Jobs.Kill(context.WithoutCancel(ctx), cfg, "", view.ID, "process.kill", false)
 		return &terminalv1.KillResponse{Status: report.Status, Error: report.Error}, nil
 	})
+}
+
+// Input types the user's text into the matching process in the target profile, across any session, and ends its input when the
+// request asks. The user wrote the text, so nothing is asked about it, and the server remembers it as typed, so text the agent types
+// after it is judged as the continuation it is.
+func (s *service) Input(ctx context.Context, request *terminalv1.InputRequest) (*terminalv1.InputResponse, error) {
+	cfg, err := server.Profile(ctx, s.config, request.GetProfile())
+	if err != nil {
+		return nil, err
+	}
+	id := strings.TrimSpace(request.GetId())
+	if id == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "Provide a background process ID.")
+	}
+	text := request.GetText()
+	if text == "" && !request.GetEnter() && !request.GetEnd() {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "Provide text to send, set enter, or set end to close input.")
+	}
+	return s.typed.Once(ctx, cfg.Profile()+"\x00"+id, request.GetRequestId(), func() (*terminalv1.InputResponse, error) {
+		view, ok := s.terminal.Jobs.Find(cfg, id)
+		switch {
+		case !ok:
+			return unsent(&terminal.Report{Status: "not_found"}, id), nil
+		case view.Status != "running":
+			return unsent(&terminal.Report{Status: "already_exited"}, view.ID), nil
+		case !view.Interactive:
+			return &terminalv1.InputResponse{Status: "error",
+				Error: "This process takes no input, because it was started without a terminal."}, nil
+		}
+		answer := &terminalv1.InputResponse{Status: "ok"}
+		if text != "" || request.GetEnter() {
+			send := s.terminal.Jobs.Write
+			if request.GetEnter() {
+				send = s.terminal.Jobs.Submit
+			}
+			report := send(cfg, "", view.ID, text, nil)
+			if report.Status != "ok" {
+				return unsent(report, view.ID), nil
+			}
+			if report.BytesWritten != nil {
+				answer.Written = int32(*report.BytesWritten)
+			}
+		}
+		if request.GetEnd() {
+			if report := s.terminal.Jobs.EOF(cfg, "", view.ID); report.Status != "ok" {
+				ended := unsent(report, view.ID)
+				ended.Written = answer.Written
+				return ended, nil
+			}
+		}
+		return answer, nil
+	})
+}
+
+// unsent answers an Input that typed nothing into the process id. Its sentence is written for the user, since a report's sentence is
+// written for the agent.
+func unsent(report *terminal.Report, id string) *terminalv1.InputResponse {
+	switch report.Status {
+	case "not_found":
+		return &terminalv1.InputResponse{Status: report.Status, Error: "No background process found with ID " + id + "."}
+	case "already_exited":
+		return &terminalv1.InputResponse{Status: report.Status, Error: "The process has already ended."}
+	}
+	return &terminalv1.InputResponse{Status: "error", Error: strs.Full(cmp.Or(report.Error, "The text was not typed."))}
 }
 
 // Follow streams a background process's output from the requested offset until the process ends, the agent asks clients to stop

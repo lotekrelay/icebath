@@ -12,6 +12,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/install"
 	"github.com/lotekrelay/icebath/v2/internal/packages"
 	"github.com/lotekrelay/icebath/v2/internal/profile"
+	"github.com/lotekrelay/icebath/v2/pkg/fsx"
 )
 
 // leftOut is the program left out by the test's installer.
@@ -116,5 +117,53 @@ func TestSettlingRemovesTheProgramsLeftOutAtInstallOnce(t *testing.T) {
 	sp.settle(t.Context(), in)
 	if len(told) != 1 {
 		t.Errorf("after running the task twice it told %q, want one notice", told)
+	}
+}
+
+// TestTheFirstIcebathOnPathIsShownAsItIs verifies that a program first on PATH that is no link shows as its own path with no arrow to
+// itself, that the finding says what it is and which program this server runs, and that a hard link to this server's program counts
+// as this server's program.
+func TestTheFirstIcebathOnPathIsShownAsItIs(t *testing.T) {
+	// The temporary folder's own links resolved, so no path differs from the path it leads to.
+	dir := fsx.Resolved(t.TempDir())
+	own := filepath.Join(dir, "own", install.ProgramName(runtime.GOOS))
+	other := filepath.Join(dir, "other", install.ProgramName(runtime.GOOS))
+	for _, path := range []string{own, other} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("not a program"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l := look{home: dir, program: own, bin: filepath.Dir(own), commands: []string{other}}
+	if runtime.GOOS != "windows" {
+		l.link = own
+	}
+	var items []Item
+	(&ShellPath{}).command(l, func(it Item) { items = append(items, it) })
+	i := slices.IndexFunc(items, func(it Item) bool { return it.Key == "other" })
+	if i < 0 {
+		t.Fatalf("items = %+v, want an item for another program first on PATH", items)
+	}
+	if items[i].Value != other {
+		t.Errorf("value = %q, want %q with no arrow to itself", items[i].Value, other)
+	}
+	if want := "The first icebath on PATH is a program other than icebath, and this server runs " + own + "."; items[i].Detail != want {
+		t.Errorf("detail = %q, want %q", items[i].Detail, want)
+	}
+
+	same := filepath.Join(dir, "same", install.ProgramName(runtime.GOOS))
+	if err := os.MkdirAll(filepath.Dir(same), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(own, same); err != nil {
+		t.Fatal(err)
+	}
+	if !runs(same, own) {
+		t.Errorf("runs(%q, %q) = false, want a hard link to the program to run it", same, own)
+	}
+	if runs(other, own) {
+		t.Errorf("runs(%q, %q) = true, want another file to run another program", other, own)
 	}
 }

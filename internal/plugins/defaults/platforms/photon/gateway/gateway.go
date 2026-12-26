@@ -95,15 +95,50 @@ func Register(registry *gateway.Registry, manager *packages.Packages, commands *
 		// Trim phone numbers and group identifiers for chat IDs.
 		Address: func(address string) gateway.Chat { return gateway.Chat{ID: strings.TrimSpace(address)} },
 		Access:  photonconfig.Shape,
-		// Autostart creates a project on sign-in; manual sidecars require port and token.
+		// Autostart creates a project on sign-in; manual sidecars require port and token, and a project needs its ID and secret together.
 		Ready: func(cfg *config.Config) bool {
-			return cfg.GetBool(photonconfig.Autostart) ||
-				cfg.GetInt(photonconfig.Port) != 0 && strings.TrimSpace(cfg.GetString(photonconfig.Token)) != ""
+			return unpaired(cfg) == "" && (cfg.GetBool(photonconfig.Autostart) ||
+				cfg.GetInt(photonconfig.Port) != 0 && strings.TrimSpace(cfg.GetString(photonconfig.Token)) != "")
 		},
+		Lacks: lacks,
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, manager, commands)
 		},
 	})
+}
+
+// unpaired says which of Project and Project secret is missing when only the other is set, which keeps Photon from connecting, or
+// returns "".
+func unpaired(cfg *config.Config) string {
+	project, secret := strings.TrimSpace(cfg.GetString(photonconfig.ProjectID)), strings.TrimSpace(cfg.GetString(photonconfig.ProjectSecret))
+	switch {
+	case project == "" && secret != "":
+		return "Photon Project is missing. Fill in Project in iMessage by Photon settings, or clear Project secret to sign in."
+	case project != "" && secret == "":
+		return "Photon Project secret is missing. Fill in Project secret in iMessage by Photon settings, or clear Project to sign in."
+	}
+	return ""
+}
+
+// lacks reports what iMessage by Photon still needs before connecting: a missing half of Project and Project secret, Port and Service
+// token when Autostart is off, or a Photon project created by signing in. Returns "" once ready.
+func lacks(cfg *config.Config) string {
+	if half := unpaired(cfg); half != "" {
+		return half
+	}
+	manual := !cfg.GetBool(photonconfig.Autostart)
+	if manual && (cfg.GetInt(photonconfig.Port) == 0 || strings.TrimSpace(cfg.GetString(photonconfig.Token)) == "") {
+		return "Autostart is off for iMessage by Photon. Fill in Port and Service token for your Photon service, or turn Autostart on."
+	}
+	if strings.TrimSpace(cfg.GetString(photonconfig.ProjectID)) != "" {
+		return ""
+	}
+	var held project
+	if raw, err := os.ReadFile(filepath.Join(gateway.Folder(cfg, photonconfig.Name), "project.json")); err == nil &&
+		json.Unmarshal(raw, &held) == nil && strings.TrimSpace(held.ID) != "" && strings.TrimSpace(held.Secret) != "" {
+		return ""
+	}
+	return "No Photon project is set up yet. Turn iMessage by Photon on, then sign in to Photon with the code it shows to set one up."
 }
 
 // running tracks an active sidecar endpoint and optional managed child process.
@@ -215,11 +250,8 @@ func connect(ctx context.Context, link *gateway.Link, manager *packages.Packages
 		ready:    make(chan struct{}),
 		done:     make(chan struct{}),
 	}
-	if (b.project == "") != (b.secret == "") {
-		if b.project == "" {
-			return nil, gateway.Stop(errors.New("Photon Project is missing. Fill in Project in iMessage by Photon settings, or clear Project secret to sign in."))
-		}
-		return nil, gateway.Stop(errors.New("Photon Project secret is missing. Fill in Project secret in iMessage by Photon settings, or clear Project to sign in."))
+	if half := unpaired(cfg); half != "" {
+		return nil, gateway.Stop(errors.New(half))
 	}
 	held := b.kept()
 	if b.project == "" && b.secret == "" && held.ID != "" && held.Secret != "" {

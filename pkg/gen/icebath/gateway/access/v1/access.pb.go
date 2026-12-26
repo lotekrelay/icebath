@@ -28,12 +28,14 @@ type Origin int32
 
 const (
 	Origin_ORIGIN_UNSPECIFIED Origin = 0
-	// Approved via pairing code or added manually.
+	// Approved from a pairing request, by its ID or by the code the sender got.
 	Origin_ORIGIN_APPROVED Origin = 1
 	// Listed in the platform's configured allowlist.
 	Origin_ORIGIN_LISTED Origin = 2
 	// Listed in the shared cross-platform allowlist.
 	Origin_ORIGIN_SHARED Origin = 3
+	// Added by the owner directly with Add, by platform user ID and without a pairing code.
+	Origin_ORIGIN_ADDED Origin = 4
 )
 
 // Enum value maps for Origin.
@@ -43,12 +45,14 @@ var (
 		1: "ORIGIN_APPROVED",
 		2: "ORIGIN_LISTED",
 		3: "ORIGIN_SHARED",
+		4: "ORIGIN_ADDED",
 	}
 	Origin_value = map[string]int32{
 		"ORIGIN_UNSPECIFIED": 0,
 		"ORIGIN_APPROVED":    1,
 		"ORIGIN_LISTED":      2,
 		"ORIGIN_SHARED":      3,
+		"ORIGIN_ADDED":       4,
 	}
 )
 
@@ -1022,12 +1026,13 @@ const file_icebath_gateway_access_v1_access_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x03 \x01(\tR\trequestId\")\n" +
 	"\rClearResponse\x12\x18\n" +
-	"\acleared\x18\x01 \x01(\x05R\acleared*[\n" +
+	"\acleared\x18\x01 \x01(\x05R\acleared*m\n" +
 	"\x06Origin\x12\x16\n" +
 	"\x12ORIGIN_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fORIGIN_APPROVED\x10\x01\x12\x11\n" +
 	"\rORIGIN_LISTED\x10\x02\x12\x11\n" +
-	"\rORIGIN_SHARED\x10\x032\xaf\x06\n" +
+	"\rORIGIN_SHARED\x10\x03\x12\x10\n" +
+	"\fORIGIN_ADDED\x10\x042\xaf\x06\n" +
 	"\rAccessService\x12\\\n" +
 	"\x04List\x12&.icebath.gateway.access.v1.ListRequest\x1a'.icebath.gateway.access.v1.ListResponse\"\x03\x90\x02\x01\x12h\n" +
 	"\aApprove\x12).icebath.gateway.access.v1.ApproveRequest\x1a).icebath.gateway.access.v1.PersonResponse\"\a\xa0\xbb\x18\x02\x90\x02\x02\x12\\\n" +

@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	connectorgateway "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/platforms/connector/gateway"
@@ -40,6 +42,14 @@ func Register(registry *server.Registry, cfg *config.Config, apps *connectorgate
 	return verbs
 }
 
+// stamp converts a time the connector reported to its message, nil for the zero time of one it did not report.
+func stamp(at time.Time) *timestamppb.Timestamp {
+	if at.IsZero() {
+		return nil
+	}
+	return timestamppb.New(at)
+}
+
 func (s *service) Mount(services *connect.Server) {
 	connectorv1connect.RegisterConnectorServiceHandler(services, s)
 }
@@ -67,7 +77,7 @@ func (s *service) Status(ctx context.Context, request *connectorv1.StatusRequest
 			Dialect: d.Dialect, Drafts: d.Drafts, Edits: d.Edits, Threads: d.Threads, Context: d.Context, InChannel: d.InChannel,
 			Blocks: d.Blocks, PiiSafe: d.PIISafe, Hint: d.Hint}
 		for _, account := range app.Accounts {
-			shown.Accounts = append(shown.Accounts, &connectorv1.Account{UserId: account.ID, Name: account.Name, LinkedAt: account.Linked})
+			shown.Accounts = append(shown.Accounts, &connectorv1.Account{UserId: account.ID, Name: account.Name, LinkedAt: stamp(account.Linked)})
 		}
 		response.Apps = append(response.Apps, shown)
 	}
@@ -85,7 +95,7 @@ func (s *service) RequestLink(ctx context.Context, request *connectorv1.RequestL
 		if err != nil {
 			return nil, refused(err)
 		}
-		return &connectorv1.RequestLinkResponse{Platform: code.Platform, Code: code.Code, Command: code.Command, ExpiresAt: code.Expires,
+		return &connectorv1.RequestLinkResponse{Platform: code.Platform, Code: code.Code, Command: code.Command, ExpiresAt: stamp(code.Expires),
 			BotUrl: code.Bot}, nil
 	})
 }

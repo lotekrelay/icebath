@@ -243,3 +243,20 @@ func checkWritten(t *testing.T, path string, want []byte, perm os.FileMode) {
 		}
 	}
 }
+
+// Verify Disk measures a folder that does not exist yet at the nearest folder above it that exists, so the room left on the volume
+// is known before the folder is made, and refuses an empty path.
+func TestDiskMeasuresAMissingFolderAtItsNearestParent(t *testing.T) {
+	dir := t.TempDir()
+	want, wantTotal, ok := Disk(dir)
+	if !ok || want <= 0 || wantTotal <= 0 {
+		t.Fatalf("Disk(%s) = %d free of %d, %v, want the size of its volume", dir, want, wantTotal, ok)
+	}
+	free, total, ok := Disk(filepath.Join(dir, "models", "not", "made"))
+	if !ok || free <= 0 || total != wantTotal {
+		t.Fatalf("Disk of a missing folder = %d free of %d, %v, want the volume of %s, %d bytes in all", free, total, ok, dir, wantTotal)
+	}
+	if free, total, ok := Disk(""); ok {
+		t.Fatalf("Disk(\"\") = %d free of %d, want nothing measured", free, total)
+	}
+}

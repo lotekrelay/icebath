@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -47,6 +49,24 @@ func TestAStartSentAgainStartsOneBatch(t *testing.T) {
 	other, bare := start("go-2"), start("")
 	if other == first || bare == first || bare == other || len(s.batches.Records(s.cfg)) != 4 {
 		t.Fatalf("another request ID started %q and none started %q beside %q, want three batches beside demo", other, bare, first)
+	}
+}
+
+// TestAStartWithoutItsDatasetSaysWhatToGive verifies that a start is refused when its dataset does not exist or is a folder, with a
+// sentence that quotes the dataset path and asks for the path to a JSONL file, and that it starts nothing.
+func TestAStartWithoutItsDatasetSaysWhatToGive(t *testing.T) {
+	s := newResumable(t)
+	rpc := service{config: s.root, batches: s.batches}
+	before := len(s.batches.Records(s.cfg))
+	for _, dataset := range []string{filepath.Join(t.TempDir(), "gone.jsonl"), t.TempDir()} {
+		_, err := rpc.Start(t.Context(), &batchv1.StartRequest{Profile: "default", Options: &batchv1.Options{Dataset: dataset}})
+		if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "The dataset "+dataset+" ") ||
+			!strings.Contains(err.Error(), "Give the path to a JSONL file with a prompt object on each line") {
+			t.Errorf("Start with the dataset %s = %v, want it refused, asking for a JSONL file", dataset, err)
+		}
+	}
+	if got := len(s.batches.Records(s.cfg)); got != before {
+		t.Errorf("the refused starts left %d batches, want %d", got, before)
 	}
 }
 

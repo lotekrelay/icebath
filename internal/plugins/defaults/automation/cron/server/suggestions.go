@@ -16,6 +16,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -225,6 +226,15 @@ func (s *Scheduler) Accept(ctx context.Context, cfg *config.Config, id string, o
 	}
 	s.raise(cfg, job.ID)
 	return job, err
+}
+
+// SuggestionMeaning returns the schedule a suggestion proposes in words, read in cfg's time zone, such as "At 08:00, every day.".
+func SuggestionMeaning(said *lang.Language, cfg *config.Config, g *Suggestion) string {
+	parsed, err := ParseSchedule(g.Schedule, time.Now().In(zone(cfg)))
+	if err != nil {
+		return strs.Full(err.Error())
+	}
+	return Explain(said, parsed, zone(cfg), 0).Meaning
 }
 
 // Pending returns the pending suggestions in the order they are listed.

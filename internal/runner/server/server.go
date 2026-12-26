@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/server"
 	runnerv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/runner/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/runner/v1/runnerv1connect"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 type service struct {
@@ -107,11 +109,13 @@ func (s *service) titles() map[string]string {
 	return titles
 }
 
-// run converts a runner.Record to its protobuf representation, including the full reply text and its delivery targets labelled for cfg.
+// run converts a runner.Record to its protobuf representation, including the full reply text and the addresses its result goes to,
+// labelled for cfg, whether the runner sends it there or the source that started the run does.
 func (s *service) run(cfg *config.Config, record runner.Record, titles map[string]string) *runnerv1.Run {
+	delivers := record.Delivers()
 	out := &runnerv1.Run{Id: record.ID, Source: record.Source, SourceTitle: titles[record.Source], Title: record.Title,
 		Session: record.Session, State: record.State, Started: timestamppb.New(record.Started), Failure: record.Reply.Failure,
-		Reply: record.Reply.Text, Deliver: record.Deliver, DeliverShown: s.runner.Said(cfg, record.Deliver),
+		Reply: record.Reply.Text, Deliver: delivers, DeliverShown: s.runner.Said(cfg, delivers),
 		Elsewhere: record.PID != 0 && record.PID != os.Getpid(), Attempt: int32(max(record.Attempt, 1))}
 	if !record.Ended.IsZero() {
 		out.Ended = timestamppb.New(record.Ended)
@@ -201,10 +205,24 @@ func (s *service) Runs(ctx context.Context, request *runnerv1.RunsRequest) (*run
 	return response, nil
 }
 
+// deliveryStates lists every state of a queued delivery, the words DeliveriesRequest.states takes.
+func deliveryStates() []string {
+	return []string{runner.DeliveryWaiting, runner.DeliverySending, runner.DeliveryDelivered, runner.DeliveryFailed, runner.DeliveryUnknown}
+}
+
+// Deliveries lists the profile's queued deliveries in the states the request asks for, or in every state when the request leaves the
+// states empty, and refuses any other word, which would match nothing.
 func (s *service) Deliveries(ctx context.Context, request *runnerv1.DeliveriesRequest) (*runnerv1.DeliveriesResponse, error) {
 	cfg, err := server.Profile(ctx, s.config, request.GetProfile())
 	if err != nil {
 		return nil, err
+	}
+	known := deliveryStates()
+	for _, state := range request.GetStates() {
+		if !slices.Contains(known, state) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Sprintf("%q is not a delivery state. Ask for %s, or for no state "+
+				"to list every delivery.", strs.Typed(state), strs.Or(known)))
+		}
 	}
 	queued, err := s.runner.Deliveries(cfg, request.GetRun(), int(request.GetLimit()), request.GetStates()...)
 	if err != nil {

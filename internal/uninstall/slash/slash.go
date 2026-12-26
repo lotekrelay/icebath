@@ -27,7 +27,7 @@ func Register(registry *slash.Slash, un *uninstall.Uninstall) {
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "uninstall", Usage: usage, Help: "Remove icebath or profile data from the server's computer",
-		Sessionless: true, Run: c.run,
+		Sessionless: true, Run: c.run, UiAction: slash.OpenView("uninstall"),
 		// An uninstall removes the server a chat talks to, so a chat gets neither its plan nor the uninstall.
 		Who: []slash.Who{{Callers: slash.Clients, Because: "removes icebath from the server's computer"}}}}
 }
@@ -67,6 +67,8 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// The plan only shows what an uninstall would do, so the call asks for the uninstall view on the same scope.
+		call.Open(slash.OpenView("uninstall").WithArgument(strings.Join(given.Words, " ")))
 		return said(plan, strings.Join(given.Words, " ")), nil
 	}
 	// Held as UninstallService.Run holds the same uninstall.

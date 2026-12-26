@@ -87,6 +87,14 @@ func Register(registry *gateway.Registry, sounds *speech.Speech) {
 		Hint:         hint,
 		Access:       whatsappconfig.Shape,
 		Ready:        func(cfg *config.Config) bool { return digits(cfg.GetString(whatsappconfig.PhoneNumber)) != "" },
+		Requires:     []string{whatsappconfig.PhoneNumber},
+		Lacks: func(cfg *config.Config) string {
+			phone := strings.TrimSpace(cfg.GetString(whatsappconfig.PhoneNumber))
+			if phone == "" || digits(phone) != "" {
+				return ""
+			}
+			return "The WhatsApp Number contains no digits. Enter a phone number with its country code under WhatsApp settings."
+		},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, sounds, looked)
 		},

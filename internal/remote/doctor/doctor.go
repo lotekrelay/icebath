@@ -35,7 +35,7 @@ func (c checks) server(ctx context.Context, cfg *config.Config) ([]doctor.Findin
 	saved, err := c.remote.Saved(profile)
 	if _, ok := errors.AsType[*remote.Unreadable](err); ok {
 		return []doctor.Finding{{Status: doctor.Fail, Text: "The saved server for this profile cannot be read", Detail: doctor.Said(err),
-			Key: "unreadable", Fix: "Clear it with /server disconnect, then save the server again with /server connect.",
+			Key: "unreadable", Fix: "Repair this finding to clear the saved server, then save the server again.",
 			Repair: func(context.Context) (string, error) {
 				if err := c.remote.Save(profile, ""); err != nil {
 					return "", err

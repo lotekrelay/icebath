@@ -424,7 +424,7 @@ func (s *Store) Restore(dir, sha, file string, safe bool) (*Restored, error) {
 	project := hash(wd)
 	index, name := s.index(project), ref(project)
 	before := s.tip(wd, name)
-	safety, skipped, err := s.take(context.Background(), wd, "before restoring "+short(sha), true)
+	safety, skipped, err := s.take(context.Background(), wd, "Before restoring "+short(sha), true)
 	if err != nil {
 		return nil, err
 	}

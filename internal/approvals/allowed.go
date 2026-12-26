@@ -580,14 +580,14 @@ var ErrLaunched = errors.New("icebath started with ICEBATH_YOLO_MODE set, so no 
 // SkipNote returns the confirmation note after toggling per-session approval skipping.
 func SkipNote(on bool) string {
 	if on {
-		return approvalsconfig.SkipTitle + " is now On. The agent runs every command without asking."
+		return "This session now runs every command without asking for approval."
 	}
-	return approvalsconfig.SkipTitle + " is now Off. The agent asks again before risky commands."
+	return "This session asks for approval again before risky commands."
 }
 
 // SkipKept returns the notice the server gives when a session resumes with persisted yolo mode enabled.
 func SkipKept() string {
-	return approvalsconfig.SkipTitle + " is still On. The agent runs every command without asking."
+	return "This session still runs every command without asking for approval."
 }
 
 // ModeKept returns the notice the server gives when a session with a stored approval mode loads: SkipKept for off, the mode title for
@@ -613,7 +613,7 @@ func (a *Approvals) Standing(cfg *config.Config, id string) string {
 	switch own := a.Own(cfg, id); {
 	case a.Launching(cfg):
 	case own == approvalsconfig.Off:
-		said += " " + approvalsconfig.SkipTitle + " is On."
+		said += " This session runs every command without asking for approval."
 	case own != "":
 		said += " This session uses " + ModeTitle(cfg, own) + "."
 	}

@@ -36,6 +36,8 @@ const (
 	RelayServiceRemoveClientProcedure = "/icebath.plugins.relay.v1.RelayService/RemoveClient"
 	// RelayServiceModelsProcedure is the procedure name of the RelayService's Models RPC.
 	RelayServiceModelsProcedure = "/icebath.plugins.relay.v1.RelayService/Models"
+	// RelayServiceWatchProcedure is the procedure name of the RelayService's Watch RPC.
+	RelayServiceWatchProcedure = "/icebath.plugins.relay.v1.RelayService/Watch"
 )
 
 var (
@@ -87,6 +89,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	relayServiceWatchSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeServer,
+			Schema:           v1.File_icebath_plugins_relay_v1_relay_proto.Services().ByName("RelayService").Methods().ByName("Watch"),
+			Procedure:        RelayServiceWatchProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 )
 
 // RelayServiceClient is a client for the icebath.plugins.relay.v1.RelayService service.
@@ -106,12 +116,36 @@ type RelayServiceClient interface {
 	RemoveClient(context.Context, *v1.ClientRequest) (*v1.RemoveClientResponse, error)
 	// Lists model identifiers exposed by the relay.
 	Models(context.Context, *v1.ModelsRequest) (*v1.ModelsResponse, error)
+	// Streams what Status answers at once, then again each time it changes: the listener opens or closes, a problem is recorded or
+	// cleared, the relay service starts or stops, a client is added, changed or removed or sends a request, or a relay setting changes.
+	// A message is sent only when it differs from the one before.
+	Watch(context.Context, *v1.StatusRequest) (RelayServiceWatchClientStream, error)
 }
 
 // NewRelayServiceClient constructs a client for the icebath.plugins.relay.v1.RelayService service.
 // Multiple service clients may share a single connect.Client.
 func NewRelayServiceClient(client *connect.Client) RelayServiceClient {
 	return &relayServiceClient{client: client}
+}
+
+// RelayServiceWatchClientStream is the client stream for the RelayService's Watch RPC.
+type RelayServiceWatchClientStream struct {
+	stream connect.ClientStream
+}
+
+// Receive returns the next response message from the server.
+func (s RelayServiceWatchClientStream) Receive() (*v1.StatusResponse, error) {
+	var res v1.StatusResponse
+	if err := s.stream.Receive(&res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// Close releases the stream's resources. It is idempotent and is typically deferred to clean up a
+// stream abandoned before io.EOF.
+func (s RelayServiceWatchClientStream) Close() error {
+	return s.stream.Close()
 }
 
 // RelayServiceHandler is an implementation of the icebath.plugins.relay.v1.RelayService service.
@@ -131,6 +165,10 @@ type RelayServiceHandler interface {
 	RemoveClient(context.Context, *v1.ClientRequest) (*v1.RemoveClientResponse, error)
 	// Lists model identifiers exposed by the relay.
 	Models(context.Context, *v1.ModelsRequest) (*v1.ModelsResponse, error)
+	// Streams what Status answers at once, then again each time it changes: the listener opens or closes, a problem is recorded or
+	// cleared, the relay service starts or stops, a client is added, changed or removed or sends a request, or a relay setting changes.
+	// A message is sent only when it differs from the one before.
+	Watch(context.Context, *v1.StatusRequest, RelayServiceWatchServerStream) error
 }
 
 // RegisterRelayServiceHandler registers svc as the icebath.plugins.relay.v1.RelayService
@@ -144,7 +182,23 @@ func RegisterRelayServiceHandler(server *connect.Server, svc RelayServiceHandler
 		connect.Method{Spec: relayServiceUpdateClientSpec(), Handler: adapter.updateClient},
 		connect.Method{Spec: relayServiceRemoveClientSpec(), Handler: adapter.removeClient},
 		connect.Method{Spec: relayServiceModelsSpec(), Handler: adapter.models},
+		connect.Method{Spec: relayServiceWatchSpec(), Handler: adapter.watch},
 	)
+}
+
+// RelayServiceWatchServerStream is the server stream for the RelayService's Watch RPC.
+type RelayServiceWatchServerStream struct {
+	stream connect.ServerStream
+}
+
+// SendHeaders flushes the response headers without a message. The first Send does this implicitly.
+func (s RelayServiceWatchServerStream) SendHeaders() error {
+	return s.stream.SendHeaders()
+}
+
+// Send sends a response message to the client.
+func (s RelayServiceWatchServerStream) Send(res *v1.StatusResponse) error {
+	return s.stream.Send(res)
 }
 
 // UnimplementedRelayServiceHandler returns CodeUnimplemented from all methods.
@@ -172,6 +226,10 @@ func (UnimplementedRelayServiceHandler) RemoveClient(context.Context, *v1.Client
 
 func (UnimplementedRelayServiceHandler) Models(context.Context, *v1.ModelsRequest) (*v1.ModelsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "icebath.plugins.relay.v1.RelayService.Models is not implemented")
+}
+
+func (UnimplementedRelayServiceHandler) Watch(context.Context, *v1.StatusRequest, RelayServiceWatchServerStream) error {
+	return connect.NewError(connect.CodeUnimplemented, "icebath.plugins.relay.v1.RelayService.Watch is not implemented")
 }
 
 type relayServiceClient struct {
@@ -224,6 +282,14 @@ func (c *relayServiceClient) Models(ctx context.Context, req *v1.ModelsRequest) 
 		return nil, err
 	}
 	return &res, nil
+}
+
+func (c *relayServiceClient) Watch(ctx context.Context, req *v1.StatusRequest) (RelayServiceWatchClientStream, error) {
+	stream, err := c.client.CallServerStream(ctx, relayServiceWatchSpec(), req)
+	if err != nil {
+		return RelayServiceWatchClientStream{}, err
+	}
+	return RelayServiceWatchClientStream{stream: stream}, nil
 }
 
 type relayServiceHandler struct{ svc RelayServiceHandler }
@@ -298,4 +364,12 @@ func (h relayServiceHandler) models(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	return stream.Send(res)
+}
+
+func (h relayServiceHandler) watch(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.StatusRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	return h.svc.Watch(ctx, &req, RelayServiceWatchServerStream{stream: stream})
 }

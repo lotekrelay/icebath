@@ -421,8 +421,8 @@ func TestA2ASharedTokenWithMalformedPeerTokensAndUnlistedRefusal(t *testing.T) {
 		a2aconfig.AnyPeer:     false,
 	})
 	platform := gatewaytest.Platform(t, func(registry *gateway.Registry) { registry.Register(shared) })
-	if platform.Ready != nil {
-		t.Error("A2A platform should not define Ready so configuration refusals surface through Connect")
+	if platform.Ready == nil || platform.Lacks == nil || platform.Ready(cfg) || !strings.Contains(platform.Lacks(cfg), "Trusted agents") {
+		t.Error("A2A with a token and no trusted agent should report that it is not ready and name Trusted agents as what it lacks")
 	}
 	link, _ := gatewaytest.Link(t, cfg, platform)
 	_, err := platform.Connect(context.Background(), link)

@@ -1687,9 +1687,11 @@ func (x *Status) GetPause() *Pause {
 // Room event author.
 type Actor struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Author kind: "user", "member", "host", or "system".
+	// Author kind: "user" for a person, who writes the messages and the changes made to the room (its creation, a rename, settings,
+	// members and the disbanding), "member", "host", or "system" for a transfer of the room between icebaths.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	// Member ID, host installation ID, or "local" for the user here.
+	// Member ID, host installation ID, "local" for the user here, "chat:" and a digest for a chat sender who used /room, or "peer:" and
+	// the installation for the user of a peer icebath.
 	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
 	// Display name.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`

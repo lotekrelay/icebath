@@ -187,6 +187,11 @@ func Wrong(command, usage, why string) error {
 	return errors.New(usageMark + " /" + command + " usage: " + usage + "\n" + why)
 }
 
+// Misused reports whether said is the usage answer Answered gives a call that broke the command's usage, which shows no data.
+func Misused(said string) bool {
+	return strings.HasPrefix(said, usageMark)
+}
+
 // Answered converts usage errors prefixed with usageMark into normal command replies.
 func Answered(said string, err error) (string, error) {
 	if err != nil && strings.HasPrefix(err.Error(), usageMark) {

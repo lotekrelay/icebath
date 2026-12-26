@@ -96,6 +96,74 @@ func TestServicesAndVoiceReportChosenAndResolvedVoice(t *testing.T) {
 	}
 }
 
+// TestAServiceIsInUseOnlyOnceItCanRun verifies that a voice the profile picks and a wake engine the wake word picks read as in use
+// only while they can run, and the wake engine only while the wake word is on, so nothing is listed as in use and not installed at once.
+func TestAServiceIsInUseOnlyOnceItCanRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(dir)
+	t.Cleanup(func() { cfg.Close() })
+	pk := packages.New(cfg)
+	tm := terminal.New(cfg, nil)
+	providers := provider.New(cfg)
+	catalog := models.New(cfg, &providers.Registry)
+	ax := auxiliary.New(cfg, &providers.Registry, catalog, nil)
+	sp := speech.New(cfg, pk, tm, &providers.Registry, new(credentials.Registry), new(transport.Registry), ax, nil, new(tools.Registry))
+	t.Cleanup(func() { _ = sp.Close() })
+	pr := profile.New(cfg)
+	t.Cleanup(func() { _ = pr.Close() })
+	if err := os.MkdirAll(cfg.ProfileDir("default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	installed, voiced := false, false
+	sp.Register(speech.Services{
+		Speakers: []speech.Voice{{Name: "herald", Title: "Herald Voice", Local: true, Ready: func(*speech.Job) bool { return voiced }}},
+		Waking: []speech.Engine{{Name: "sherpa", Title: "Sherpa", Open: true,
+			Installed: func(*speech.Speech, map[string]string) bool { return installed }}},
+	})
+	vo := voice.New(sp, cfg, pr, nil)
+	t.Cleanup(func() { _ = vo.Close() })
+	srv := &service{config: cfg, speech: sp, profiles: pr, lives: map[string]*live{}, voice: vo}
+	for _, set := range []struct {
+		key   string
+		value any
+	}{{speechconfig.TTSProvider, "herald"}, {speechconfig.WakeEnabled, true}} {
+		if err := cfg.Set(set.key, set.value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func() (*speechv1.Service, *speechv1.WakeEngine) {
+		t.Helper()
+		listed, err := srv.Services(t.Context(), &speechv1.ServicesRequest{Profile: "default"})
+		if err != nil || len(listed.GetVoices()) != 1 || len(listed.GetEngines()) != 1 {
+			t.Fatalf("Services = %v, %v, want one voice and one wake engine", listed, err)
+		}
+		return listed.GetVoices()[0], listed.GetEngines()[0]
+	}
+	spoken, engine := look()
+	if spoken.GetInUse() || spoken.GetState() == speech.InUse || engine.GetInUse() || engine.GetState() != speech.NotInstalled {
+		t.Errorf("services that cannot run = voice %q in use %v, engine %q in use %v, want neither in use and the engine not installed",
+			spoken.GetState(), spoken.GetInUse(), engine.GetState(), engine.GetInUse())
+	}
+	installed, voiced = true, true
+	if spoken, engine = look(); !spoken.GetInUse() || spoken.GetState() != speech.InUse || !engine.GetInUse() || engine.GetState() != speech.InUse {
+		t.Errorf("services that run = voice %q in use %v, engine %q in use %v, want both in use", spoken.GetState(), spoken.GetInUse(),
+			engine.GetState(), engine.GetInUse())
+	}
+	if err := cfg.Set(speechconfig.WakeEnabled, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, engine = look(); engine.GetInUse() || engine.GetState() != speech.Ready {
+		t.Errorf("engine with the wake word off = %q in use %v, want it ready and not in use", engine.GetState(), engine.GetInUse())
+	}
+}
+
 func newTestService(t *testing.T) (*service, *config.Config, *speech.Speech, *profile.Profiles) {
 	t.Helper()
 	dir := t.TempDir()

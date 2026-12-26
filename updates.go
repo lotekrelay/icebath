@@ -38,6 +38,8 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/loops/v1/loopsv1connect"
 	nemorelayv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/nemorelay/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/nemorelay/v1/nemorelayv1connect"
+	relayv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/relay/v1"
+	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/relay/v1/relayv1connect"
 	securityguidancev1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/securityguidance/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/securityguidance/v1/securityguidancev1connect"
 	teamspipelinev1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/teamspipeline/v1"
@@ -198,6 +200,19 @@ func (c *Client) FollowNemoRelay(ctx context.Context, req *nemorelayv1.ProfileRe
 	relay := nemorelayv1connect.NewNemoRelayServiceClient(c.conn)
 	return wholeAnswers(ctx, Opens[nemorelayv1.ProfileRequest, nemorelayv1.StatusResponse](relay.Watch), req, each,
 		answerCourse[nemorelayv1.StatusResponse]{}, c.tracking(req.GetProfile(), opts))
+}
+
+// FollowRelay follows the relay for req's profile (or the window's profile when req leaves profile empty) via RelayService.Watch.
+// It invokes each with the relay status when the stream starts and whenever it changes: listener open or close, recorded or cleared
+// problems, startups, client additions, updates, removals, or requests, and relay setting changes. After a disconnect, the stream
+// reopens after a pause (or immediately on server move or profile switch), invoking each with the initial status only if it differs.
+// The follower stops when ctx ends, the client closes, or a final code arrives (FinalCodes).
+func (c *Client) FollowRelay(ctx context.Context, req *relayv1.StatusRequest, each func(*relayv1.StatusResponse),
+	opts FollowOptions) *Answers[relayv1.StatusResponse] {
+	req = orNew(req)
+	relay := relayv1connect.NewRelayServiceClient(c.conn)
+	return wholeAnswers(ctx, Opens[relayv1.StatusRequest, relayv1.StatusResponse](relay.Watch), req, each,
+		answerCourse[relayv1.StatusResponse]{}, c.tracking(req.GetProfile(), opts))
 }
 
 // FollowLangfuse follows the trace export to Langfuse of req's profile, the window's when req names none (LangfuseService.Watch). It hands

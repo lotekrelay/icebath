@@ -40,7 +40,8 @@ func Register(registry *slash.Slash, m *memory.Memory) {
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "memory", UiAction: slash.OpenView("memory"), Usage: usage, Help: "Review pending changes to the agent's notes",
-		Run: c.pending, Who: []slash.Who{
+		Run: c.pending, Shows: []string{"pending", "status", "services", "reset", "erase"},
+		ShowsNot: []string{"reset ... confirm ...", "erase ... confirm ..."}, Who: []slash.Who{
 			// Choosing a service needs what MemoryService.Setup needs.
 			{Verbs: []string{"setup *", "use *"}, Callers: slash.Clients, Grant: server.CanLower, Because: "can install programs and saves keys"},
 			{Verbs: []string{"reset ... confirm", "erase ... confirm"}, Callers: slash.Clients, Because: "erases notes for good"},
@@ -148,7 +149,9 @@ func origin(name string) string {
 	return "the agent"
 }
 
-// listed formats pending writes oldest first with IDs, summaries, origins, and relative timestamps.
+// listed formats pending writes oldest first with IDs, summaries, origins, and relative timestamps. It mentions the approval setting
+// only when the setting explains the list: changes that still wait after memory.write_approval was turned off. /memory approval tells
+// the state of the setting.
 func listed(cfg *config.Config) (string, error) {
 	queue := memory.PendingOf(cfg)
 	writes, err := queue.List()
@@ -158,9 +161,12 @@ func listed(cfg *config.Config) (string, error) {
 	if err := queue.Look(); err != nil {
 		log.Debug().Err(err).Msg("memory: failed to record pending approval view timestamp")
 	}
-	lines := []string{state(cfg), ""}
 	if len(writes) == 0 {
-		return strings.Join(append(lines, "No note changes are awaiting approval."), "\n"), nil
+		return "No note changes are awaiting approval.", nil
+	}
+	var lines []string
+	if !memoryconfig.Approval(cfg) {
+		lines = append(lines, "These changes wait from before memory.write_approval was turned off. New note changes apply right away.", "")
 	}
 	lines = append(lines, fmt.Sprintf("**%s pending:**", strs.Count(len(writes), "change")))
 	for _, w := range writes {

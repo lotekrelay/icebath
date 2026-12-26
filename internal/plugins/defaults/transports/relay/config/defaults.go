@@ -18,7 +18,7 @@ func Register(cfg *config.Config) {
 		Domain: &config.Domain{
 			Domain:  "relay",
 			Service: relayv1connect.RelayServiceName,
-			RPCs:    []string{"Status", "AddClient", "RenewClient", "UpdateClient", "RemoveClient", "Models"},
+			RPCs:    []string{"Status", "AddClient", "RenewClient", "UpdateClient", "RemoveClient", "Models", "Watch"},
 			Label:   "Relay",
 		},
 		Settings: []config.Setting{
@@ -28,11 +28,10 @@ func Register(cfg *config.Config) {
 			{Key: Providers, Title: "Available providers", About: "Providers available through the relay.", Default: []string{},
 				Empty: true, Picks: providerconfig.PickProvider, Entry: &config.Entry{Noun: "provider"}},
 			{Key: Address, Title: "Address", About: "Local address and port for relay requests.",
-				Help: "Addresses starting with 127 are accessible only from this computer.", Default: DefaultAddress,
-				Apply: config.Restart, Advanced: true},
+				Help: "Addresses starting with 127 are accessible only from this computer.", Default: DefaultAddress, Advanced: true},
 			{Key: Remote, Title: "Remote access", About: "Allow the relay to listen on a network-accessible address.", Default: false,
-				Help:  "Every request requires a key. Without TLS, keys are sent unencrypted. Enable only on a trusted network.",
-				Apply: config.Restart, Advanced: true},
+				Help:     "Every request requires a key. Without TLS, keys are sent unencrypted. Enable only on a trusted network.",
+				Advanced: true},
 		},
 	}})
 }

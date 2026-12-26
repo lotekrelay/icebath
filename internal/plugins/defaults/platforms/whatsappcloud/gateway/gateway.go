@@ -113,7 +113,8 @@ func Register(registry *gateway.Registry) {
 			return strings.TrimSpace(cfg.GetString(cloudconfig.AccessToken)) != "" &&
 				strings.TrimSpace(cfg.GetString(cloudconfig.PhoneNumberID)) != ""
 		},
-		Connect: connect,
+		Requires: []string{cloudconfig.AccessToken, cloudconfig.PhoneNumberID},
+		Connect:  connect,
 	})
 }
 

@@ -47,8 +47,9 @@ type Automation struct {
 
 // Automating is implemented by registrants that keep automations on sessions.
 type Automating interface {
-	// Automations returns the automations session carries, in a stable order.
-	Automations(ctx context.Context, cfg *config.Config, session string) ([]Automation, error)
+	// Automations returns the automations session carries, in a stable order, and when the registrant last stored a change to them: one
+	// was set, paused, resumed, stopped, ran or was removed. The time is zero when the registrant recorded no change.
+	Automations(ctx context.Context, cfg *config.Config, session string) ([]Automation, time.Time, error)
 	// Automate applies action to the automation of kind on session and returns the text that confirms it. It returns
 	// ErrNoAutomation when the registrant keeps no automation of that kind.
 	Automate(ctx context.Context, cfg *config.Config, session, kind, action string) (string, error)
@@ -57,21 +58,26 @@ type Automating interface {
 // ErrNoAutomation reports that no registrant keeps an automation of the requested kind.
 var ErrNoAutomation = errors.New("No automation of that kind is available.")
 
-// Automations returns the automations every registrant keeps on session, in registration order.
-func (r *Registry) Automations(ctx context.Context, cfg *config.Config, session string) ([]Automation, error) {
+// Automations returns the automations every registrant keeps on session, in registration order, and the latest time any registrant
+// stored a change to them, a removal included, or zero when none recorded one.
+func (r *Registry) Automations(ctx context.Context, cfg *config.Config, session string) ([]Automation, time.Time, error) {
 	var out []Automation
+	var changed time.Time
 	for _, registrant := range r.registrants {
 		automating, ok := registrant.(Automating)
 		if !ok {
 			continue
 		}
-		kept, err := automating.Automations(ctx, cfg, session)
+		kept, at, err := automating.Automations(ctx, cfg, session)
 		if err != nil {
-			return nil, err
+			return nil, time.Time{}, err
 		}
 		out = append(out, kept...)
+		if at.After(changed) {
+			changed = at
+		}
 	}
-	return out, nil
+	return out, changed, nil
 }
 
 // Automate applies action to the automation of kind on session through the first registrant that keeps that kind, and returns the

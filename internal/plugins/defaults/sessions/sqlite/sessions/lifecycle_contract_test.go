@@ -114,7 +114,7 @@ func TestSessionsContractDeleteEmptyLeavesABusySession(t *testing.T) {
 	if err := st.deleteEmpty(ctx, &sessionsv1.MaintainRequest{}, progress); err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 1 || !strings.Contains(lines[0], "Deleted 1 empty ended session") {
+	if len(lines) != 1 || !strings.Contains(lines[0], "Deleted 1 ended session without messages") {
 		t.Errorf("deleteEmpty output = %q, want 1 deleted session", lines)
 	}
 	lifecycleGone(t, st, "sessions-swept-idle", "deleteEmpty")

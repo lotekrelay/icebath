@@ -73,7 +73,8 @@ func (s *service) list(ctx context.Context, cfg *config.Config) *setupv1.ChatApp
 	response := &setupv1.ChatAppsResponse{Notices: notices, Signature: s.apps.Signature(cfg, apps, offers, notices)}
 	for _, app := range apps {
 		response.Apps = append(response.Apps, &setupv1.ChatApp{Name: app.Name, Title: app.Title, About: app.About, Status: app.Status,
-			Enabled: app.Enabled, Ready: app.Ready, Home: app.Home, Settings: app.Settings, Connection: app.Connection, Problem: app.Problem})
+			Enabled: app.Enabled, Ready: app.Ready, Missing: app.Missing, Links: app.Links, Home: app.Home, Settings: app.Settings,
+			Connection: app.Connection, Problem: app.Problem})
 	}
 	for _, offer := range offers {
 		response.Catalog = append(response.Catalog, &setupv1.CatalogApp{Name: offer.Name, Title: offer.Title, Badge: offer.Badge,

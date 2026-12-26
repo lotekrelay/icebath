@@ -53,6 +53,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			LocalOnly:   true,
 			Sessionless: true,
 			UiAction:    slash.OpenView("pet"),
+			Shows:       []string{"status", "info", "list", "index", "gallery", "browse", "all"},
 		},
 		{
 			Name:        "hatch",
@@ -63,6 +64,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			LocalOnly:   true,
 			Sessionless: true,
 			UiAction:    slash.OpenView("hatch"),
+			Shows:       []string{"status"},
 		},
 	}
 }
@@ -237,7 +239,7 @@ func (c commands) index(ctx context.Context, cfg *config.Config, words string) (
 	query := strings.ToLower(strings.TrimSpace(words))
 	var lines []string
 	matched := 0
-	for _, e := range entries {
+	for _, e := range pet.Listed(entries) {
 		if query != "" && !strings.Contains(strings.ToLower(e.Name), query) && !strings.Contains(strings.ToLower(e.Title), query) {
 			continue
 		}
@@ -437,6 +439,8 @@ func (c commands) hatch(ctx context.Context, call *slash.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Hatching runs asynchronously, so open the hatch view to show progress and generated appearances.
+	call.Open(slash.OpenView("hatch"))
 	return it.Said() + " /hatch status follows it.", nil
 }
 
@@ -446,7 +450,7 @@ func isNumber(text string) bool {
 	return err == nil && strings.Trim(text, "0123456789") == ""
 }
 
-// newestOf returns the newest hatch that has not ended among hatches, ordered newest first, or the newest of all when every one ended.
+// newestOf returns the newest active hatch from hatches (ordered newest first), or the newest completed hatch if all have ended.
 func newestOf(hatches []hatchery.Hatch) *hatchery.Hatch {
 	for i := range hatches {
 		if !hatches[i].Ended() {

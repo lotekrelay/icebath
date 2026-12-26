@@ -37,7 +37,9 @@ func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "reload-mcp", Aliases: []string{"reload_mcp"}, Usage: "[now]", Help: "Reconnect this session's MCP servers", Run: c.reload},
 		{Name: "mcp-events", UiAction: slash.OpenView("mcp-events"), Usage: eventsUsage, Help: "List MCP server event subscriptions, or pause, resume, remove, or forget them", Run: c.events},
 		{Name: "mcp", Aliases: []string{"mcp-servers"}, UiAction: slash.OpenView("mcp"), Sessionless: true, Usage: serversUsage,
-			Help: "List, add, change, test and sign in to MCP servers, and serve MCP to other programs", Run: c.servers, Who: []slash.Who{
+			Help: "List, add, change, test and sign in to MCP servers, and serve MCP to other programs", Run: c.servers,
+			Shows:    []string{"list", "show", "test", "tools", "catalog", "values", "serve"},
+			ShowsNot: []string{"tools * ... on ...", "tools * ... off ...", "serve on ...", "serve off ..."}, Who: []slash.Who{
 				// A chat app may list, show and test servers, but only an icebath client turns servers on or off, adds, changes or
 				// removes them, signs in or out, sets a value or serves MCP, and what lowers a protection holds the caller as McpService does.
 				{Verbs: []string{"on", "sign-in", "sign-in-all", "add", "install", "connect", "value * *", "tools * ... on", "serve on"},

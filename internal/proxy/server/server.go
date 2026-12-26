@@ -26,6 +26,40 @@ type Verbs struct {
 	runner *runner.Runner
 }
 
+// Voice is how the sign-in proxy actions tell a person what to do next.
+type Voice int
+
+const (
+	// Plain says it in words that hold in any client, for SignInProxyService.
+	Plain Voice = iota
+	// Slashed gives the slash commands that do it, for /signin-proxy.
+	Slashed
+)
+
+// start says what turns the proxy on.
+func (w Voice) start() string {
+	if w == Slashed {
+		return "Start it with /" + proxyconfig.Name + " start."
+	}
+	return "Start it to let apps use your provider sign-in."
+}
+
+// signIn says where to sign in to the provider labelled label.
+func (w Voice) signIn(label string) string {
+	if w == Slashed {
+		return "Sign in to " + label + " in /providers."
+	}
+	return proxy.SignIn(label)
+}
+
+// key says where to see the access key.
+func (w Voice) key() string {
+	if w == Slashed {
+		return "Run /" + proxyconfig.Name + " status from a client on this computer to view it."
+	}
+	return "Your icebath client on this computer shows it."
+}
+
 type service struct {
 	config *config.Config
 	verbs  *Verbs
@@ -89,7 +123,7 @@ func (s *service) Start(ctx context.Context, request *proxyv1.StartRequest) (*pr
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "Turning the sign-in proxy on needs the user to confirm "+
 			"this first: "+proxyconfig.Notice)
 	}
-	lines, err := s.verbs.Start(cfg, request.GetUpstream())
+	lines, err := s.verbs.Start(cfg, request.GetUpstream(), Plain)
 	if err != nil {
 		return nil, refuse(err)
 	}
@@ -113,7 +147,7 @@ func (s *service) Choose(ctx context.Context, request *proxyv1.ChooseRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	lines, err := s.verbs.Choose(cfg, request.GetUpstream())
+	lines, err := s.verbs.Choose(cfg, request.GetUpstream(), Plain)
 	if err != nil {
 		return nil, refuse(err)
 	}
@@ -147,8 +181,8 @@ func (v *Verbs) Check(name string) (string, error) {
 	return "", fmt.Errorf("No upstream is called %q. Choose %s.", name, strs.Or(append([]string{proxyconfig.Automatic}, names...)))
 }
 
-// Choose saves the upstream forwarded requests carry and says what it chose.
-func (v *Verbs) Choose(cfg *config.Config, name string) ([]string, error) {
+// Choose saves the upstream forwarded requests carry and says what it chose, telling what to do next in voice w.
+func (v *Verbs) Choose(cfg *config.Config, name string, w Voice) ([]string, error) {
 	name, err := v.Check(name)
 	if err != nil {
 		return nil, err
@@ -159,14 +193,14 @@ func (v *Verbs) Choose(cfg *config.Config, name string) ([]string, error) {
 	standing := v.proxy.Standing(cfg)
 	said := "The sign-in proxy forwards with " + standing.Upstream.Title + "."
 	if !standing.On {
-		said += " Turn it on with /" + proxyconfig.Name + " start."
+		said += " The proxy is off. " + w.start()
 	}
-	return []string{said + v.unready(cfg, standing.Upstream)}, nil
+	return []string{said + v.unready(cfg, standing.Upstream, w)}, nil
 }
 
 // Start turns the proxy on, choosing the upstream called name first when name is not empty, brings its service back when it was stopped,
-// and says where apps reach it, with the access key a non-loopback address requires.
-func (v *Verbs) Start(cfg *config.Config, name string) ([]string, error) {
+// and says where apps reach it, with the access key a non-loopback address requires, telling what to do next in voice w.
+func (v *Verbs) Start(cfg *config.Config, name string, w Voice) ([]string, error) {
 	if name != "" {
 		chosen, err := v.Check(name)
 		if err != nil {
@@ -198,12 +232,21 @@ func (v *Verbs) Start(cfg *config.Config, name string) ([]string, error) {
 		if standing.Key != "" {
 			authHint = "Send access key " + standing.Key + " as Authorization: Bearer <key> or X-Api-Key: <key>."
 		} else {
-			authHint = "An access key will be generated in " + proxyconfig.KeyVariable + " when the proxy opens. Run /" +
-				proxyconfig.Name + " status to view it."
+			authHint = "An access key is generated in " + proxyconfig.KeyVariable + " when the proxy opens."
+			if key := w.key(); key != "" {
+				authHint += " " + key
+			}
 		}
 	}
-	return []string{"The sign-in proxy will listen at " + BaseURL(standing.Address) + " within a few seconds and forward with " +
-		standing.Upstream.Title + ". " + authHint + v.unready(cfg, standing.Upstream), proxyconfig.Notice}, nil
+	parts := []string{"The sign-in proxy will listen at " + BaseURL(standing.Address) + " within a few seconds and forward with " +
+		standing.Upstream.Title + "."}
+	if authHint != "" {
+		parts = append(parts, authHint)
+	}
+	if need := strings.TrimSpace(v.unready(cfg, standing.Upstream, w)); need != "" {
+		parts = append(parts, need)
+	}
+	return []string{strings.Join(parts, " "), proxyconfig.Notice}, nil
 }
 
 // Stop turns the proxy off.
@@ -219,19 +262,19 @@ func BaseURL(address string) string {
 	return "http://" + address + "/v1"
 }
 
-// remedy tells the user how to make offer ready, or "" when it is.
+// remedy tells the user how to make offer ready, in words that hold in any client, or "" when it is.
 func remedy(offer proxy.Offer) string {
 	if offer.Ready {
 		return ""
 	}
-	return "Sign in to " + offer.Label + " in /providers."
+	return proxy.SignIn(offer.Label)
 }
 
-// unready returns a leading-space prompt to sign in when upstream is not ready, or "".
-func (v *Verbs) unready(cfg *config.Config, upstream proxy.Upstream) string {
+// unready returns a leading-space prompt in voice w to sign in when upstream is not ready, or "".
+func (v *Verbs) unready(cfg *config.Config, upstream proxy.Upstream, w Voice) string {
 	for _, offer := range v.proxy.Offers(cfg) {
 		if offer.Name == upstream.Name && !offer.Ready {
-			return " Sign in to " + offer.Label + " in /providers first."
+			return " " + upstream.Title + " has no ready sign-in yet. " + w.signIn(offer.Label)
 		}
 	}
 	return ""
@@ -252,7 +295,7 @@ func (v *Verbs) Status(cfg *config.Config, reveal bool) *proxyv1.StatusResponse 
 	response := &proxyv1.StatusResponse{Enabled: standing.On, Listening: standing.Listening, Here: standing.Here, Local: standing.Local,
 		Address: standing.Address, BaseUrl: BaseURL(standing.Address), Upstream: upstreamOf(standing.Upstream), Problem: standing.Problem,
 		KeyVariable: proxyconfig.KeyVariable, Keyed: !standing.Local && standing.Key != "", Notice: proxyconfig.Notice,
-		Lines: v.Lines(cfg, reveal)}
+		Lines: v.Lines(cfg, reveal, Plain)}
 	if reveal {
 		response.Key = standing.Key
 	}
@@ -266,25 +309,26 @@ func (v *Verbs) Status(cfg *config.Config, reveal bool) *proxyv1.StatusResponse 
 	return response
 }
 
-// Lines words the profile's proxy and every upstream it can forward to, with the access key itself when reveal is true.
-func (v *Verbs) Lines(cfg *config.Config, reveal bool) []string {
+// Lines words the profile's proxy and every upstream it can forward to, with the access key itself when reveal is true, telling what to
+// do next in voice w: in sentences for Plain, and for Slashed as a list of upstreams, each under its name for /signin-proxy upstream.
+func (v *Verbs) Lines(cfg *config.Config, reveal bool, w Voice) []string {
 	standing := v.proxy.Standing(cfg)
 	var lines []string
 	switch {
 	case !standing.On:
-		lines = append(lines, "The sign-in proxy is off. Start it with /"+proxyconfig.Name+" start.")
+		lines = append(lines, "The sign-in proxy is off. "+w.start())
 	case standing.Listening:
 		lines = append(lines, "The sign-in proxy listens at "+BaseURL(standing.Address)+" and forwards with "+standing.Upstream.Title+".")
 		if !standing.Local {
 			switch {
 			case standing.Key != "" && reveal:
-				lines = append(lines, "Access key ("+proxyconfig.KeyVariable+"): "+standing.Key,
-					"Send it as Authorization: Bearer <key> or X-Api-Key: <key>.")
+				lines = append(lines, "The access key in "+proxyconfig.KeyVariable+" is "+standing.Key+". Send it as Authorization: Bearer "+
+					"<key> or X-Api-Key: <key>.")
 			case standing.Key != "":
-				lines = append(lines, "Protected by access key "+proxyconfig.KeyVariable+" (run /"+proxyconfig.Name+
-					" status from a client on this computer to view it).")
+				lines = append(lines, "Requests from other computers need the access key in "+proxyconfig.KeyVariable+". "+w.key())
 			default:
-				lines = append(lines, "Non-loopback requests require an access key ("+proxyconfig.KeyVariable+"), generated when the proxy opens.")
+				lines = append(lines, "Requests from other computers need an access key, which the proxy generates in "+proxyconfig.KeyVariable+
+					" when it opens.")
 			}
 		}
 		if standing.Problem != "" {
@@ -298,6 +342,14 @@ func (v *Verbs) Lines(cfg *config.Config, reveal bool) []string {
 		lines = append(lines, "No provider offers a sign-in the proxy can use.")
 	}
 	for _, offer := range offers {
+		lines = append(lines, w.offer(offer, standing.On && offer.Name == standing.Upstream.Name))
+	}
+	return append(lines, proxyconfig.Notice)
+}
+
+// offer words one upstream the proxy can forward to in voice w, saying so when it is the upstream in use.
+func (w Voice) offer(offer proxy.Offer, used bool) string {
+	if w == Slashed {
 		line := "- " + offer.Name + ": " + offer.Title
 		switch {
 		case !offer.Ready:
@@ -307,10 +359,22 @@ func (v *Verbs) Lines(cfg *config.Config, reveal bool) []string {
 		default:
 			line += ", ready"
 		}
-		if standing.On && offer.Name == standing.Upstream.Name {
+		if used {
 			line += " (in use)"
 		}
-		lines = append(lines, line)
+		return line
 	}
-	return append(lines, proxyconfig.Notice)
+	line := offer.Title + " (" + offer.Name + ")"
+	switch {
+	case !offer.Ready:
+		line += " needs a sign-in. " + proxy.SignIn(offer.Label)
+	case !offer.Expires.IsZero():
+		line += " is ready, and its current token is valid until " + offer.Expires.Local().Format(time.DateTime) + "."
+	default:
+		line += " is ready."
+	}
+	if used {
+		line += " The proxy forwards with it."
+	}
+	return line
 }

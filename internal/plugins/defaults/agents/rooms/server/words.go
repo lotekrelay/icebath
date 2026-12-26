@@ -173,6 +173,17 @@ func unknown(word string) (string, bool, error) {
 	return wrong(Usage, fmt.Sprintf("Unknown command %s. Run /rooms help to list commands.", strs.Typed(word)))
 }
 
+// Reading lists read-only /rooms subcommands and their aliases. These are allowed for restricted chat senders and only display room state.
+func (v *Verbs) Reading() []string {
+	var out []string
+	for _, found := range v.catalog() {
+		if found.reads {
+			out = append(out, append([]string{found.name}, found.aliases...)...)
+		}
+	}
+	return out
+}
+
 // find looks up a subcommand by name or alias (case-insensitive).
 func (v *Verbs) find(word string) (verb, bool) {
 	word = strings.ToLower(word)

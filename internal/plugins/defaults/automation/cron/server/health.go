@@ -16,6 +16,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -752,14 +753,14 @@ func probeStore(dir string) error {
 	return probe.Close()
 }
 
-// StoreWords formats a store report for status and notices.
-func StoreWords(report StoreReport) string {
+// StoreWords formats a store report for status and notices, with its time in said's words.
+func StoreWords(said *lang.Language, report StoreReport) string {
 	if report.Writable {
 		return "accepts writes"
 	}
 	words := "cannot be written: " + report.Error
 	if !report.Since.IsZero() {
-		words += fmt.Sprintf(" Since %s.", report.Since.Local().Format(time.DateTime))
+		words += " Since " + said.When(report.Since.Local()) + "."
 	}
 	if report.Skipped > 0 {
 		words += " " + strs.Count(report.Skipped, "run") + " held."

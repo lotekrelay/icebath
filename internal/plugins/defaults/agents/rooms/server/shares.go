@@ -205,6 +205,8 @@ func (v *Verbs) replay(ctx context.Context, from From, found room.Room, op room.
 	if err := json.Unmarshal(op.Params, &change); err != nil {
 		return err
 	}
+	// The change keeps the chat sender who queued it on the replica.
+	ctx = tools.WithAuthor(ctx, change.By)
 	var err error
 	switch op.Op {
 	case room.OpRename:

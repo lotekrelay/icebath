@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -161,16 +162,45 @@ func head[T any](list []T, n int) []T {
 
 // dedupe removes duplicate identifiers while preserving order and keeping the highest-trust entry.
 func dedupe(results []Meta) []Meta {
+	return distinct(results, false)
+}
+
+// oneEach keeps one entry for each skill that a search or a browse lists, preserving order and keeping the highest-trust entry. Two
+// entries are one skill when they have the same identifier, or when two registries index the same GitHub repository, skill folder and
+// name: skills.sh keys a skill by its folder, and GitHub by the path to it. The index keeps both entries (dedupe), since a skill
+// installed from either registry is looked up by its installed identifier.
+func oneEach(results []Meta) []Meta {
+	return distinct(results, true)
+}
+
+// distinct keeps the first entry for each skill, or a later entry with higher trust in its place. With folders, an entry with the
+// repository, skill folder and name of an earlier entry is the same skill too.
+func distinct(results []Meta, folders bool) []Meta {
 	at := map[string]int{}
 	var out []Meta
 	for _, m := range results {
-		i, seen := at[m.Identifier]
+		keys := []string{"id\x00" + m.Identifier}
+		if folder := path.Base(strings.Trim(m.Path, "/")); folders && m.Repo != "" && folder != "." && folder != "/" {
+			keys = append(keys, "repo\x00"+strings.ToLower(m.Repo)+"\x00"+strings.ToLower(folder)+"\x00"+strings.ToLower(m.Name))
+		}
+		var i int
+		var seen bool
+		for _, key := range keys {
+			if i, seen = at[key]; seen {
+				break
+			}
+		}
 		switch {
 		case !seen:
-			at[m.Identifier] = len(out)
+			i = len(out)
 			out = append(out, m)
 		case rank(m.Trust) > rank(out[i].Trust):
 			out[i] = m
+		}
+		for _, key := range keys {
+			if _, taken := at[key]; !taken {
+				at[key] = i
+			}
 		}
 	}
 	return out
@@ -366,7 +396,7 @@ func (r *run) unified(ctx context.Context, sources []Source, query, filter strin
 func (r *run) searched(ctx context.Context, sources []Source, query, filter string) *gathered {
 	began := time.Now()
 	got := r.parallel(ctx, sources, query, nil, filter, 30*time.Second, nil)
-	results := dedupe(got.results)
+	results := oneEach(got.results)
 	slices.SortStableFunc(results, func(a, b Meta) int { return rank(b.Trust) - rank(a.Trust) })
 	return listOf(results, got, began)
 }
@@ -388,7 +418,7 @@ type Page struct {
 	Skills []Meta
 	// Current 1-based page number and total page count.
 	Page, Pages int
-	// Total skill count and 0-based start offset of this page.
+	// Total skill count, and the 1-based position of the first skill on this page in the whole list, or 0 when the page is empty.
 	Total, Start int
 	// Count of official built-in skills across the full list.
 	Official int
@@ -407,7 +437,7 @@ func (r *run) browsed(ctx context.Context, sources []Source, filter string, samp
 		limits = sampleLimits()
 	}
 	got := r.parallel(ctx, sources, "", limits, filter, 30*time.Second, done)
-	all := dedupe(got.results)
+	all := oneEach(got.results)
 	slices.SortStableFunc(all, func(a, b Meta) int {
 		if d := rank(b.Trust) - rank(a.Trust); d != 0 {
 			return d
@@ -474,10 +504,10 @@ func (g *gathered) page(page, size int) Page {
 	pages := max(1, (len(g.skills)+size-1)/size)
 	page = max(1, min(page, pages))
 	start := (page - 1) * size
-	out := Page{Page: page, Pages: pages, Total: len(g.skills), Start: start, Counts: slices.Clone(g.counts), TimedOut: slices.Clone(g.timedOut),
+	out := Page{Page: page, Pages: pages, Total: len(g.skills), Counts: slices.Clone(g.counts), TimedOut: slices.Clone(g.timedOut),
 		Official: g.official}
 	if start < len(g.skills) {
-		out.Skills = slices.Clone(g.skills[start:min(len(g.skills), start+size)])
+		out.Skills, out.Start = slices.Clone(g.skills[start:min(len(g.skills), start+size)]), start+1
 	}
 	return out
 }

@@ -74,7 +74,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(teamsconfig.ClientID)) != "" && strings.TrimSpace(cfg.GetString(teamsconfig.ClientSecret)) != ""
 		},
-		Connect: connect,
+		Requires: []string{teamsconfig.ClientID, teamsconfig.ClientSecret},
+		Connect:  connect,
 		// Expose the app credentials so Microsoft Graph integrations can reuse them when tenant permissions allow.
 		SignIn: func(cfg *config.Config) (gateway.SignIn, bool) {
 			client, secret := strings.TrimSpace(cfg.GetString(teamsconfig.ClientID)), strings.TrimSpace(cfg.GetString(teamsconfig.ClientSecret))

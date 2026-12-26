@@ -437,17 +437,33 @@ func npmBionic(b *Build, archive string) error {
 	return nil
 }
 
-// git defines PortableGit for Windows (POSIX platforms use system git).
+// gitLacking says how a person installs the git that icebath runs from the computer itself: the Command Line Tools on macOS, or the
+// computer's package manager.
+func gitLacking() string {
+	if runtime.GOOS == "darwin" {
+		return "Install the Command Line Tools with xcode-select --install, which include git."
+	}
+	names := map[string]string{}
+	for _, manager := range []string{"apt-get", "dnf", "yum", "zypper", "pacman", "apk", "pkg"} {
+		names[manager] = Git
+	}
+	if installer, ok := proc.Installs(names); ok {
+		return "Install it with " + installer.Command() + "."
+	}
+	return "Install git with this computer's package manager."
+}
+
+// git defines PortableGit for Windows. Every other computer runs its own git, which icebath finds on PATH.
 func git(pin Pin) Package {
-	gaps := map[string]string{}
+	system := []string{Android}
 	for _, target := range Targets {
 		if !strings.HasPrefix(target, "win32") {
-			gaps[target] = "icebath uses system git"
+			system = append(system, target)
 		}
 	}
 	return Package{
-		Name: Git, About: "Tracks changes for checkpoints and worktrees", Feature: "Code", Optional: true, Gaps: gaps, Pin: pin, Nested: true,
-		Binary: map[string]string{"win32": "cmd/git.exe"},
+		Name: Git, About: "Tracks changes for checkpoints and worktrees", Feature: "Code", Optional: true, System: system, Pin: pin,
+		Nested: true, Lacking: gitLacking, Binary: map[string]string{"win32": "cmd/git.exe"},
 		URLs: func(version, target string) ([]string, error) {
 			tag, build, ok := strings.Cut(version, "+")
 			if !ok {

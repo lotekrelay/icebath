@@ -30,7 +30,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 	if ask.Depth != status.Brief {
 		stops := r.pause.Stops()
 		for _, stop := range stops {
-			row.Rows = append(row.Rows, status.Row{Label: strs.Capital(stop.Scope()), Value: "Paused " + stop.Since(), Mark: status.Warn})
+			row.Rows = append(row.Rows, status.Row{Label: stop.Label(), Value: "Paused " + stop.Since(), Mark: status.Warn})
 		}
 		for _, hold := range r.pause.Holds(ask.Config) {
 			if !paused && len(stops) == 0 && hold.Waiting == 0 {

@@ -87,7 +87,9 @@ service McpService {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = IDEMPOTENT;
   }
-  // Saves a value a server's settings reference as ${NAME}, or clears it when the value is empty.
+  // Saves a value a server's settings reference as ${NAME}, the way a secret setting is saved: in the profile's keys file, with a
+  // reference to it in tools.mcp.values, so the settings file keeps only the reference. An empty value clears it, and takes it out of the
+  // keys file when nothing else reads it there.
   rpc SetValue(SetValueRequest) returns (SetValueResponse) {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = IDEMPOTENT;
@@ -299,7 +301,8 @@ message EnvSpec {
   string prompt = 2;
   // True when the entry cannot run without it.
   bool required = 3;
-  // True when the value is a secret, saved with the profile's MCP values rather than written into the server's settings.
+  // True when the value is a secret, saved in the profile's keys file the way SetValue saves a value, rather than written into the
+  // server's settings.
   bool secret = 4;
   // Value offered when the person gives none.
   string default = 5;
@@ -339,7 +342,8 @@ message Server {
   repeated string exclude = 17;
   // How it signs in: "oauth", "header" or empty.
   string auth = 18;
-  // Its settings as JSON, secrets masked.
+  // Its settings as JSON, secrets masked, with args a list of the arguments, one item per argument, also when the settings file holds
+  // them as one line of text.
   string settings = 19;
   // Model requests and questions it made, by outcome.
   map<string, int32> sampling = 20;
@@ -763,8 +767,8 @@ message AddRequest {
   string auth = 8;
   // Bearer token for an address that asks for one. Empty reuses a token saved for a server of this name before.
   string token = 9;
-  // Values a catalog entry asks for, by variable name. Secret ones are saved with the profile's MCP values, the others are written into
-  // the server's settings.
+  // Values a catalog entry asks for, by variable name. Secret ones are saved in the profile's keys file the way SetValue saves a value,
+  // and the others are written into the server's settings.
   map<string, string> values = 10;
   // Seconds the probe of an address may take. 0 is 15 seconds.
   double connect_timeout = 11;

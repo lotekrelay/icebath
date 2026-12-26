@@ -189,8 +189,9 @@ func declare() []field {
 	add(local, "",
 		config.Setting{Key: Command, Title: "Command", About: "The program that starts the server on the server's computer.", Default: "",
 			Path: &config.Path{Kind: config.PathProgram}},
-		config.Setting{Key: Args, Title: "Arguments", About: "Arguments passed to the server command.", Help: "Use shell quoting.",
-			Default: ""},
+		config.Setting{Key: Args, Title: "Arguments", About: "Arguments passed to the server command.",
+			Help:    "Each item is one argument and may contain spaces. One line of text is split the way a shell splits it.",
+			Default: []string{}, Ordered: true, Split: config.SplitArgs, Entry: &config.Entry{Noun: "argument"}},
 		config.Setting{Key: Env, Title: "Variables", About: "Environment variables passed to the command.", Default: map[string]any{},
 			Entry: &config.Entry{Noun: "variable", Fields: []config.Setting{
 				{Title: "Value", Help: "Use ${NAME} to reference a saved value.", Default: "", Secret: true, Supplies: supply},

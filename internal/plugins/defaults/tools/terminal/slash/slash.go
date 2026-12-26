@@ -32,7 +32,8 @@ func Register(registry *slash.Registry, stores *sessions.Registry, host *termina
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
-		{Name: "processes", UiAction: slash.OpenView("processes"), Aliases: []string{"ps"}, Usage: "[id|kill <id>]", Help: "See and stop background processes", Run: c.processes},
+		{Name: "processes", UiAction: slash.OpenView("processes"), Aliases: []string{"ps"}, Usage: "[id|kill <id>]", Help: "See and stop background processes",
+			Run: c.processes, Shows: []string{"*"}, ShowsNot: []string{"kill ..."}},
 		{Name: "stop", Help: "Stop this session's processes and subagents", Run: c.stop, Steers: true},
 	}
 }

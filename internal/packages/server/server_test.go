@@ -254,7 +254,7 @@ func TestTheStreamTypesTheRun(t *testing.T) {
 
 // TestActionsFollowTheProgramsState verifies what a person can do to a program in each state, the rules a screen once kept: a required
 // program or one another needs is never removable, a Python set has no pin, a reset appears only when the pin moved off the build's, a
-// kept file is checked and removed, and an unavailable program offers nothing.
+// kept file is checked and removed, and an unavailable program and a program the computer itself has offer nothing.
 func TestActionsFollowTheProgramsState(t *testing.T) {
 	verbs := func(p packages.Program) []string {
 		var out []string
@@ -279,6 +279,7 @@ func TestActionsFollowTheProgramsState(t *testing.T) {
 		{"a kept tokenizer", packages.Program{Name: "tokenizer:a", Title: "Tokenizer", Standing: packages.Current, Kept: true},
 			[]string{"check", "remove"}},
 		{"an unavailable program", packages.Program{Name: "cua-driver", Standing: packages.Unsupported}, nil},
+		{"a program this computer has", packages.Program{Name: "git", Standing: packages.FromSystem, System: "/usr/bin/git"}, nil},
 	} {
 		if got := verbs(c.program); !slices.Equal(got, c.want) {
 			t.Errorf("Actions(%s) = %v, want %v", c.name, got, c.want)
@@ -288,10 +289,19 @@ func TestActionsFollowTheProgramsState(t *testing.T) {
 	if !strings.Contains(shared.About, "keep it for other profiles") || shared.Confirm == "" {
 		t.Errorf("removing a shared default = %+v, want it kept for the other profiles", shared)
 	}
-	if note := Note(packages.Program{Name: "node", Standing: packages.Broken}); !strings.Contains(note, "/programs check node") {
-		t.Errorf("Note(broken node) = %q, want the verb that repairs it", note)
+	// A note is said to every client, so it says the action in words, without a slash command.
+	if note := Note(packages.Program{Name: "node", Standing: packages.Broken}); note != "The installation is broken. Run a check to repair it." {
+		t.Errorf("Note(broken node) = %q, want the action that repairs it", note)
 	}
-	if note := Note(packages.Program{Name: "node", Standing: packages.Absent}); !strings.Contains(note, "/programs pin node <version>") {
-		t.Errorf("Note(unpinned node) = %q, want the verb that pins it", note)
+	if note := Note(packages.Program{Name: "node", Standing: packages.Absent}); note != "No version is pinned. Pin a version to install it." {
+		t.Errorf("Note(unpinned node) = %q, want the action that pins it", note)
+	}
+	if note := Note(packages.Program{Name: "git", Standing: packages.FromSystem, System: "/usr/bin/git"}); note != "" {
+		t.Errorf("Note(git this computer has) = %q, want nothing to do", note)
+	}
+	lacking := "Install git with this computer's package manager."
+	if note := Note(packages.Program{Name: "git", Standing: packages.FromSystem, Lacking: lacking}); note !=
+		"This computer does not have git, and icebath does not install its own copy. "+lacking {
+		t.Errorf("Note(git this computer lacks) = %q, want how to install it", note)
 	}
 }

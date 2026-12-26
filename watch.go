@@ -21,6 +21,8 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/browser/v1/browserv1connect"
 	mcpv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/mcp/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/mcp/v1/mcpv1connect"
+	skillsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/skills/v1"
+	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/skills/v1/skillsv1connect"
 	sessionsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/sessions/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/sessions/v1/sessionsv1connect"
 	speechv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/speech/v1"
@@ -1195,6 +1197,109 @@ func (w *SudoFollower) settled(id string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	at := slices.IndexFunc(w.pending, func(held *terminalv1.SudoAsk) bool { return held.GetId() == id })
+	if at < 0 {
+		return false
+	}
+	w.pending = slices.Delete(slices.Clone(w.pending), at, at+1)
+	return true
+}
+
+// SecretsFollower follows the skill secret prompts a window answers, keeping the prompts that wait for an answer. Done, Err, Wait and
+// Stop come from its Follower.
+type SecretsFollower struct {
+	*Follower
+	mu      sync.Mutex
+	pending []*skillsv1.SecretAsk
+}
+
+// FollowSecrets follows the skill secret prompts in request's scope that this window may answer (SkillsService.Secrets) and calls each
+// with every prompt opened and every prompt settled. The program answers a prompt with SkillsService.AnswerSecret. After a break it
+// opens the stream again with its waiting prompts' IDs in SecretsRequest.shown, so the server settles at once those no longer open and
+// sends a waiting prompt again only when it changed. On a client made with Connect that moved, each gets the old server's prompts as
+// settled and the stream starts over. It ends when ctx ends, when the client closes, and when the window does not answer secret prompts
+// (FailedPrecondition: ClientOptions.Answers with the secret kind).
+func (c *Client) FollowSecrets(ctx context.Context, request *skillsv1.SecretsRequest, each func(*skillsv1.SecretsResponse),
+	opts FollowOptions) *SecretsFollower {
+	w, request := &SecretsFollower{}, orNew(request)
+	skills := skillsv1connect.NewSkillsServiceClient(c.conn)
+	w.Follower = Follow(ctx, Course[skillsv1.SecretsRequest, skillsv1.SecretsResponse]{
+		Open: Opens[skillsv1.SecretsRequest, skillsv1.SecretsResponse](skills.Secrets),
+		Request: func(opening Opening) *skillsv1.SecretsRequest {
+			asked := proto.CloneOf(request)
+			switch opening {
+			case OpeningAgain:
+				asked.Shown = w.shown()
+			case OpeningMoved:
+				asked.Shown = nil
+				for _, id := range w.shown() {
+					w.settled(id)
+					if each != nil {
+						each(&skillsv1.SecretsResponse{Event: &skillsv1.SecretsResponse_Settled{Settled: id}})
+					}
+				}
+			}
+			return asked
+		},
+		Take: func(event *skillsv1.SecretsResponse) bool {
+			if id := event.GetSettled(); id != "" {
+				if !w.settled(id) {
+					return false
+				}
+			} else if !w.asked(event.GetAsk()) {
+				return false
+			}
+			if each != nil {
+				each(event)
+			}
+			return true
+		},
+	}, finals(c.tracking(request.GetScope().GetProfile(), opts), connect.CodeFailedPrecondition))
+	return w
+}
+
+// Pending returns the prompts that wait for an answer, oldest first.
+func (w *SecretsFollower) Pending() []*skillsv1.SecretAsk {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.pending)
+}
+
+// shown returns the follower's waiting prompt IDs.
+func (w *SecretsFollower) shown() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var ids []string
+	for _, ask := range w.pending {
+		ids = append(ids, ask.GetId())
+	}
+	return ids
+}
+
+// asked keeps ask and reports whether it is new or changed.
+func (w *SecretsFollower) asked(ask *skillsv1.SecretAsk) bool {
+	if ask == nil || ask.GetId() == "" {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	at := slices.IndexFunc(w.pending, func(held *skillsv1.SecretAsk) bool { return held.GetId() == ask.GetId() })
+	switch {
+	case at < 0:
+		w.pending = append(w.pending, ask)
+	case proto.Equal(w.pending[at], ask):
+		return false
+	default:
+		w.pending = slices.Clone(w.pending)
+		w.pending[at] = ask
+	}
+	return true
+}
+
+// settled drops the prompt with ID id and reports whether the follower held it.
+func (w *SecretsFollower) settled(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	at := slices.IndexFunc(w.pending, func(held *skillsv1.SecretAsk) bool { return held.GetId() == id })
 	if at < 0 {
 		return false
 	}

@@ -72,9 +72,9 @@ func automationProto(kept sessions.Automation) *agentv1.Automation {
 	return out
 }
 
-// Controls returns the goal and automations of a session as one snapshot. The revision is a hash of the visible state, so two reads
-// of an unchanged session carry the same revision, and it is empty when the session carries nothing. The update time comes only
-// from stored timestamps, so a read never makes one up.
+// Controls returns the session's goal and automations as a single snapshot. Revision hashes the visible state (empty when nothing is
+// configured), and Updated uses only stored timestamps (goal writes including clears, the last goal turn, and automation updates
+// including removals) so every control change advances it without synthesizing read times.
 func (a *Agent) Controls(ctx context.Context, id string) (*agentv1.SessionControl, error) {
 	store, err := a.store()
 	if err != nil {
@@ -86,14 +86,17 @@ func (a *Agent) Controls(ctx context.Context, id string) (*agentv1.SessionContro
 	}
 	control := &agentv1.SessionControl{}
 	var updated time.Time
+	if g := recordedGoal(session); g != nil {
+		updated = laterOf(laterOf(g.Created, g.Updated), g.LastTurn)
+	}
 	if g := goalOf(session); g.held() {
 		control.Goal, control.Wait = goalProto(session, g), waitBarrier(g)
-		updated = laterOf(g.Created, g.LastTurn)
 	}
-	kept, err := a.sessions.Automations(ctx, a.config.In(session.GetProfile()), session.GetId())
+	kept, changed, err := a.sessions.Automations(ctx, a.config.In(session.GetProfile()), session.GetId())
 	if err != nil {
 		return nil, err
 	}
+	updated = laterOf(updated, changed)
 	for _, automation := range kept {
 		control.Automations = append(control.Automations, automationProto(automation))
 		updated = laterOf(updated, laterOf(automation.Created, automation.Last))

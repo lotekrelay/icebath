@@ -29,7 +29,7 @@ func Register(registry *slash.Slash, host *server.Server, d *install.Daemon, cfg
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "service", Usage: usage, Help: "Keep the icebath server running in the background on this computer",
-		Run: c.run,
+		Run: c.run, UiAction: slash.OpenView("service"), Shows: []string{"status"},
 		// Only a client on the server's computer connected for every profile changes what runs there: never a chat, and never a client
 		// on another computer. It is held as DaemonService holds the same change.
 		Who: []slash.Who{{Verbs: []string{"install", "start", "stop", "restart", "remove", "uninstall"}, Callers: slash.Here, Host: true,

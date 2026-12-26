@@ -121,6 +121,7 @@ func (c *commands) voiceCommand(ctx context.Context, call *slash.Call) (string, 
 		call.Open(slash.OpenView("voice").WithArgument(strings.TrimSpace(call.Argument)))
 		return c.voiceSummary(ctx, cfg), nil
 	case "status", "show":
+		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "")))
 		return c.voiceSummary(ctx, cfg), nil
 	case "on", "enable":
 		return c.setSpeak(cfg, call, named, true)
@@ -129,9 +130,18 @@ func (c *commands) voiceCommand(ctx context.Context, call *slash.Call) (string, 
 	case "toggle", "tts":
 		return c.setSpeak(cfg, call, named, !cfg.GetBool(speechconfig.SpeakReplies))
 	case "here":
-		return c.here(ctx, cfg, rest)
+		said, err := c.here(ctx, cfg, rest)
+		if word := strings.ToLower(rest); err == nil && !slash.Misused(said) && (word == "" || word == "status" || word == "show") {
+			// Voice mode's status only reads, so it asks for the voice view on voice mode.
+			call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "here")))
+		}
+		return said, err
 	case "live":
-		return c.live(cfg, rest)
+		said, err := c.live(cfg, rest)
+		if err == nil && !slash.Misused(said) && rest == "" {
+			call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "live")))
+		}
+		return said, err
 	}
 	call.Open(slash.OpenView("voice").WithArgument(strings.TrimSpace(call.Argument)))
 	return "Usage: " + voiceUsage + ". " + c.voiceSummary(ctx, cfg), nil
@@ -289,6 +299,7 @@ func (c *commands) tts(ctx context.Context, call *slash.Call) (string, error) {
 		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "speech")))
 		return "Text to speech: " + c.speechStatus(cfg) + ".", nil
 	case "status", "show":
+		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "speech")))
 		return "Text to speech: " + c.speechStatus(cfg) + ".", nil
 	}
 	chosen, err := c.speech.ChooseVoice(cfg, arg)
@@ -331,6 +342,7 @@ func (c *commands) stt(ctx context.Context, call *slash.Call) (string, error) {
 		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "recognition")))
 		return "Speech recognition: " + c.recognitionStatus(ctx, cfg) + ".", nil
 	case "status", "show":
+		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "recognition")))
 		return "Speech recognition: " + c.recognitionStatus(ctx, cfg) + ".", nil
 	case "on", "enable":
 		if err := cfg.Change(speechconfig.STTEnabled, true); err != nil {
@@ -391,6 +403,7 @@ func (c *commands) wake(ctx context.Context, call *slash.Call) (string, error) {
 		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "wake")))
 		return wakeSummary(cfg), nil
 	case "status", "show":
+		call.Open(slash.OpenView("voice").WithArgument(profileArg(named, "wake")))
 		return wakeSummary(cfg), nil
 	case "on", "off", "toggle":
 		next, ok := strs.Toggle(verb, cfg.GetBool(speechconfig.WakeEnabled))

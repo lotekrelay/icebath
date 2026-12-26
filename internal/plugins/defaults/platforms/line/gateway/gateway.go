@@ -103,7 +103,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(lineconfig.AccessToken)) != "" && strings.TrimSpace(cfg.GetString(lineconfig.Secret)) != ""
 		},
-		Connect: connect,
+		Requires: []string{lineconfig.AccessToken, lineconfig.Secret},
+		Connect:  connect,
 	})
 }
 

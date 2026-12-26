@@ -66,10 +66,36 @@ func Register(registry *gateway.Registry, toolset *tools.Registry) *Agents {
 		Hint:      hint,
 		Soundless: true,
 		Access:    a2aconfig.Shape,
+		Ready:     func(cfg *config.Config) bool { return lacks(cfg) == "" },
+		Lacks:     lacks,
 		Connect:   s.connect,
 	}
 	registry.Register(s)
 	return s
+}
+
+// lacks says what keeps A2A in cfg's profile from serving any agent: a path it keeps for itself, a port out of range, or a token with
+// no agent it could ever trust. It returns "" when A2A can serve, which it does on this computer with nothing set.
+func lacks(cfg *config.Config) string {
+	if slices.Contains(reserved, slugOf(cfg.GetString(a2aconfig.Path))) {
+		return "A2A reserves the path " + slugOf(written(cfg, a2aconfig.Path)) + " for its built-in routes. Set another Path under A2A settings."
+	}
+	if port := cfg.GetInt(a2aconfig.Port); port < 0 || port > 65535 {
+		return "The A2A Port is out of range. Set a port from 1 to 65535 under its settings, or 0 for an automatic port."
+	}
+	sec := securityOf(cfg)
+	switch {
+	case sec.unusable() && sec.bearer == "":
+		return "The A2A Agent tokens have no name:token pair, such as alice:token1, so A2A would refuse every request. Fix them under " +
+			"its settings."
+	case sec.closed():
+		return "A2A is reachable from other computers but trusts no agent, so it would refuse every request. Add agents under Trusted " +
+			"agents, or turn on Any agent."
+	case sec.unlisted():
+		return "A2A requires a token but lists no trusted agent, so it would refuse every request. Add agents under Trusted agents, or " +
+			"turn on Any agent."
+	}
+	return ""
 }
 
 // Platforms returns the A2A platform descriptor.

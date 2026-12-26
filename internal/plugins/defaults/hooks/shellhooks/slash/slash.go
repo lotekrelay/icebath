@@ -82,6 +82,8 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			LocalOnly:   true,
 			Sessionless: true,
 			UiAction:    slash.OpenView(name),
+			Shows: []string{"status", "list", "ls", "events", "event", "check", "auto-accept status", "auto-accept show",
+				"auto_accept status", "auto_accept show", "folders status", "folders show"},
 		},
 	}
 }
@@ -175,8 +177,7 @@ func (c commands) run(ctx context.Context, sent *slash.Call) (string, error) {
 	return found.run(c, &call{ctx: ctx, cfg: cfg, call: sent, Given: given})
 }
 
-// trust refuses what lets a command run or agent events leave this computer unless the person at an icebath client asks for it and
-// nothing keeps the caller from lowering a protection.
+// trust refuses commands that run hooks or send events off this machine unless requested from an icebath client without a lowering guard.
 func trust(v *call, what string) error {
 	if !surface.IsLocal(v.call.Platform) {
 		return errors.New("Only an icebath client can " + what + ".")
@@ -187,7 +188,7 @@ func trust(v *call, what string) error {
 	return nil
 }
 
-// said turns a verb error into the sentence a person reads.
+// said converts a verb error into a user-facing error message.
 func said(err error) error {
 	if err == nil {
 		return nil
@@ -338,7 +339,7 @@ func (c commands) list(v *call) (string, error) {
 			}
 			fmt.Fprintf(&out, "    %s\n      %s\n", hook.GetCommand(), facts(hook.GetMatcherWords(), hook.GetTimeout(), standing(hook)))
 			if !hook.GetRunnable() {
-				out.WriteString("      The script is missing or cannot run. Fix its path, or make it executable with chmod +x.\n")
+				fmt.Fprintf(&out, "      It cannot start. %s\n", hook.GetUnrunnable())
 			}
 			if text := failing(hook.GetLast()); text != "" {
 				fmt.Fprintf(&out, "      %s\n", text)
@@ -363,7 +364,8 @@ func (c commands) list(v *call) (string, error) {
 				fmt.Fprintf(&out, "      Approve it with %s.\n", shellhooks.Slash("folder", folder.GetName(), "allow"))
 			}
 			if !folder.GetPresent() {
-				out.WriteString("      Its command is missing or cannot run.\n")
+				out.WriteString("      Its command is missing or cannot run. Install the program it runs, or fix the command in " +
+					"its HOOK.yaml.\n")
 			}
 			if text := failing(folder.GetLast()); text != "" {
 				fmt.Fprintf(&out, "      %s\n", text)
@@ -501,7 +503,19 @@ func (c commands) add(v *call) (string, error) {
 			return "", err
 		}
 	}
-	return changed(c.verbs.Add(v.cfg, request))
+	added, err := c.verbs.Add(v.cfg, request)
+	if err != nil {
+		return "", said(err)
+	}
+	text := added.GetSaid()
+	for _, hook := range added.GetHooks().GetHooks() {
+		if hook.GetEvent() == event && hook.GetCommand() == strings.TrimSpace(command) && hook.GetPending() {
+			text = strings.TrimSuffix(text, " "+shellhooks.WaitApproval)
+			text += " Approve it with " + shellhooks.Slash("allow", event, hook.GetCommand()) + " before it runs."
+			break
+		}
+	}
+	return text, nil
 }
 
 func (c commands) edit(v *call) (string, error) {
@@ -566,7 +580,16 @@ func (c commands) revoke(v *call) (string, error) {
 	if len(v.Words) == 0 {
 		return "", v.Wrong("Name the command of the hook.")
 	}
-	return changed(c.verbs.Revoke(v.cfg, &hooksv1.RevokeRequest{Event: v.Value("event"), Command: v.Rest(0)}))
+	revoked, err := c.verbs.Revoke(v.cfg, &hooksv1.RevokeRequest{Event: v.Value("event"), Command: v.Rest(0)})
+	if err != nil {
+		return "", said(err)
+	}
+	text := revoked.GetSaid()
+	if revoked.GetRuns() && server.Automatic(v.cfg) == "" {
+		text = strings.TrimSuffix(text, " "+server.AutoAcceptStop)
+		text += " Run " + shellhooks.Slash("auto-accept", "off") + " to turn automatic approval off."
+	}
+	return text, nil
 }
 
 func (c commands) accept(v *call) (string, error) {
@@ -672,9 +695,9 @@ func (c commands) check(v *call) (string, error) {
 		fmt.Fprintf(&out, "\n  %s on %s\n", check.GetCommand(), check.GetEvent())
 		problems += int(check.GetProblems())
 		if check.GetRunnable() {
-			out.WriteString("    The script exists and can run.\n")
+			out.WriteString("    Its command can start.\n")
 		} else {
-			out.WriteString("    The script is missing or cannot run. Check its path, or make it executable with chmod +x.\n")
+			fmt.Fprintf(&out, "    It cannot start. %s\n", check.GetUnrunnable())
 		}
 		switch {
 		case check.GetAllowed() && !check.GetListed():
@@ -767,7 +790,16 @@ func (c commands) folder(v *call) (string, error) {
 		}
 		return changed(c.verbs.AllowFolder(v.cfg, &hooksv1.FolderRequest{Name: folder}))
 	case "revoke":
-		return changed(c.verbs.RevokeFolder(v.cfg, &hooksv1.FolderRequest{Name: folder}))
+		revoked, err := c.verbs.RevokeFolder(v.cfg, &hooksv1.FolderRequest{Name: folder})
+		if err != nil {
+			return "", said(err)
+		}
+		text := revoked.GetSaid()
+		if revoked.GetRuns() && server.Automatic(v.cfg) == "" {
+			text = strings.TrimSuffix(text, " "+server.AutoAcceptStop)
+			text += " Run " + shellhooks.Slash("auto-accept", "off") + " to turn automatic approval off."
+		}
+		return text, nil
 	case "on", "off":
 		if action == "on" {
 			if err := trust(v, "turn a hook folder on"); err != nil {
@@ -827,7 +859,7 @@ func (c commands) addWebhook(v *call) (string, error) {
 	return c.webhookAdd(v, 0)
 }
 
-// webhookAdd adds the webhook whose address is the word of v at at, followed by its events.
+// webhookAdd adds a webhook using the address at v.Words[at] and the event names that follow.
 func (c commands) webhookAdd(v *call, at int) (string, error) {
 	if err := trust(v, "add a webhook"); err != nil {
 		return "", err

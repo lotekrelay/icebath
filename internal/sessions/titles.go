@@ -280,13 +280,18 @@ func openingWords(message string) string {
 		return ""
 	}
 	text := inlineFooter().ReplaceAllString(contextFooter().ReplaceAllString(typed(message), ""), "")
-	text = plainTitle(contextReference().ReplaceAllString(text, "$1"))
+	return wordsWithin(plainTitle(contextReference().ReplaceAllString(text, "$1")), MaxTitle)
+}
+
+// wordsWithin returns the leading words in text joined by single spaces, as many as fit in most runes. The first word stays intact
+// even when it is longer.
+func wordsWithin(text string, most int) string {
 	var b strings.Builder
 	length := 0
 	for _, word := range strings.Fields(text) {
 		size := utf8.RuneCountInString(word)
 		if length > 0 {
-			if length+1+size > MaxTitle {
+			if length+1+size > most {
 				break
 			}
 			b.WriteByte(' ')

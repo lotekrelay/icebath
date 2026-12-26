@@ -2,6 +2,9 @@ package modelproviders
 
 import (
 	"cmp"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,8 +28,10 @@ import (
 	googlecredentials "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/google/credentials"
 	googleprovider "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/google/provider"
 	kimicodingprovider "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/kimicoding/provider"
+	lmstudiomodels "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/lmstudio/models"
 	metaaiprovider "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/metaai/provider"
 	minimaxcredentials "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/minimax/credentials"
+	ollamacloudmodels "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/ollamacloud/models"
 	openaicredentials "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/openai/credentials"
 	openaiprovider "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/openai/provider"
 	openroutercredentials "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/modelproviders/openrouter/credentials"
@@ -244,5 +249,44 @@ func TestOneProviderPerMergedVendor(t *testing.T) {
 		if _, ok := registry.Spec(retired); ok {
 			t.Errorf("retired provider type %q is still registered", retired)
 		}
+	}
+}
+
+// TestAnOpenAIListingOnAnyPathIsNotTakenForLMStudio verifies that a local OpenAI-compatible server returning its model list on every
+// path (including /api/v1/models) is discovered via /models rather than treated as an empty LM Studio server.
+func TestAnOpenAIListingOnAnyPathIsNotTakenForLMStudio(t *testing.T) {
+	const listing = `{"object": "list", "data": [{"id": "model-a", "object": "model", "owned_by": "test", "context_length": 200000}, ` +
+		`{"id": "model-b", "object": "model", "owned_by": "test"}]}`
+	served := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, listing)
+	}))
+	t.Cleanup(served.Close)
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(filepath.Join(dir, "icebath"))
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cfg.Close() })
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	catalog := models.New(cfg, &provider.New(cfg).Registry)
+	ollamacloudmodels.Register(&catalog.Registry)
+	lmstudiomodels.Register(&catalog.Registry)
+	route := provider.Route{Spec: "custom", BaseURL: served.URL + "/v1", Mode: provider.ModeChatCompletions}
+	rows, ok := catalog.Endpoint(t.Context(), cfg, route)
+	var ids []string
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	if !ok || !slices.Equal(ids, []string{"model-a", "model-b"}) {
+		t.Fatalf("Endpoint(an OpenAI-compatible server) = %v, %v, want model-a and model-b", ids, ok)
+	}
+	if kind := catalog.ServerType(t.Context(), cfg, served.URL+"/v1", nil); kind != "" {
+		t.Errorf("ServerType(an OpenAI-compatible server) = %q, want no server kind", kind)
 	}
 }

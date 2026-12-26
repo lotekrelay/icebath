@@ -60,7 +60,11 @@ func (c commands) engage(ctx context.Context, call *slash.Call) (string, error) 
 	switch lowered := strings.ToLower(argument); {
 	case slices.Contains(lifting, lowered):
 		return c.lift(ctx, &slash.Call{SessionID: call.SessionID, Config: call.Config, Commands: call.Commands, Platform: call.Platform})
-	case lowered == "status", slash.Helping(lowered):
+	case lowered == "status":
+		// The status only reads, so it asks for the emergency stop's view, which a bare /pause never does: it stops everything.
+		call.Open(slash.OpenView("pause").WithArgument("status"))
+		return c.status(call.Config), nil
+	case slash.Helping(lowered):
 		return c.status(call.Config), nil
 	}
 	by, err := c.who(ctx, call, "pause")

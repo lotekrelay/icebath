@@ -56,7 +56,8 @@ func Register(registry *slash.Slash, dg *debug.Debug) {
 
 func (c *commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
-		{Name: "debug", UiAction: slash.OpenView("debug"), Usage: usage, Help: "Share a diagnostic summary, or the full report with secrets masked", Run: c.run},
+		{Name: "debug", UiAction: slash.OpenView("debug"), Usage: usage, Help: "Share a diagnostic summary, or the full report with secrets masked", Run: c.run,
+			Shows: []string{"*"}, ShowsNot: []string{"share ...", "delete ..."}},
 	}
 }
 

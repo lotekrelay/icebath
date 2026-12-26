@@ -6068,7 +6068,8 @@ type Automation struct {
 	Running bool `protobuf:"varint,13,opt,name=running,proto3" json:"running,omitempty"`
 	// True if wakeups are held back because the session's goal is still being pursued.
 	DeferredByGoal bool `protobuf:"varint,14,opt,name=deferred_by_goal,json=deferredByGoal,proto3" json:"deferred_by_goal,omitempty"`
-	// Actions Control accepts for this automation, such as "pause", "resume", and "stop".
+	// Actions Control accepts for this automation in its state: "pause" while it is active, "resume" while it is paused or done, "stop"
+	// while it is not done, which keeps it as done so it can be resumed, and "remove", which deletes it.
 	Actions []string `protobuf:"bytes,15,rep,name=actions,proto3" json:"actions,omitempty"`
 	// Loop schedule, "interval" or "paced", or empty for kinds without one.
 	Mode string `protobuf:"bytes,16,opt,name=mode,proto3" json:"mode,omitempty"`
@@ -6256,7 +6257,8 @@ type SessionControl struct {
 	Automations []*Automation `protobuf:"bytes,3,rep,name=automations,proto3" json:"automations,omitempty"`
 	// Hash of the visible state: equal snapshots have equal revisions, and it is empty when the session carries nothing.
 	Revision string `protobuf:"bytes,4,opt,name=revision,proto3" json:"revision,omitempty"`
-	// Latest stored change time across the goal and automations, unset when none is recorded.
+	// Latest stored change time across the goal and automations: the last write of the goal, a cleared one included, its last turn, and
+	// the last change of an automation, its removal included, so every change to the controls moves it. Unset when none is recorded.
 	Updated       *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=updated,proto3" json:"updated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6430,7 +6432,8 @@ type ControlRequest struct {
 	// Target profile name. Empty means the window's profile, else the server's active profile. Sessions in other profiles are not matched.
 	Profile string `protobuf:"bytes,2,opt,name=profile,proto3" json:"profile,omitempty"`
 	// Action: "goal.pause", "goal.resume", "goal.clear", "goal.unwait", "subgoal.add", "subgoal.remove", "subgoal.clear", or
-	// "<kind>.<action>" for an automation, such as "loop.pause", "loop.resume", "loop.stop", "heartbeat.pause", "heartbeat.resume", and "heartbeat.clear".
+	// "<kind>.<action>" for an automation with one of its Automation.actions, such as "loop.pause", "loop.resume", "loop.stop",
+	// "loop.remove", "heartbeat.pause", "heartbeat.resume", "heartbeat.stop" and "heartbeat.remove".
 	Action string `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
 	// Subgoal text for "subgoal.add".
 	Text string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`

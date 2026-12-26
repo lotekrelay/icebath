@@ -143,7 +143,7 @@ A client on the server's computer decides how to reach the folder's server from 
 6. `ready` with `embedded` gives `hosted`, which the client attaches to like a ready server.
 7. On Unix the settings folder must belong to this account with no write permission for another account (group write for the owner's private group passes), and the socket, the pointer file and the fallback folder must belong to this account with no group or other permission bits. Otherwise the client gets `inaccessible`, with the command that repairs it.
 
-A starting server earns 20 more seconds of waiting whenever it used 100 ms of processor time over the last 15 seconds, up to 5 minutes. A client waits at least 1 minute for a program that closes its embedded server. An update in progress (the installation's update lock) pauses every start. `DaemonService.Report` answers this observation in `observed`: `state`, `reason`, `detail` (sentences), `action` (`attach`, `wait-owner`, `wait-update`, `wait-service`, `start-service`, `serve-here`, `replace-owner`, `reject-version`, `reject-access` or `reject-conflict`), and the `instance`, `pid`, `version`, `commit`, `address`, `embedded`, `outdated` and `protocol` of the server that answered.
+A starting server earns 20 more seconds of waiting whenever it used 100 ms of processor time over the last 15 seconds, up to 5 minutes. A client waits at least 1 minute for a program that closes its embedded server. An update in progress (the installation's update lock) pauses every start. `DaemonService.Report` answers this observation in `observed`: `state`, `reason`, `detail` (sentences), `action` (`attach`, `wait-owner`, `wait-update`, `wait-service`, `start-service`, `serve-here`, `replace-owner`, `reject-version`, `reject-access` or `reject-conflict`), and the `instance`, `pid`, `version`, `commit`, `address`, `embedded`, `outdated` and `protocol` of the server that answered. Its `serving` is set when the answering process is the folder's server: the icebath program registered for the folder, or a program whose embedded server answers the folder's control channel, whose own report then leaves out the `detail` that names the hosting program. When `serving` is false, `observed.state` tells the rest apart: `absent` when nothing serves the folder, `hosted` when another program hosts it, and any other state for the folder's own icebath server. `runtime.embedded` is true whenever the answering server started in-process via `Embed`, including the `icebath` client running an embedded server when no background service is running.
 
 #### Tickets for helpers
 
@@ -1070,6 +1070,8 @@ A client that performs a command itself, which destroys or resets something, ask
 3. The user answers with `SkillsService.AnswerSecret{scope, id, value, request_id}`, and an empty `value` skips the prompt. A repeat with the same `request_id` gets the first answer. `AnswerSecretResponse.gone` says the prompt was already settled.
 4. After a break, the window reopens with `shown` set to the IDs it still shows, so the server settles at once the prompts settled while it was away.
 
+The Go package follows the prompts in `Client.FollowSecrets` (`watch.go`).
+
 #### MCP connection prompts
 
 When the agent asks to connect MCP servers, plugins or skills, the server opens a connection prompt in the session.
@@ -1228,7 +1230,7 @@ Each `Section` has `key`, `parent` (a section inside a section), `title`, `descr
 Each `Setting` has:
 
 - **What it is**: `key`, `section`, `place` (the section it is listed with), `title`, `description`, `help`, `kind` (`KIND_TEXT`, `NUMBER`, `TOGGLE`, `CHOICE`, `LIST`, `TABLE` or `DURATION`), `secret`, `internal`, `advanced`, `skill` (the skill that declared it), `scope` (`SCOPE_PROFILE` for one profile, `SCOPE_GLOBAL` for every profile in the folder) and `apply` (`APPLY_NEXT_MESSAGE`, `APPLY_NEW_SESSIONS` or `APPLY_RESTART`).
-- **Its value**: `value` (single-line YAML that a client edits and sends back, and the mask for a secret that is set), `shown` (the value in words), `default_value`, `default_shown`, `changed`, `invalid` (the file or environment value is invalid and the default applies), `source` (`SOURCE_DEFAULT`, `FILE`, `ENVIRONMENT` or `MANAGED`), `variable` (the environment variable that sets it), `env` (the variables that can set it), `locked` (why a client cannot change it, empty when it can), `from` (the key prefix it falls back to when unset, or `computer`), `input` and `input_tag` (a number or duration in the form a user types, and its unit, Section 3.6).
+- **Its value**: `value` (single-line YAML that a client edits and sends back, and the mask for a secret that is set), `shown` (the value in words, never empty), `zero` (the words for no value, such as `Server time zone`, `No aliases` or `Not set`, which `shown` and `default_shown` say when nothing is set and an empty editor shows), `default_value`, `default_shown`, `changed`, `invalid` (the file or environment value is invalid and the default applies), `source` (`SOURCE_DEFAULT`, `FILE`, `ENVIRONMENT` or `MANAGED`), `variable` (the environment variable that sets it), `env` (the variables that can set it), `locked` (why a client cannot change it, empty when it can), `from` (the key prefix it falls back to when unset, or `computer`), `input` and `input_tag` (a number or duration in the form a user types, and its unit, Section 3.6).
 - **The rules it takes**: `options` (a choice setting's choices), `unit`, `counts` (the noun a count counts), `least`, `most`, `bounds`, `starts` (the prefixes allowed for a text value), `path`, `empty`, `nullable`, `unlimited`, `ordered`, `entry` (the fields in a table's entries, with `names`, `ignore_case` and `groups`), `entry_of`, `need` (every table entry must fill this field), `consent` (a confirmation the user gives before a toggle turns on), `custom` (Section 3.3), `picks` and `picker` (Section 3.4), `covered_by` (Section 3.4), `slash` (the slash command that manages it) and `domain` (Section 3.3).
 
 `ConfigService.Get{key, profile}` returns one setting, or a table entry's declared field, described like `List` describes it, with its `place`, `changed` and `covered_by`, and the `mask`. `ConfigService.Find{query}` searches sections and settings: sections first, then an exact title (`rank` 0), a title that holds the words (1), a description that holds them (2), and other words (3: section titles above it, the key, the help, the shown value, variables, the slash command, and the words in the settings a picker sets beside it). Internal settings and entry fields are never hits. `ConfigService.Value` resolves a setting key, any config key or a profile environment variable. `Files` gives the settings file paths, the administrator's managed settings and the active sources, `Check` checks required and optional variables and reports inactive or stray settings, and `Show` sums up a profile's keys, chat platforms and skill values.
@@ -1407,7 +1409,7 @@ A program may also say where the browser is itself.
 
 #### Other sign-in links
 
-MCP servers, extensions and Spotify sign in through links in a slash command's answer. A window that declared `action.open` gets them as the `open` client action (Section 2.6): it opens `argument` in the user's browser with the check of step 4, and sends nothing back. The command's text holds the link either way. An MCP server's sign-in that waits for the browser's return also shows as a row in the session's connection prompt (Section 2.5), whose address `McpService.Callback` takes. An extension's sign-in is in Section 4.7.
+MCP servers, extensions and Spotify sign in through links in a slash command's answer. A window that declared `action.open` gets them as the `open` client action (Section 2.6): it opens `argument` in the user's browser with the check of step 4, and sends nothing back. The command's text holds the link either way. An MCP server's sign-in that waits for the browser's return also shows as a row in the session's connection prompt (Section 2.5), whose address `McpService.Callback` takes. For MCP sign-in on a remote server, the Go package provides `icebath.RemoteShell` and `icebath.ListenLoopback` (`mcp.go`) to detect remote shells without a local browser and catch loopback OAuth redirects before passing them to `McpService.Callback`. An extension's sign-in is in Section 4.7.
 
 ### 4.2 Voice
 
@@ -1493,7 +1495,7 @@ On `cut` and on `ended`, the client stops playback at once, drops the reply's qu
 4. After a break, the client calls `Arm` again with `holder` to take the listener over.
 5. `Disarm{holder, profile, persist}` ends it, and the stream then sends `stopped`.
 
-`SpeechService.Services` lists the speech services with their `engines` (each with its standing and a fix such as `/wake install`, `/wake key` or `/wake provider`), and `InstallEngine{engine, session, surface}` streams `step` events, then `install` when the user declined a program, then `done` or `error`.
+`SpeechService.Services` lists the speech services with their `engines` (each with its standing and a fix such as `/wake install`, `/wake key` or `/wake provider`), and `InstallEngine{engine, session, surface}` streams `step` events, then `install` when the user declined a program, then `done` or `error`. A service or an engine has `in_use` set, and `state` `In use`, only while the profile picks it and it can run, and an engine only while the wake word is on as well. A pick that cannot run keeps its `state`, such as `Not installed`, and the reply's `voice`, `speaking`, `engine` and `waking` still say which one the profile picks.
 
 ### 4.3 Tools and their results
 
@@ -1622,7 +1624,7 @@ A client keeps a stream open for as long as it shows what the stream sends, and 
 
 - **Cursor streams** (`LogsService.Follow` with offsets and marks, `RoomsService.Follow` with `after`, `KanbanService.WatchEvents` with its cursor, `ProcessService.Follow` with its offset, `AgentService.Watch` with `after_sequence` and `epoch`): the client reopens with the last taken message's cursor, drops a message at or before that cursor, and starts over without a cursor after a move or a profile switch.
 - **Snapshots with an end mark** (`AgentService.Watch` with `snapshot_end`, `RoomsService.Follow` and `Watch` with `snapshot_end`, `BotsService.Watch` with `snapshot_end`, `MigrateService.Watch`, `PeersService.Watch`, `TrajectoriesService.Watch`, `ProcessService.Watch` with `listed`, `McpService.Watch` with `listed`): every reopen sends the items again, then the mark. The client keeps what the snapshot sends apart until the mark, then replaces what it held with it, so nothing that ended while the stream was down survives. After the mark it applies each change.
-- **Whole answers** (every `Watch` that sends its whole answer at once and again each time the answer changes: pause, runner, gateway, setup, chat apps, saved server, bot desktop, hooks, batch, NeMo Relay, Langfuse, local models, cron, disk cleanup, kanban boards, webhooks, security guidance, Teams pipeline, loops, `AgentService.Ongoing`, `BotsService.Outbox`, `ExtensionService.Watch`, `WidgetService.Watch`, a pet hatch, a local model job): every stream's first message is the whole answer. A client shows a message only when it differs from the last one shown (protobuf equality), so a resent answer is not news. `ChatAppsService.Watch` compares `ChatAppsResponse.signature` instead. `SetupService.Watch` always shows a message whose `ended` is set, and leaves `ended` out of the comparison.
+- **Whole answers** (every `Watch` that sends its whole answer at once and again each time the answer changes: pause, runner, gateway, setup, chat apps, saved server, bot desktop, hooks, batch, NeMo Relay, the relay, Langfuse, local models, cron, disk cleanup, kanban boards, webhooks, security guidance, Teams pipeline, loops, `AgentService.Ongoing`, `BotsService.Outbox`, `ExtensionService.Watch`, `WidgetService.Watch`, a pet hatch, a local model job): every stream's first message is the whole answer. A client shows a message only when it differs from the last one shown (protobuf equality), so a resent answer is not news. `ChatAppsService.Watch` compares `ChatAppsResponse.signature` instead. `SetupService.Watch` always shows a message whose `ended` is set, and leaves `ended` out of the comparison.
 - **Change signals** (`AgentService.Changes`, `SessionService.Watch`, `ExtensionService.Events`): every stream opens with a message that marks it open (`Change.sequence` 0 without a topic, `sessionsv1.WatchResponse.opened` set without IDs, `ExtensionEvent.sequence` 0). On that message the client fetches again everything it lists, which covers every change made while the stream was down. Signals are never resent.
 - **Asks a window answers** (`SudoService.Asks`, `BrowserService.Codes`, `McpService.Watch`, `SkillsService.Secrets`): Section 2.5.
 - **Tasks**: a task run from start to end. A client does not follow a task stream: a task whose stream broke is sent again by the user, or ends as cut.
@@ -1692,6 +1694,7 @@ A client keeps a stream open for as long as it shows what the stream sends, and 
 | `ProfileService.Upload` | the client sends | no | client stream, `UploadProfile` (Section 4.5) |
 | `ProfileService.Attend` | a rename or a deletion, the rename first for a window back on a renamed profile | reopen | the window's hold (Section 1.12) |
 | `ProviderService.StartSignIn` | the first step | no | task, `SignIn` (Section 4.1) |
+| `RelayService.Watch` | the whole status | whole | whole answer, `FollowRelay` |
 | `RemoteService.Watch` | the saved server | whole | whole answer, `FollowSavedServer` |
 | `RoomsService.Watch` | every room, `snapshot_end` | snapshot | snapshot, `FollowRooms` (below) |
 | `RoomsService.Follow` | state, log, uploads, `snapshot_end` | cursor (`after`) | cursor and snapshot, `FollowRoom` (below) |
@@ -1704,7 +1707,7 @@ A client keeps a stream open for as long as it shows what the stream sends, and 
 | `SessionService.Watch` | a message with `opened` set and no ID | signals | signals, `FollowSessions` (Section 2.1) |
 | `SetupService.Watch` | the whole state | whole | whole answer, `FollowSetup` (Section 3.7) |
 | `SkillsService.Browse`, `Inspect`, `Stage`, `Commit`, `Update`, `Audit`, `Publish`, `Import` | the first result | no | task |
-| `SkillsService.Secrets` | the open prompts | `shown` | asks (Section 2.5) |
+| `SkillsService.Secrets` | the open prompts | `shown` | asks, `FollowSecrets` (Section 2.5) |
 | `SpeechService.Speak` | the audio for one text | no | task, `ReadAloud` (Section 4.2) |
 | `SpeechService.Listen` | the dictation | no | task, `Dictate` (Section 4.2) |
 | `SpeechService.Arm` | the start outcome | arm again | `ListenForWake`, which arms again after a break (Section 4.2) |
@@ -1753,6 +1756,8 @@ The log stays readable across its rotation: the offsets and marks follow a file 
 
 - **Output.** `ProcessService.Follow{profile, id, offset}`: the client keeps the `offset` of every response and reopens from it. `truncated` says earlier output is lost, `closed` or `hidden` completes the follow, and `not_found` is final. A move or a profile switch starts over from the program's offset, and the program drops what it shows.
 - **The list.** `ProcessService.Watch{profile, session_id}`: every stream sends `started` for each process (then `ended` for one that ended) and `listed`. The client gathers until `listed` and replaces what it held, and after a reopen tells only the difference (`started` for a new process, `moved` when its `session_id` changed, `ended` when it went from running to exited, `removed` for one that left). Then it applies each event.
+- **The end.** An ended process says how it ended in `completion_reason`: `exited` with its exit status in `exit_code`, `killed` with `exit_code` -15 when `Kill`, `Stop` or the end of its session stopped it, `lost`, or `failed_start`. A process stopped while it runs with a terminal ends `killed` too, also when it ended before the kill returned. A client shows a `killed` process as stopped and not by its exit status.
+- **Input.** `Process.interactive` is true while a process runs with a terminal, and a client offers typing only for such a process. `ProcessService.Input{profile, id, text, enter, end, request_id}` types `text` unchanged, presses Enter after it with `enter`, and ends the input after it with `end`. A line is at most 65,536 bytes long. The user wrote the text, so the server does not ask for approval, and it counts the text as typed when it later judges the agent's input to the same process. `status` is `ok`, `already_exited`, `not_found` or `error`, with a sentence for the user in `error` and the number of characters typed in `written`. The process's reply arrives through `Follow`. An agent process may not call it (Section 1.4).
 
 #### Listed lists
 
@@ -2239,7 +2244,7 @@ A message has `id`, `session_id` (the session asked for), `role` (`user`, `assis
 - `GET .../transcript` takes `order` (`oldest` or `latest`), `limit` (1 to 500, 100 by default), `cursor` and the flag `inline_images`. It answers `{"object":"icebath.session.transcript","session_id","profile","rows","next_cursor","reset","has_more","revision"}`, each row a message with `row_kind` (`message` or `compaction`), at most 2 MiB per page.
 - `POST .../fork` takes an optional `title`, `before_message_id` and the fences, copies the messages before the cutoff into a new session, and answers HTTP 201 with it.
 - `POST .../model` takes `model`, `provider` and the reasoning fields. Both empty answer HTTP 400 `missing_model`. The agent's name clears the lock. A lock the agent refuses answers HTTP 409 `model_lock_unavailable`. It answers `{"object":"icebath.session.model_lock","session_id","runtime","locked_at"}`, where `runtime` has `provider`, `model`, `reasoning_effort`, `service_tier` and `route_source` (`global`, `request` or `model_route`).
-- `GET /api/analytics/usage` takes `days` (1 to 365, 30 by default) and the flag `model_rows_only`, and answers `{"object":"icebath.analytics.usage","profile","period_days","totals","daily","by_model","routes","route_tool_calls","call_routes","by_task"}`.
+- `GET /api/analytics/usage` takes `days` (1 to 365, 30 by default) and the flag `model_rows_only`, and answers `{"object":"icebath.analytics.usage","profile","period_days","totals","daily","by_model","routes","route_tool_calls","call_routes","by_task"}`. `days` covers today and the calendar days before it from local midnight, the same days that `SessionService.Insights` reads for that number, and sessions and usage are counted the way `SessionService.Analytics` counts them, so both give the same numbers. `totals` carries `total_cache_write` and `total_tool_calls`. `daily`, `by_model`, and `routes` carry `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, `actual_cost`, and `tool_calls`. `call_routes` and `by_task` carry `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens`, and `actual_cost`.
 
 `POST .../chat` and `POST .../chat/stream` run a turn in the session. They take `message` (content, or `input` without it), `system_message` or `instructions` (otherwise the session's own system prompt), `model`, `provider`, `author` and the reasoning fields. A message without content answers HTTP 400 `invalid_message`. A session locked to a model fails its turn when that model fails, without falling back.
 
@@ -2559,7 +2564,8 @@ All profiles in a settings folder share the installed programs, their pins, the 
 - `name`: the identifier every call and `/programs` take. A call matches a program name exactly. A Python set also answers to its aliases, and to its name with `-`, `_` and `.` in any mix and any letter case. A kept file's name works in `Install`, `Remove` and `Check`.
 - `title`, `about` and `feature`: what it is called, what it does, and the title of the feature that uses it.
 - `section`: the settings section key for that feature, empty when no section configures it or the server does not know that section. A client links the program to that section (Section 3), and `/settings <key>` shows it.
-- `state` (below), and `unsupported`: why this computer cannot run it.
+- `state` (below), and `unsupported`: why this computer cannot run it, in a sentence.
+- `system`: for `STATE_SYSTEM`, where the computer's own copy is on the PATH the profile's commands run with, empty when the computer lacks it.
 - `python`: true for a Python set. A set has packages instead of one version, so `Pin` only resets it to the build's packages.
 - `version`, `pinned` and `build`: the installed version, the pin in force, and the version this build pins. `build` is empty for a program that follows the Termux repository on Android.
 - `optional`, `default` and `removed`: installed only on demand or by name, installed with the required programs unless the profile removed it, and removed by the profile.
@@ -2576,8 +2582,9 @@ All profiles in a settings folder share the installed programs, their pins, the 
 | `STATE_OUTDATED` | Installed at another version or from other downloads than the pin, or a Python set built with older package versions. |
 | `STATE_BROKEN` | Recorded as installed, but files it needs are missing, or its program file is not executable. |
 | `STATE_UNSUPPORTED` | This computer cannot run any build of it, and `unsupported` says why. |
+| `STATE_SYSTEM` | icebath runs the computer's own copy here, which it finds on PATH and never installs, such as git everywhere but on Windows. `system` says where it is, and when the computer lacks it, `note` says how to install it. Such a program has no `actions`. |
 
-`actions` lists what the user can do to the program now, in the order a client offers it, worked out from the program's state and the profile's choices. Each `Action` has `verb`, `about` (one sentence without a final period) and `confirm`: a question a client asks before it acts, set when the action deletes files or changes the program for every profile. `note` is one sentence about the program's state that gives the `/programs` verb to run, empty when nothing needs doing. A client runs each verb with one call:
+`actions` lists what the user can do to the program now, in the order a client offers it, worked out from the program's state and the profile's choices. Each `Action` has `verb`, `about` (one sentence without a final period) and `confirm`: a question a client asks before it acts, set when the action deletes files or changes the program for every profile. `note` says in sentences where the program stands and what to do, in words that hold in any client, such as "Check it to repair it.", and no slash command. It is empty when nothing needs doing. A client runs each verb with one call:
 
 | `verb` | Call |
 | --- | --- |
@@ -2611,6 +2618,7 @@ All profiles in a settings folder share the installed programs, their pins, the 
 | `VERDICT_UNSUPPORTED` | This computer cannot run any build of it. |
 | `VERDICT_PROVIDED` | The Nix package that installed icebath supplies it. |
 | `VERDICT_STAGED` | Recorded for this computer, and its files verify, but this computer's glibc is older than the build needs, so it cannot run them. |
+| `VERDICT_SYSTEM` | icebath runs the computer's own copy here and installs none, and `detail` says where it is. A computer that lacks it gives `VERDICT_ABSENT`, and `detail` says how to install it. |
 
 | `found` | Where the first usable candidate is |
 | --- | --- |
@@ -2766,11 +2774,11 @@ section again from the `.proto` files, and a test fails when it and the server d
 | --- | ---: |
 | proto files | 92 |
 | services | 92 |
-| unary RPCs | 940 |
-| server stream RPCs | 109 |
+| unary RPCs | 942 |
+| server stream RPCs | 110 |
 | client stream RPCs | 3 |
 | bidirectional stream RPCs | 4 |
-| RPCs | 1,056 |
+| RPCs | 1,059 |
 
 | Service | File | RPCs |
 | --- | --- | ---: |
@@ -2819,7 +2827,7 @@ section again from the `.proto` files, and a test fails when it and the server d
 | [`icebath.plugins.langfuse.v1.LangfuseService`](#icebathpluginslangfusev1langfuseservice) | `proto/icebath/plugins/langfuse/v1/langfuse.proto` | 5 |
 | [`icebath.plugins.lines.v1.LineService`](#icebathpluginslinesv1lineservice) | `proto/icebath/plugins/lines/v1/lines.proto` | 2 |
 | [`icebath.plugins.llamacpp.v1.LocalModelsService`](#icebathpluginsllamacppv1localmodelsservice) | `proto/icebath/plugins/llamacpp/v1/llamacpp.proto` | 26 |
-| [`icebath.plugins.loops.v1.LoopsService`](#icebathpluginsloopsv1loopsservice) | `proto/icebath/plugins/loops/v1/loops.proto` | 9 |
+| [`icebath.plugins.loops.v1.LoopsService`](#icebathpluginsloopsv1loopsservice) | `proto/icebath/plugins/loops/v1/loops.proto` | 10 |
 | [`icebath.plugins.lsp.v1.LspService`](#icebathpluginslspv1lspservice) | `proto/icebath/plugins/lsp/v1/lsp.proto` | 8 |
 | [`icebath.plugins.mcp.v1.McpService`](#icebathpluginsmcpv1mcpservice) | `proto/icebath/plugins/mcp/v1/mcp.proto` | 35 |
 | [`icebath.plugins.messaging.v1.MessagingService`](#icebathpluginsmessagingv1messagingservice) | `proto/icebath/plugins/messaging/v1/messaging.proto` | 3 |
@@ -2827,7 +2835,7 @@ section again from the `.proto` files, and a test fails when it and the server d
 | [`icebath.plugins.onepassword.v1.OnePasswordService`](#icebathpluginsonepasswordv1onepasswordservice) | `proto/icebath/plugins/onepassword/v1/onepassword.proto` | 4 |
 | [`icebath.plugins.pet.v1.PetService`](#icebathpluginspetv1petservice) | `proto/icebath/plugins/pet/v1/pet.proto` | 19 |
 | [`icebath.plugins.projects.v1.ProjectService`](#icebathpluginsprojectsv1projectservice) | `proto/icebath/plugins/projects/v1/projects.proto` | 19 |
-| [`icebath.plugins.relay.v1.RelayService`](#icebathpluginsrelayv1relayservice) | `proto/icebath/plugins/relay/v1/relay.proto` | 6 |
+| [`icebath.plugins.relay.v1.RelayService`](#icebathpluginsrelayv1relayservice) | `proto/icebath/plugins/relay/v1/relay.proto` | 7 |
 | [`icebath.plugins.rooms.v1.RoomsService`](#icebathpluginsroomsv1roomsservice) | `proto/icebath/plugins/rooms/v1/rooms.proto` | 30 |
 | [`icebath.plugins.securityguidance.v1.SecurityGuidanceService`](#icebathpluginssecurityguidancev1securityguidanceservice) | `proto/icebath/plugins/securityguidance/v1/securityguidance.proto` | 5 |
 | [`icebath.plugins.skills.v1.SkillsService`](#icebathpluginsskillsv1skillsservice) | `proto/icebath/plugins/skills/v1/skills.proto` | 33 |
@@ -2859,7 +2867,7 @@ section again from the `.proto` files, and a test fails when it and the server d
 | [`icebath.status.v1.StatusClientService`](#icebathstatusv1statusclientservice) | `proto/icebath/status/v1/status.proto` | 2 |
 | [`icebath.status.v1.StatusService`](#icebathstatusv1statusservice) | `proto/icebath/status/v1/status.proto` | 3 |
 | [`icebath.terminal.v1.BackendService`](#icebathterminalv1backendservice) | `proto/icebath/terminal/v1/terminal.proto` | 3 |
-| [`icebath.terminal.v1.ProcessService`](#icebathterminalv1processservice) | `proto/icebath/terminal/v1/terminal.proto` | 5 |
+| [`icebath.terminal.v1.ProcessService`](#icebathterminalv1processservice) | `proto/icebath/terminal/v1/terminal.proto` | 6 |
 | [`icebath.terminal.v1.SudoService`](#icebathterminalv1sudoservice) | `proto/icebath/terminal/v1/terminal.proto` | 2 |
 | [`icebath.tools.v1.ToolService`](#icebathtoolsv1toolservice) | `proto/icebath/tools/v1/tools.proto` | 6 |
 | [`icebath.trajectories.v1.TrajectoriesService`](#icebathtrajectoriesv1trajectoriesservice) | `proto/icebath/trajectories/v1/trajectories.proto` | 10 |
@@ -3827,14 +3835,15 @@ Manages local llama.cpp models on the server's computer: the engine ladder, the 
 | Route | Request | Response | Repeat | Wait | Restart | Comment |
 | --- | --- | --- | --- | --- | --- | --- |
 | `/icebath.plugins.loops.v1.LoopsService/List` | `ListRequest` | `ListResponse` | `NO_SIDE_EFFECTS` | prompt | no | Lists active and past loops and heartbeats across profile sessions. |
-| `/icebath.plugins.loops.v1.LoopsService/Watch` | `ListRequest` | stream `ListResponse` | `NO_SIDE_EFFECTS` | stream | no | Streams the List answer: the loops and heartbeats at once, then the whole answer again each time it differs from the last one sent, when one is set, wakes, finishes a wakeup, pauses, resumes or stops in this or another icebath instance, when a setting changes, and when a scheduled wakeup comes due. |
+| `/icebath.plugins.loops.v1.LoopsService/Watch` | `ListRequest` | stream `ListResponse` | `NO_SIDE_EFFECTS` | stream | no | Streams the List answer: the loops and heartbeats at once, then the whole answer again each time it differs from the last one sent, when one is set, wakes, finishes a wakeup, pauses, resumes, stops or is removed in this or another icebath instance, when a setting changes, and when a scheduled wakeup comes due. |
 | `/icebath.plugins.loops.v1.LoopsService/Status` | `LoopRequest` | `StatusResponse` | `NO_SIDE_EFFECTS` | prompt | no | Describes a session's loop, heartbeat, or both in plain text, with their entries. |
 | `/icebath.plugins.loops.v1.LoopsService/SetLoop` | `SetLoopRequest` | `ChangeResponse` | `IDEMPOTENT` | long | no | Configures a recurring loop on a session, replacing any existing loop. |
 | `/icebath.plugins.loops.v1.LoopsService/SetHeartbeat` | `SetHeartbeatRequest` | `ChangeResponse` | `IDEMPOTENT` | long | no | Configures an idle heartbeat on a session, replacing any existing heartbeat. |
 | `/icebath.plugins.loops.v1.LoopsService/SetWritable` | `SetWritableRequest` | `ChangeResponse` | `IDEMPOTENT` | long | no | Replaces the folders that wakeups of a session's loop or heartbeat may modify without prompting, keeping its schedule, run count and creation time. |
 | `/icebath.plugins.loops.v1.LoopsService/Pause` | `LoopRequest` | `ChangeResponse` | `IDEMPOTENT` | prompt | no | Pauses a session's loop or heartbeat. |
-| `/icebath.plugins.loops.v1.LoopsService/Resume` | `LoopRequest` | `ChangeResponse` | `IDEMPOTENT` | prompt | no | Resumes a paused or ended loop or heartbeat. |
+| `/icebath.plugins.loops.v1.LoopsService/Resume` | `LoopRequest` | `ChangeResponse` | `IDEMPOTENT` | prompt | no | Resumes a paused loop or heartbeat, or one that ended: stopped, done with the runs asked for, its end condition met, or its session ended. |
 | `/icebath.plugins.loops.v1.LoopsService/Stop` | `LoopRequest` | `ChangeResponse` | `IDEMPOTENT` | prompt | no | Stops a session's loop or heartbeat and cancels any active wakeup. |
+| `/icebath.plugins.loops.v1.LoopsService/Remove` | `LoopRequest` | `ChangeResponse` | `IDEMPOTENT` | prompt | no | Deletes a session's loop or heartbeat, ended or not, and cancels any active wakeup. |
 
 ### `icebath.plugins.lsp.v1.LspService`
 
@@ -3875,7 +3884,7 @@ The endpoint, for an MCP client in any language: POST, GET and DELETE at \<serve
 | `/icebath.plugins.mcp.v1.McpService/SetFilter` | `SetFilterRequest` | `SetFilterResponse` | `IDEMPOTENT` | long | no | Replaces a server's include or exclude tool filter with the list given. |
 | `/icebath.plugins.mcp.v1.McpService/SetTools` | `SetToolsRequest` | `SetToolsResponse` | `IDEMPOTENT` | long | no | Turns tools of a server on or off for the agent. |
 | `/icebath.plugins.mcp.v1.McpService/Reconnect` | `ReconnectRequest` | `ReconnectResponse` | `IDEMPOTENT` | long | no | Changes how a server is reached: a command on the server's computer, an address, or an address it signs in to with OAuth. |
-| `/icebath.plugins.mcp.v1.McpService/SetValue` | `SetValueRequest` | `SetValueResponse` | `IDEMPOTENT` | long | no | Saves a value a server's settings reference as ${NAME}, or clears it when the value is empty. |
+| `/icebath.plugins.mcp.v1.McpService/SetValue` | `SetValueRequest` | `SetValueResponse` | `IDEMPOTENT` | long | no | Saves a value a server's settings reference as ${NAME}, the way a secret setting is saved: in the profile's keys file, with a reference to it in tools.mcp.values, so the settings file keeps only the reference. |
 | `/icebath.plugins.mcp.v1.McpService/HasValue` | `HasValueRequest` | `HasValueResponse` | `NO_SIDE_EFFECTS` | prompt | no | Reports whether a value is set, in the profile's MCP values or in the environment. |
 | `/icebath.plugins.mcp.v1.McpService/SaveBearer` | `SaveBearerRequest` | `SaveBearerResponse` | `IDEMPOTENT` | long | no | Saves a bearer token for a server and returns the headers that send it. |
 | `/icebath.plugins.mcp.v1.McpService/SaveKey` | `SaveKeyRequest` | `SaveKeyResponse` | `IDEMPOTENT` | long | no | Saves an API key for a server and points its settings at it: a bearer header for a remote server, an environment variable for a local one. |
@@ -4012,6 +4021,7 @@ The relay serves a profile's providers to other applications over OpenAI and Ant
 | `/icebath.plugins.relay.v1.RelayService/UpdateClient` | `UpdateClientRequest` | `UpdateClientResponse` | `IDEMPOTENT` | long | no | Changes a client's requests-per-minute limit, its allowed providers, or both, and starts its rate window over. |
 | `/icebath.plugins.relay.v1.RelayService/RemoveClient` | `ClientRequest` | `RemoveClientResponse` | `IDEMPOTENT` | prompt | no | Deletes a client and invalidates its API key. |
 | `/icebath.plugins.relay.v1.RelayService/Models` | `ModelsRequest` | `ModelsResponse` | `NO_SIDE_EFFECTS` | long | no | Lists model identifiers exposed by the relay. |
+| `/icebath.plugins.relay.v1.RelayService/Watch` | `StatusRequest` | stream `StatusResponse` | `NO_SIDE_EFFECTS` | stream | no | Streams what Status answers at once, then again each time it changes: the listener opens or closes, a problem is recorded or cleared, the relay service starts or stops, a client is added, changed or removed or sends a request, or a relay setting changes. |
 
 ### `icebath.plugins.rooms.v1.RoomsService`
 
@@ -4381,7 +4391,7 @@ The server the clients of each profile use on the computer of this server: anoth
 | `/icebath.runner.v1.RunnerService/Attempts` | `AttemptsRequest` | `AttemptsResponse` | `NO_SIDE_EFFECTS` | prompt | no | Queries the execution ledger for run attempts and delivery tries (newest first), with optional filters. |
 | `/icebath.runner.v1.RunnerService/RunOf` | `RunOfRequest` | `RunOfResponse` | `NO_SIDE_EFFECTS` | prompt | no | Looks up the run attempt associated with a session or its compression chain. |
 | `/icebath.runner.v1.RunnerService/Runs` | `RunsRequest` | `RunsResponse` | `NO_SIDE_EFFECTS` | prompt | no | Lists runs for a source and origin (e.g. a scheduled job) paired with their live sessions, newest first. |
-| `/icebath.runner.v1.RunnerService/Deliveries` | `DeliveriesRequest` | `DeliveriesResponse` | `NO_SIDE_EFFECTS` | prompt | no | Lists queued, abandoned, or uncertain-status deliveries for a profile, newest first. |
+| `/icebath.runner.v1.RunnerService/Deliveries` | `DeliveriesRequest` | `DeliveriesResponse` | `NO_SIDE_EFFECTS` | prompt | no | Lists a profile's queued deliveries, newest first, in the states DeliveriesRequest.states asks for, or in every state when it is empty: the deliveries that arrived as well as those waiting, being sent, failed or of unknown outcome. |
 | `/icebath.runner.v1.RunnerService/Resend` | `ResendRequest` | `ResendResponse` | `IDEMPOTENT` | prompt | no | Retries a failed or uncertain delivery; non-idempotent targets may receive a duplicate. |
 | `/icebath.runner.v1.RunnerService/Drop` | `DropRequest` | `DropResponse` | `IDEMPOTENT` | prompt | no | Discards a pending delivery so it will not be sent. |
 | `/icebath.runner.v1.RunnerService/DeadTargets` | `DeadTargetsRequest` | `DeadTargetsResponse` | `NO_SIDE_EFFECTS` | prompt | no | Lists delivery destinations proven gone for good, which deliveries skip until they are revived or reached again. |
@@ -4639,6 +4649,7 @@ Background processes the agent's commands started, scoped to a single profile so
 | `/icebath.terminal.v1.ProcessService/List` | `ListRequest` | `ListResponse` | `NO_SIDE_EFFECTS` | prompt | no | Lists the background processes of a profile, of a session, or the one process an ID names. |
 | `/icebath.terminal.v1.ProcessService/Kill` | `KillRequest` | `KillResponse` | `IDEMPOTENT` | long | no | Kills one background process. |
 | `/icebath.terminal.v1.ProcessService/Stop` | `StopRequest` | `StopResponse` | `IDEMPOTENT` | long | no | Kills every running background process of a session, with those of the sessions it continues and of its subagents. |
+| `/icebath.terminal.v1.ProcessService/Input` | `InputRequest` | `InputResponse` | `IDEMPOTENT` | prompt | no | Types text into a running background process that was started with a terminal, and ends its input when asked to. |
 | `/icebath.terminal.v1.ProcessService/Follow` | `FollowRequest` | stream `FollowResponse` | `NO_SIDE_EFFECTS` | stream | no | Streams the output a background process writes from an offset on, ending when the process ends or when the agent asks clients to stop showing it. |
 | `/icebath.terminal.v1.ProcessService/Watch` | `WatchRequest` | stream `WatchResponse` | `NO_SIDE_EFFECTS` | stream | no | Streams the changes of the background process list of a profile or a session: every process the list holds when the stream begins as a started event, then listed, then each start, end, move, closed live view and removal as it happens, until the client disconnects. |
 

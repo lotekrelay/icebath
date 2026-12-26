@@ -39,6 +39,8 @@ const negligible = 1e-9
 // Session represents a session record used as input to insights aggregation.
 type Session struct {
 	ID, Title string
+	// Conversation root ID grouping a session and its compressed segments, empty if ungrouped.
+	Conversation string
 	// Source surface (a client kind, a chat platform such as telegram, or a source of work such as cron) and Created origin when
 	// counted under another source.
 	Source, Created string
@@ -130,6 +132,10 @@ type Input struct {
 	Source string
 	// Candidate sessions; sessions starting before Since are excluded.
 	Sessions []Session
+	// Records with usage, messages and tool calls that count toward the window while the records themselves never count as sessions:
+	// the segments that a compression continued or a reset superseded (sessions.Analytics.Unlisted). Records starting before Since are
+	// excluded.
+	Segments []Session
 	// Per-model and helper-task usage rows; rows for excluded sessions are ignored.
 	Rows []Row
 	// Skill calls, visible message role counts, and number of sessions inspected.
@@ -211,18 +217,19 @@ type SkillReport struct {
 type Report struct {
 	Days   int
 	Source string
-	// Counted sessions, visible messages, tool calls, role breakdown, and inspected session count for Calls.
+	// Counted sessions, the messages and tool calls in those sessions and in their segments (Input.Segments), role breakdown, and
+	// inspected record count for Calls.
 	Sessions, Messages, ToolCalls int64
 	Roles                         Roles
 	CallsRead                     int64
 	// Total stored messages (including rewound, compacted, and model-only rows) alongside visible Messages and Roles.
 	StoredMessages int64
 	Stored         Roles
-	// Aggregated model usage and cost (excluding rolled-up child costs).
+	// Aggregated model usage and cost for the counted sessions and their segments (excluding rolled-up child costs).
 	Usage Usage
 	// Sessions containing unpriced calls or subscription-included calls.
 	UnpricedSessions, IncludedSessions int64
-	// Distinct days with session starts and longest consecutive-day streak.
+	// Distinct days with activity (session starts, messages, or tokens) and longest consecutive-day streak.
 	ActiveDays, Streak int
 	// Total duration and count of completed sessions.
 	Active   time.Duration
@@ -285,32 +292,36 @@ func Aggregate(in Input) Report {
 	inModel := map[[2]string]map[string]bool{}
 	tasks := map[[2]string]map[string]bool{}
 	kept, seen := map[string]bool{}, map[string]bool{}
-	var counted []Session
-	for _, session := range in.Sessions {
+	unpricedSessions, includedSessions := map[string]bool{}, map[string]bool{}
+	// modelOf returns the model row for model on provider, made when the window lacks it.
+	modelOf := func(model, provider string) ([2]string, *Model) {
+		key := [2]string{cmp.Or(model, Unknown), provider}
+		if models[key] == nil {
+			models[key], inModel[key], tasks[key] = &Model{Model: key[0], Provider: key[1]}, map[string]bool{}, map[string]bool{}
+		}
+		return key, models[key]
+	}
+	// take adds session to the window: its usage, messages and tool calls always, and, when own says it counts as a session, its count
+	// in every breakdown, its start hour and its duration. It reports whether session matches the source filter.
+	take := func(session Session, own bool) bool {
 		if session.Started.Before(since) || seen[session.ID] {
-			continue
+			return false
 		}
 		seen[session.ID] = true
-		own := owned(session, held[session.ID])
+		rows := owned(session, held[session.ID])
 		var spent Usage
-		for _, row := range own {
+		for _, row := range rows {
 			spent = spent.add(row.Usage)
 		}
-		count(sources, cmp.Or(session.Source, Unknown), session, spent)
+		count(sources, cmp.Or(session.Source, Unknown), session, spent, own)
 		if !Matches(session, in.Source) {
-			continue
+			return false
 		}
 		kept[session.ID] = true
-		counted = append(counted, session)
-		for _, row := range own {
-			key := [2]string{cmp.Or(row.Model, Unknown), row.Provider}
-			model := models[key]
-			if model == nil {
-				model = &Model{Model: key[0], Provider: key[1]}
-				models[key], inModel[key], tasks[key] = model, map[string]bool{}, map[string]bool{}
-			}
+		for _, row := range rows {
+			key, model := modelOf(row.Model, row.Provider)
 			model.Usage = model.Usage.add(row.Usage)
-			if !inModel[key][session.ID] {
+			if own && !inModel[key][session.ID] {
 				inModel[key][session.ID] = true
 				model.Sessions++
 			}
@@ -318,30 +329,31 @@ func Aggregate(in Input) Report {
 				tasks[key][row.Task] = true
 			}
 		}
-		if spent.Unpriced > 0 {
-			out.UnpricedSessions++
-		}
-		if spent.Included > 0 {
-			out.IncludedSessions++
-		}
 		if session.ToolCalls > 0 {
-			key := [2]string{cmp.Or(session.Model, Unknown), session.Provider}
-			model := models[key]
-			if model == nil {
-				model = &Model{Model: key[0], Provider: key[1]}
-				models[key], inModel[key], tasks[key] = model, map[string]bool{}, map[string]bool{}
-			}
+			_, model := modelOf(session.Model, session.Provider)
 			model.ToolCalls += session.ToolCalls
 		}
-		out.Sessions++
 		out.Messages += session.Messages
 		out.ToolCalls += session.ToolCalls
 		out.Usage = out.Usage.add(spent)
 		if session.Folder != "" {
-			count(folders, session.Folder, session, spent)
+			count(folders, session.Folder, session, spent, own)
 		}
 		started := session.Started.In(location)
-		count(perDay, started.Format(time.DateOnly), session, spent)
+		count(perDay, started.Format(time.DateOnly), session, spent, own)
+		conv := cmp.Or(session.Conversation, session.ID)
+		if spent.Unpriced > 0 && !unpricedSessions[conv] {
+			unpricedSessions[conv] = true
+			out.UnpricedSessions++
+		}
+		if spent.Included > 0 && !includedSessions[conv] {
+			includedSessions[conv] = true
+			out.IncludedSessions++
+		}
+		if !own {
+			return true
+		}
+		out.Sessions++
 		out.Hours[started.Hour()]++
 		out.Weekdays[started.Weekday()]++
 		if !session.Ended.IsZero() && session.Ended.After(session.Started) {
@@ -352,6 +364,16 @@ func Aggregate(in Input) Report {
 			longest := session
 			out.Longest = &longest
 		}
+		return true
+	}
+	var counted []Session
+	for _, session := range in.Sessions {
+		if take(session, true) {
+			counted = append(counted, session)
+		}
+	}
+	for _, segment := range in.Segments {
+		take(segment, false)
 	}
 	for key, model := range models {
 		model.Tasks = slices.Sorted(maps.Keys(tasks[key]))
@@ -361,7 +383,14 @@ func Aggregate(in Input) Report {
 		return cmp.Or(cmp.Compare(b.Tokens(), a.Tokens()), cmp.Compare(b.Sessions, a.Sessions), cmp.Compare(b.Cost, a.Cost),
 			cmp.Compare(a.Model, b.Model), cmp.Compare(a.Provider, b.Provider))
 	})
-	out.ActiveDays, out.Streak = len(perDay), streak(perDay)
+	// Any day with a session start, messages, or token usage counts as active so segment-only days do not break streaks.
+	active := map[string]*Tally{}
+	for name, day := range perDay {
+		if day.Count > 0 || day.Messages > 0 || day.Tokens > 0 {
+			active[name] = day
+		}
+	}
+	out.ActiveDays, out.Streak = len(active), streak(active)
 	first := midnight(since.In(location))
 	for day := first; !day.After(now); day = day.AddDate(0, 0, 1) {
 		name := day.Format(time.DateOnly)
@@ -424,14 +453,17 @@ func Beyond(total, rows float64) float64 {
 	return 0
 }
 
-// count accumulates session metrics into tallies[name].
-func count(tallies map[string]*Tally, name string, session Session, spent Usage) {
+// count accumulates session metrics into tallies[name], counting the session itself only when own says it counts as a session rather
+// than a segment (Input.Segments).
+func count(tallies map[string]*Tally, name string, session Session, spent Usage, own bool) {
 	tally := tallies[name]
 	if tally == nil {
 		tally = &Tally{Name: name}
 		tallies[name] = tally
 	}
-	tally.Count++
+	if own {
+		tally.Count++
+	}
 	tally.Messages += session.Messages
 	tally.ToolCalls += session.ToolCalls
 	tally.Tokens += spent.Tokens()

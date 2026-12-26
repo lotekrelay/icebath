@@ -82,14 +82,15 @@ func usageFields(row sessions.UsageRow) map[string]any {
 		"api_calls": sum(row.Calls), "tool_calls": sum(row.ToolCalls), "last_used_at": last, "avg_tokens_per_session": mean}
 }
 
-// usageAnalytics returns profile usage breakdowns over the requested day window (default 30, max 365).
+// usageAnalytics returns profile usage breakdowns over the requested day window (default 30, max 365): the calendar days that /insights
+// reads for that many days (sessions.Since), so both give the same numbers.
 func (a *API) usageAnalytics(w http.ResponseWriter, r *http.Request, cfg *config.Config) error {
 	store, err := a.runner.Store(cfg)
 	if err != nil {
 		return err
 	}
 	days := max(counted(r, "days", 30, 365), 1)
-	ctx, profile, after := r.Context(), cfg.Profile(), time.Now().Add(-time.Duration(days)*24*time.Hour)
+	ctx, profile, after := r.Context(), cfg.Profile(), sessions.Since(days, time.Now())
 	totals, err := store.UsageSummary(ctx, profile, after, Flag(r.URL.Query().Get("model_rows_only"), false))
 	if err != nil {
 		return err
@@ -97,24 +98,27 @@ func (a *API) usageAnalytics(w http.ResponseWriter, r *http.Request, cfg *config
 	summed := usageFields(totals)
 	out := map[string]any{"object": "icebath.analytics.usage", "profile": profile, "period_days": days, "totals": map[string]any{
 		"total_input": summed["input_tokens"], "total_output": summed["output_tokens"], "total_cache_read": summed["cache_read_tokens"],
-		"total_reasoning": summed["reasoning_tokens"], "total_estimated_cost": summed["estimated_cost"],
-		"total_actual_cost": summed["actual_cost"], "total_sessions": summed["sessions"], "total_api_calls": summed["api_calls"]}}
+		"total_cache_write": summed["cache_write_tokens"], "total_reasoning": summed["reasoning_tokens"],
+		"total_estimated_cost": summed["estimated_cost"], "total_actual_cost": summed["actual_cost"], "total_sessions": summed["sessions"],
+		"total_api_calls": summed["api_calls"], "total_tool_calls": summed["tool_calls"]}}
+	// Sums that every session-level breakdown carries.
+	sums := []string{"input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "reasoning_tokens", "estimated_cost",
+		"actual_cost", "sessions", "api_calls", "tool_calls"}
 	// Populate each breakdown slice with its projected fields.
 	for _, read := range []struct {
 		name   string
 		rows   func(sessions.Store, context.Context, string, time.Time) ([]sessions.UsageRow, error)
 		fields []string
 	}{
-		{"daily", sessions.Store.DailyUsage, []string{"day", "input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens",
-			"estimated_cost", "actual_cost", "sessions", "api_calls"}},
-		{"by_model", sessions.Store.ModelUsage, []string{"model", "input_tokens", "output_tokens", "estimated_cost", "sessions", "api_calls"}},
-		{"routes", sessions.Store.SessionRoutes, []string{"model", "billing_provider", "input_tokens", "output_tokens", "cache_read_tokens",
-			"reasoning_tokens", "estimated_cost", "actual_cost", "sessions", "api_calls", "tool_calls", "last_used_at", "avg_tokens_per_session"}},
+		{"daily", sessions.Store.DailyUsage, append([]string{"day"}, sums...)},
+		{"by_model", sessions.Store.ModelUsage, append([]string{"model"}, sums...)},
+		{"routes", sessions.Store.SessionRoutes, append([]string{"model", "billing_provider", "last_used_at", "avg_tokens_per_session"}, sums...)},
 		{"route_tool_calls", sessions.Store.RouteToolCalls, []string{"model", "billing_provider", "tool_calls"}},
 		{"call_routes", sessions.Store.CallRoutes, []string{"model", "billing_provider", "input_tokens", "output_tokens", "cache_read_tokens",
-			"reasoning_tokens", "estimated_cost", "actual_cost", "sessions", "api_calls", "last_used_at", "avg_tokens_per_session"}},
+			"cache_write_tokens", "reasoning_tokens", "estimated_cost", "actual_cost", "sessions", "api_calls", "last_used_at",
+			"avg_tokens_per_session"}},
 		{"by_task", sessions.Store.TaskRoutes, []string{"model", "task", "billing_provider", "input_tokens", "output_tokens", "cache_read_tokens",
-			"reasoning_tokens", "estimated_cost", "sessions", "api_calls", "last_used_at"}},
+			"cache_write_tokens", "reasoning_tokens", "estimated_cost", "actual_cost", "sessions", "api_calls", "last_used_at"}},
 	} {
 		rows, err := read.rows(store, ctx, profile, after)
 		if err != nil {

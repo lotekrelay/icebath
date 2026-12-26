@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -35,7 +36,7 @@ func lazyRegexp(expr string) func() *regexp.Regexp {
 }
 
 // ErrNoPeer is returned when a named peer does not exist in the profile registry.
-var ErrNoPeer = errors.New("Unknown peer. Run /peers to list configured peers.")
+var ErrNoPeer = errors.New("Unknown peer. Check the profile's configured peers or add a new peer.")
 
 type Registrant interface {
 	// Needs returns user-facing descriptions of resources using peer in cfg. Non-empty needs block peer removal
@@ -225,8 +226,7 @@ func (p *Peers) Peer(cfg *config.Config, name string) (Peer, error) {
 	}
 	value, ok := cast.ToStringMap(cfg.Get(peersconfig.List))[name]
 	if !ok {
-		return Peer{}, absent(fmt.Sprintf("Unknown peer %q in profile %s. Run /peers to list configured peers.", name,
-			cfg.Profile()))
+		return Peer{}, absent(fmt.Sprintf("Profile %s has no peer named %q. Check the profile's configured peers or add a new peer.", cfg.Profile(), name))
 	}
 	return entry(cfg, name, value), nil
 }
@@ -318,18 +318,27 @@ func (p *Peers) Target(cfg *config.Config, spec string) (Target, error) {
 		return Target{}, fmt.Errorf("%s is not a valid profile name on %s.", strs.Typed(there), found.Name)
 	}
 	if found.URL == "" {
-		return Target{}, fmt.Errorf("Peer %s is missing a server URL. Set it with /peers set %s.", found.Name, found.Name)
+		return Target{}, fmt.Errorf("Peer %s has no server address. Edit the peer to set its icebath server address.", found.Name)
 	}
 	key := strings.TrimSpace(cfg.Getenv(KeyVariable(found.Name)))
 	if key == "" {
-		return Target{}, fmt.Errorf("Peer %s is missing an API key. Set it with /peers set %s --key, or add %s to profile %s .env.",
-			found.Name, found.Name, KeyVariable(found.Name), cfg.Profile())
+		return Target{}, errors.New("Peer " + found.Name + " has no API key. " + KeyHint(cfg, found.Name))
 	}
 	target := Target{Peer: found, Profile: strs.Filled(there, found.Profile), Base: found.URL, key: key, cfg: cfg}
 	if target.Profile != "" {
 		target.Base += "/p/" + url.PathEscape(target.Profile)
 	}
 	return target, nil
+}
+
+// KeyHint says in a sentence how a person gives the peer name of cfg's profile its API key: by editing the peer, or in the profile's
+// .env file, given by its path.
+func KeyHint(cfg *config.Config, name string) string {
+	file := "the profile's .env file"
+	if path := cfg.EnvPath(); path != "" {
+		file = filepath.Clean(path)
+	}
+	return "Edit the peer to set its API key, or add " + KeyVariable(name) + " to " + file + "."
 }
 
 // Located pairs a profile name with a matching peer entry.

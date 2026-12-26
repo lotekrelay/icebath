@@ -29,6 +29,9 @@ type Record struct {
 	Title   string `json:"title,omitempty"`
 	State   string `json:"state"`
 	Deliver string `json:"deliver,omitempty"`
+	// Promised lists the addresses the source that started the run delivers its result to itself (Request.Promised), such as a scheduled
+	// job, which sends its own results
+	Promised string `json:"promised,omitempty"`
 	// Session is the active or final session ID, or empty if none was created.
 	Session string    `json:"session,omitempty"`
 	Started time.Time `json:"started"`
@@ -72,8 +75,8 @@ func (r *Runner) Record(run *Run) Record {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := Record{ID: run.ID, Source: run.Source, Origin: run.Origin, Profile: run.Profile, Title: run.Title, State: run.State,
-		Deliver: run.Deliver, Session: cmp.Or(run.Reply.Session, session), Started: run.Started, Ended: run.Ended, Reply: run.Reply,
-		PID: os.Getpid(), Owner: r.services.own(), Attempt: max(run.Attempt, 1)}
+		Deliver: run.Deliver, Promised: run.Promised, Session: cmp.Or(run.Reply.Session, session), Started: run.Started, Ended: run.Ended,
+		Reply: run.Reply, PID: os.Getpid(), Owner: r.services.own(), Attempt: max(run.Attempt, 1)}
 	if !run.Ended.IsZero() {
 		out.PID = 0
 	}
@@ -81,6 +84,18 @@ func (r *Runner) Record(run *Run) Record {
 		out.Sent = append(out.Sent, *sending)
 	}
 	return out
+}
+
+// Delivers returns a comma list of every address the run's result goes to, each address once: first the addresses the runner sends it
+// to, then the addresses the source that started the run sends it to itself.
+func (r Record) Delivers() string {
+	var out []string
+	for _, address := range append(Split(r.Deliver), Split(r.Promised)...) {
+		if !slices.Contains(out, address) {
+			out = append(out, address)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // save writes run to disk in the live or ended directory. Serialization under run.saving prevents delivery retries from overwriting newer

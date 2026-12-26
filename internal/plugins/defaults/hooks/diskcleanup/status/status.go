@@ -31,7 +31,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 	case !cfg.GetBool(diskcleanupconfig.Enabled) && s.Tracked == 0:
 		row.Value, row.Mark = "Off", status.Off
 	default:
-		row.Value = strs.Count(s.Tracked, "path") + " tracked, " + cleanup.Size(s.Size) + ", " + cleanup.Size(s.Freed) + " freed so far"
+		row.Value = strs.Count(s.Tracked, "path") + " tracked, " + strs.Bytes(s.Size) + ", " + strs.Bytes(s.Freed) + " freed so far"
 		row.Mark = status.Good
 		if !cfg.GetBool(diskcleanupconfig.Enabled) {
 			row.Value, row.Mark = "Off, "+row.Value, status.Off
@@ -43,11 +43,11 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 	}
 	if ask.Depth != status.Brief && err == nil {
 		for _, t := range s.Categories {
-			row.Rows = append(row.Rows, status.Row{Label: strs.Capital(t.Category), Value: strs.Count(t.Count, "path") + ", " + cleanup.Size(t.Size)})
+			row.Rows = append(row.Rows, status.Row{Label: strs.Capital(t.Category), Value: strs.Count(t.Count, "path") + ", " + strs.Bytes(t.Size)})
 		}
 		if s.Last != nil {
 			row.Rows = append(row.Rows, status.Row{Label: "Last run", Value: s.Last.At.Local().Format(time.DateTime) + ", deleted " +
-				strs.Count(s.Last.Deleted, "path") + ", freed " + cleanup.Size(s.Last.Freed)})
+				strs.Count(s.Last.Deleted, "path") + ", freed " + strs.Bytes(s.Last.Freed)})
 		}
 		switch {
 		case s.DueNow:

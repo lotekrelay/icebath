@@ -53,6 +53,12 @@ type Package struct {
 	Baked string
 	// Target-specific incompatibility reasons ("android" applies to all Termux targets).
 	Gaps map[string]string
+	// Targets where icebath runs the computer's own copy of the package, which it finds on PATH, and installs none of its own
+	// ("android" applies to all Termux targets)
+	System []string
+	// Says in a sentence how a person installs the computer's own copy of a System package on a computer that lacks it, or nil for
+	// this computer's package manager
+	Lacking func() string
 	// Version comparison style ("minor" or default "semver").
 	Style string
 	// Targets allowed to run binaries under architecture emulation.
@@ -327,8 +333,30 @@ func (p *Package) depsOn(target string) []string {
 	return append(slices.Clone(p.Deps), p.TargetDeps[target]...)
 }
 
-// Missing returns the incompatibility reason for target, or "" if supported.
+// fromSystem reports whether icebath runs the computer's own copy of p on target, and installs none of its own there.
+func (p *Package) fromSystem(target string) bool {
+	return slices.Contains(p.System, target) || OnAndroid(target) && slices.Contains(p.System, Android)
+}
+
+// lacking says in a sentence how a person installs the computer's own copy of p.
+func (p *Package) lacking() string {
+	if p.Lacking != nil {
+		return p.Lacking()
+	}
+	return "Install " + p.Name + " with this computer's package manager."
+}
+
+// systemText says in a sentence that icebath uses the computer's own copy of p.
+func (p *Package) systemText() string {
+	return "icebath uses the " + p.Name + " installed on this computer and does not install its own copy."
+}
+
+// Missing returns the incompatibility reason for target, or "" if supported. On a target where icebath runs the computer's own copy
+// of p, it says so, because icebath does not install p there either.
 func (p *Package) Missing(target string) string {
+	if p.fromSystem(target) {
+		return p.systemText()
+	}
 	if reason := p.Gaps[target]; reason != "" || !OnAndroid(target) {
 		return reason
 	}

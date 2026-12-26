@@ -182,6 +182,10 @@ type Setting struct {
 	// Unlimited treats zero, negative numbers, and limit keywords ("none", "null", "unlimited", "infinite", "infinity", "inf", "∞")
 	// on an Empty number or duration as unlimited.
 	Unlimited bool
+	// Words that a client shows for the setting's empty value: an empty text, list or table, an unset number or duration, or zero on an
+	// Empty setting, such as "Profile name" or "No aliases". At most three words, starting with a capital letter or a digit. NoValue
+	// falls back to words by kind while Zero is empty.
+	Zero string
 	// Target setting key or computer fact (FollowsCores, FollowsHost, FollowsHome, FollowsTemp) to inherit when unset.
 	// Empty settings inherit when at their zero value, whereas others inherit while unset and only when the target is explicitly set.
 	Follows string

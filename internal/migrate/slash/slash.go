@@ -20,7 +20,8 @@ func Register(host *slash.Slash, verbs *migrateserver.Verbs) {
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: migrateserver.Command, UiAction: slash.OpenView(migrateserver.Command), Usage: migrateserver.Usage,
-		Help: "Import settings and data from another agent application (e.g. Claude Code, Codex, OpenClaw)", Run: c.run}}
+		Help: "Import settings and data from another agent application (e.g. Claude Code, Codex, OpenClaw)", Run: c.run,
+		Shows: []string{"list", "ls", "plan", "show", "prompt"}}}
 }
 
 // run executes /migrate subcommands. Writing settings and keys into a profile (a pasted export, an undo) needs one of icebath's own

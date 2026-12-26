@@ -14,16 +14,15 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
 	"github.com/lotekrelay/icebath/v2/internal/tools/redact"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 // excerptMost caps the job output quoted in a manual run report.
 const excerptMost = 2000
 
-// FireReporting starts job ref now like Fire, then notes the outcome into session once the run is booked and its delivery settles, so
-// the chat that asked for the run learns how it went without waiting for it. author, when set, is the chat user who gave the one-time
-// context extra from the chat app whose tool surface is place: the run acts for them and keeps to their limits there, and starts only
-// while the chat of the session asked still accepts them.
+// FireReporting starts job ref immediately like Fire, then posts a summary into session once the run and delivery finish. When author
+// is set, the run inherits that chat user's permissions on place and runs only while that chat still accepts them.
 func (s *Scheduler) FireReporting(ctx context.Context, cfg *config.Config, ref, extra, session string, author *tools.Author,
 	place, asked string) error {
 	if strings.TrimSpace(extra) == "" {
@@ -73,7 +72,7 @@ func (s *Scheduler) reportRun(ctx context.Context, cfg *config.Config, id, sessi
 	}
 	lines = append(lines, "Delivery target: "+deliver+" ("+deliveryWords(deliver, done)+")")
 	if !job.NextRunAt.IsZero() {
-		lines = append(lines, "Next scheduled run: "+job.NextRunAt.In(zone(cfg)).Format("Mon 2 Jan 15:04 MST"))
+		lines = append(lines, "Next scheduled run: "+lang.Of(ctx).When(job.NextRunAt.In(zone(cfg)))+" "+job.NextRunAt.In(zone(cfg)).Format("MST"))
 	}
 	if done.Calls > 0 {
 		lines = append(lines, "Model calls: "+strs.Number(float64(done.Calls)))

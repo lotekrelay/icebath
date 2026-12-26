@@ -756,3 +756,24 @@ func TestReasonPassedAndUnframedReadTheText(t *testing.T) {
 		t.Errorf("unframed(%q): expected %q, got %q", text, want, got)
 	}
 }
+
+// TestSeatSaysHowToReachTheMemberLimits verifies that a roster with too few or too many members is refused with the limit and what
+// to add or remove.
+func TestSeatSaysHowToReachTheMemberLimits(t *testing.T) {
+	many := make([]room.Member, MaxMembers+2)
+	for i := range many {
+		many[i] = room.Member{Profile: fmt.Sprintf("profile-%d", i)}
+	}
+	for _, c := range []struct {
+		name    string
+		members []room.Member
+		words   string
+	}{
+		{"none", nil, "A room needs at least 2 members. Add 2 members and try again."},
+		{"one", testRoster()[:1], "A room needs at least 2 members. Add another member and try again."},
+		{"too many", many, "A room can have at most 6 members. Remove 2 members and try again."},
+	} {
+		_, err := Seat(c.members, nil)
+		testWords(t, c.name, err, c.words)
+	}
+}

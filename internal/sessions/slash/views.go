@@ -14,12 +14,21 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
+// The /storage commands that only show data the storage view holds: the stats, a check, the list of other agents and their
+// conversations, and the preview of each cleanup, which changes the store only when told apply.
+var (
+	storageShows   = []string{"stats", "check", "import", "delete", "archive", "rebuild", "prompts", "markers", "retitle", "empty"}
+	storageChanges = []string{"import * * ...", "delete ... apply ...", "archive ... apply ...", "rebuild ... apply ...",
+		"prompts ... apply ...", "markers ... apply ...", "retitle ... apply ...", "empty ... apply ..."}
+)
+
 // viewing returns /storage and /search. told is the sessions host's own status, which a bare /storage ends with. Both run in every
-// client and chat app, and a bare one also opens the client's view of the same name.
+// client and chat app, and a bare one also opens the client's view of the same name, as does a /storage command that only shows data
+// and every /search.
 func (c commands) viewing(told status.Registrant) slash.Commands {
 	return slash.Commands{
 		{Name: "storage", Usage: "[@profile] " + sessionsserver.StorageUsage, Help: "Clean up, export, repair and import sessions",
-			UiAction: slash.OpenView("storage"), Sessionless: true, ReadOnly: true,
+			UiAction: slash.OpenView("storage"), Sessionless: true, ReadOnly: true, Shows: storageShows, ShowsNot: storageChanges,
 			Run: c.profiled(func(ctx context.Context, cfg *config.Config, call *slash.Call, rest string) (string, error) {
 				if rest == "" {
 					return c.storage(ctx, cfg, call, told)
@@ -27,7 +36,7 @@ func (c commands) viewing(told status.Registrant) slash.Commands {
 				return c.verbs.Storage(ctx, asker(cfg, call), rest)
 			})},
 		{Name: "search", Usage: "[@profile] <words>", Help: "Search session messages", UiAction: slash.OpenView("search"),
-			Sessionless: true, ReadOnly: true,
+			Sessionless: true, ReadOnly: true, Shows: []string{"*"},
 			Run: c.profiled(func(ctx context.Context, cfg *config.Config, call *slash.Call, rest string) (string, error) {
 				return c.verbs.Search(ctx, asker(cfg, call), rest)
 			})},

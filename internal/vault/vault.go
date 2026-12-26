@@ -37,8 +37,11 @@ type Backend struct {
 	Label func(cfg *config.Config) string
 	// Reports whether the backend binary or integration is installed.
 	Installed func(cfg *config.Config) bool
-	// Optional custom message explaining why the backend is unavailable.
+	// Optional custom message explaining why the backend is not installed.
 	Missing func(cfg *config.Config) string
+	// Optional sentence naming a setting that keeps an installed backend from being used and how to change it, or empty when no
+	// setting keeps it from use.
+	Needs func(cfg *config.Config) string
 	// Opens a Manager instance for the profile.
 	Open func(cfg *config.Config) Manager
 }
@@ -252,9 +255,17 @@ func (b Backend) installed(cfg *config.Config) bool {
 	return b.Installed == nil || b.Installed(cfg)
 }
 
-// enabled reports whether backend b is installed and enabled for cfg.
+// needs returns the sentence naming the setting that keeps b from being used in cfg, or "" when none does.
+func (b Backend) needs(cfg *config.Config) string {
+	if b.Needs == nil {
+		return ""
+	}
+	return b.Needs(cfg)
+}
+
+// enabled reports whether backend b is installed, wants no setting changed and is turned on for cfg.
 func (v *Vault) enabled(cfg *config.Config, b Backend) bool {
-	return b.installed(cfg) && cfg.GetBool(vaultconfig.Of(b.Name, vaultconfig.Enabled))
+	return b.needs(cfg) == "" && b.installed(cfg) && cfg.GetBool(vaultconfig.Of(b.Name, vaultconfig.Enabled))
 }
 
 // Login represents either the local vault store or an external password manager.
@@ -268,19 +279,21 @@ type Login struct {
 	window *fillWindow
 }
 
-// standing caches installation and enabled state for a backend.
+// standing caches the setting a backend waits for, its installation and its enabled state.
 type standing struct {
 	backend       Backend
+	needs         string
 	installed, on bool
 }
 
-// standings evaluates installation and enabled state for each backend once.
+// standings evaluates the setting each backend waits for, its installation and its enabled state once.
 func (v *Vault) standings(cfg *config.Config) []standing {
 	all := v.Of(cfg)
 	out := make([]standing, len(all))
 	for i, b := range all {
-		installed := b.installed(cfg)
-		out[i] = standing{backend: b, installed: installed, on: installed && cfg.GetBool(vaultconfig.Of(b.Name, vaultconfig.Enabled))}
+		needs, installed := b.needs(cfg), b.installed(cfg)
+		out[i] = standing{backend: b, needs: needs, installed: installed,
+			on: needs == "" && installed && cfg.GetBool(vaultconfig.Of(b.Name, vaultconfig.Enabled))}
 	}
 	return out
 }
@@ -660,11 +673,21 @@ func (v *Vault) Overview(ctx context.Context, cfg *config.Config) ([]Listed, []s
 	return rows, locked, sources(cfg, standings, logins), nil
 }
 
+// Source states: in use, turned off, waiting for a setting, and not installed.
+const (
+	SourceOn      = "on"
+	SourceOff     = "off"
+	SourceSetting = "needs_setting"
+	SourceMissing = "missing"
+)
+
 // Source describes the status of an external password manager for a profile.
 type Source struct {
 	Name, Title, State string
-	// Custom unavailability message when State is "missing".
+	// Custom unavailability message when State is SourceMissing
 	Missing string
+	// Setting to change and how when State is SourceSetting
+	Needs string
 	// Lock and readiness flags.
 	Locked, Ready bool
 }
@@ -678,15 +701,17 @@ func (v *Vault) Sources(cfg *config.Config) []Source {
 func sources(cfg *config.Config, standings []standing, logins []Login) []Source {
 	var out []Source
 	for _, s := range standings {
-		source := Source{Name: s.backend.Name, Title: s.backend.TitleOf(cfg), State: "on"}
+		source := Source{Name: s.backend.Name, Title: s.backend.TitleOf(cfg), State: SourceOn}
 		switch {
 		case !s.installed:
-			source.State = "missing"
+			source.State = SourceMissing
 			if s.backend.Missing != nil {
 				source.Missing = s.backend.Missing(cfg)
 			}
+		case s.needs != "":
+			source.State, source.Needs = SourceSetting, s.needs
 		case !s.on:
-			source.State = "off"
+			source.State = SourceOff
 		default:
 			for _, login := range logins {
 				if login.Name == s.backend.Name && !login.Local() {

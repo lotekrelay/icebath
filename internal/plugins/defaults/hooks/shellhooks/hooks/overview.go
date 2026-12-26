@@ -119,9 +119,10 @@ func (r *Registrant) Pending(cfg *config.Config) (int, error) {
 
 // Check stores diagnostic findings and a sample run result for one configured hook.
 type Check struct {
-	// Whether the script exists and has required permissions.
-	Runnable bool
-	Allowed  bool
+	// Whether the command can start, and why it cannot (Registrant.Unrunnable), empty when it can
+	Runnable   bool
+	Unrunnable string
+	Allowed    bool
 	// True only when explicitly recorded in the allowlist, false for an approval held in memory or automatic approval.
 	Listed bool
 	// Approval timestamp from the allowlist, or empty if unavailable.
@@ -332,7 +333,8 @@ func (r *Registrant) Check(ctx context.Context, cfg *config.Config, spec Spec) (
 
 // Inspect checks a hook's runnability, approval status, and script drift without executing it.
 func (r *Registrant) Inspect(cfg *config.Config, spec Spec) (*Check, error) {
-	check := &Check{Runnable: Runnable(spec.Command), Drift: -1}
+	why := r.Unrunnable(cfg, r.Environ(cfg), spec.Written, spec.Command)
+	check := &Check{Runnable: why == "", Unrunnable: why, Drift: -1}
 	if !check.Runnable {
 		check.Problems++
 	}

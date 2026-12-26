@@ -81,7 +81,8 @@ type ChatApp struct {
 	Status string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
 	// The chat app is turned on in this profile.
 	Enabled bool `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
-	// Indicates that every credential the app needs to connect is set.
+	// Indicates that every credential the app needs to connect is set, or that it needs none. An app that still lacks one says so in
+	// missing, and links says whether turning it on gets it.
 	Ready bool `protobuf:"varint,6,opt,name=ready,proto3" json:"ready,omitempty"`
 	// Default destination chat for scheduled results and notifications, or empty when none is set.
 	Home string `protobuf:"bytes,7,opt,name=home,proto3" json:"home,omitempty"`
@@ -90,7 +91,13 @@ type ChatApp struct {
 	// Connection state in this process: "connecting", "connected", "failed", or empty when this process does not run it.
 	Connection string `protobuf:"bytes,9,opt,name=connection,proto3" json:"connection,omitempty"`
 	// Most recent connection failure, or empty.
-	Problem       string `protobuf:"bytes,10,opt,name=problem,proto3" json:"problem,omitempty"`
+	Problem string `protobuf:"bytes,10,opt,name=problem,proto3" json:"problem,omitempty"`
+	// What the app still lacks before it can connect and how to get it, in a sentence, such as a WeChat account to link by QR code or
+	// settings to fill in; empty when ready.
+	Missing string `protobuf:"bytes,11,opt,name=missing,proto3" json:"missing,omitempty"`
+	// Indicates that turning the app on gets what missing names by itself, such as by showing a QR code to scan or a code to sign in
+	// with, so the app can be turned on before anything is set.
+	Links         bool `protobuf:"varint,12,opt,name=links,proto3" json:"links,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -193,6 +200,20 @@ func (x *ChatApp) GetProblem() string {
 		return x.Problem
 	}
 	return ""
+}
+
+func (x *ChatApp) GetMissing() string {
+	if x != nil {
+		return x.Missing
+	}
+	return ""
+}
+
+func (x *ChatApp) GetLinks() bool {
+	if x != nil {
+		return x.Links
+	}
+	return false
 }
 
 // Catalog chat app that nothing turned on in this profile provides yet: not installed, or installed and turned off.
@@ -549,7 +570,7 @@ const file_icebath_setup_v1_chatapps_proto_rawDesc = "" +
 	"\n" +
 	"\x1ficebath/setup/v1/chatapps.proto\x12\x10icebath.setup.v1\x1a icebath/options/v1/options.proto\"+\n" +
 	"\x0fChatAppsRequest\x12\x18\n" +
-	"\aprofile\x18\x01 \x01(\tR\aprofile\"\xfb\x01\n" +
+	"\aprofile\x18\x01 \x01(\tR\aprofile\"\xab\x02\n" +
 	"\aChatApp\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
@@ -563,7 +584,9 @@ const file_icebath_setup_v1_chatapps_proto_rawDesc = "" +
 	"connection\x18\t \x01(\tR\n" +
 	"connection\x12\x18\n" +
 	"\aproblem\x18\n" +
-	" \x01(\tR\aproblem\"\x82\x02\n" +
+	" \x01(\tR\aproblem\x12\x18\n" +
+	"\amissing\x18\v \x01(\tR\amissing\x12\x14\n" +
+	"\x05links\x18\f \x01(\bR\x05links\"\x82\x02\n" +
 	"\n" +
 	"CatalogApp\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +

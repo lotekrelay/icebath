@@ -22,10 +22,11 @@ func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: backupserver.Command, Aliases: []string{"backups"}, Usage: "[list|create|contents|verify|restore|import|remove|prune|check|mend ...]",
 			Help: "Back up and restore profiles with signed archives", Run: c.run(backupserver.Command),
-			UiAction: slash.OpenView(backupserver.Command)},
+			UiAction: slash.OpenView(backupserver.Command), Shows: []string{"list", "contents", "verify", "check"}},
 		{Name: backupserver.SnapshotCommand, Aliases: []string{"snap", "snapshots"}, UiAction: slash.OpenView(backupserver.SnapshotCommand),
 			Usage: "[list|create [label]|restore <id> [--as name] [--trust]|prune [N]|remove <id>]",
-			Help:  "Create and restore quick snapshots of settings, sessions, and keys", Run: c.run(backupserver.SnapshotCommand)},
+			Help:  "Create and restore quick snapshots of settings, sessions, and keys", Run: c.run(backupserver.SnapshotCommand),
+			Shows: []string{"list"}},
 	}
 }
 

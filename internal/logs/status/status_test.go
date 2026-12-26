@@ -51,12 +51,15 @@ func TestAWatchdogExitIsListedWithItsReason(t *testing.T) {
 		unexpected.Mark != status.Warn {
 		t.Errorf("unexpected exits row = %q %q %v", unexpected.Label, unexpected.Value, unexpected.Mark)
 	}
+	// A row's label is a short name, and the sentence about the process is its value.
 	wanted := []status.Row{
-		{Label: "Program with an embedded icebath server 1.0.0", Value: "started " + at + ", found gone " + found +
-			" (crash details in crash.log)"},
-		{Label: "Program with an embedded icebath server 1.0.0", Value: "started " + at + ", found gone " + found},
+		{Label: "Process 13", Value: "A program with an embedded icebath server (1.0.0) started at " + at + " and was found gone at " + found + ".",
+			Notes: []string{"Crash details are in crash.log."}},
+		{Label: "Process 14", Value: "A program with an embedded icebath server (1.0.0) started at " + at + " and was found gone at " + found + "."},
 	}
-	if !slices.EqualFunc(unexpected.Rows, wanted, func(a, b status.Row) bool { return a.Label == b.Label && a.Value == b.Value }) {
+	if !slices.EqualFunc(unexpected.Rows, wanted, func(a, b status.Row) bool {
+		return a.Label == b.Label && a.Value == b.Value && slices.Equal(a.Notes, b.Notes)
+	}) {
 		t.Errorf("unexpected exits = %+v, want %+v", unexpected.Rows, wanted)
 	}
 	if recorded.Label != "Recorded exits" || recorded.Value != "1 process in the last week" || recorded.Mark != status.Warn ||
@@ -69,7 +72,7 @@ func TestAWatchdogExitIsListedWithItsReason(t *testing.T) {
 	}
 	server := recorded.Rows[0]
 	ending := started.Add(5 * time.Minute).Local().Format(time.DateTime)
-	if server.Label != "icebath server 1.0.0" || server.Value != "started "+at+", exited "+ending ||
+	if server.Label != "Process 11" || server.Value != "An icebath server (1.0.0) started at "+at+" and exited at "+ending+"." ||
 		!slices.Equal(server.Notes, []string{stalled.Why() + "."}) {
 		t.Errorf("stalled server row = %q %q %q, want exit time and recorded reason", server.Label, server.Value,
 			server.Notes)

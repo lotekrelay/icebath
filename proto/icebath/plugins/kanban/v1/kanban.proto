@@ -868,6 +868,8 @@ message Move {
   bool dry_run = 13;
   // Statuses the move leaves.
   repeated string sources = 14;
+  // The move named for a person, such as "Request review" for request-review.
+  string title = 15;
 }
 
 // A task in full, and the outcome of a change to it.

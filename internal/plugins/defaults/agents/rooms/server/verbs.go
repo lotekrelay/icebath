@@ -39,9 +39,10 @@ type Verbs struct {
 type From struct {
 	Profile, Session string
 	Limited, Chat    bool
-	// API is set for the profile's owner calling through the HTTP API (its key or an owner ticket), who answers a room member's approval
-	// there as it answers a run's approval through /v1/runs/{run_id}/approval, so it is not held to a client's CanApprove.
+	// API is set for the profile owner calling through the HTTP API (key or owner ticket), bypassing client CanApprove checks just like /v1/runs/{run_id}/approval
 	API bool
+	// Peer user credited when the host applies a shared-room change, defaulting to the chat sender in context or the local user
+	By room.Actor
 }
 
 // State aggregates a room with its runtime status, pending tasks, approvals, stalls, pauses, remote links, shares, or replica info.

@@ -8,13 +8,19 @@ import (
 	"testing"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
+	"github.com/lotekrelay/icebath/v2/internal/hooks"
 	hooksconfig "github.com/lotekrelay/icebath/v2/internal/hooks/config"
 	shellconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/shellhooks/config"
+	shellhooks "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/shellhooks/hooks"
+	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/shellhooks/server"
+	iceserver "github.com/lotekrelay/icebath/v2/internal/server"
 	"github.com/lotekrelay/icebath/v2/internal/slash"
+	"github.com/lotekrelay/icebath/v2/internal/terminal"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
+	webconfig "github.com/lotekrelay/icebath/v2/internal/web/config"
 )
 
-// settingsOf returns the settings of the default profile of a fresh settings folder with the hook settings registered.
+// settingsOf returns default profile settings in a fresh settings folder with hook settings registered.
 func settingsOf(t *testing.T) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
@@ -36,13 +42,67 @@ func settingsOf(t *testing.T) *config.Config {
 	return cfg.In("default")
 }
 
+// served returns /hooks commands for a fresh settings folder with HooksService behind them, and the default profile's settings.
+func served(t *testing.T) (commands, *config.Config) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	t.Setenv("ICEBATH_ACCEPT_HOOKS", "")
+	os.Unsetenv("ICEBATH_ACCEPT_HOOKS")
+	cfg := config.New(dir)
+	hooksconfig.Register(cfg)
+	shellconfig.Register(cfg)
+	webconfig.Register(cfg, func(*config.Config, string) []config.Option { return nil })
+	term := terminal.New(cfg, nil)
+	shell := shellhooks.Register(&hooks.Registry{}, nil, term)
+	verbs := server.Register(&iceserver.Registry{}, cfg, shell, nil, nil)
+	t.Cleanup(func() {
+		_ = shell.Close()
+		_ = term.Close()
+		cfg.Close()
+	})
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	return commands{verbs: verbs}, cfg.In("default")
+}
+
+// TestAddingAndRevokingNameTheCommandsThatFollow verifies that /hooks add says which /hooks allow approves the hook it added, and that
+// /hooks revoke under automatic approval says which /hooks command turns automatic approval off.
+func TestAddingAndRevokingNameTheCommandsThatFollow(t *testing.T) {
+	c, settings := served(t)
+	ctx := context.Background()
+	run := func(argument string) (string, error) {
+		return c.hooks(ctx, &slash.Call{Platform: "tui", Config: settings, Argument: argument})
+	}
+	said, err := run("add post_tool_call 'echo hello'")
+	if err != nil || !strings.HasSuffix(said, "Approve it with /hooks allow post_tool_call 'echo hello' before it runs.") ||
+		strings.Contains(said, shellhooks.WaitApproval) {
+		t.Errorf("/hooks add post_tool_call 'echo hello' = %q, %v, want the /hooks allow command without repeating approval text", said, err)
+	}
+	if _, err := run("allow post_tool_call 'echo hello'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.Set(shellconfig.AutoAccept, true); err != nil {
+		t.Fatal(err)
+	}
+	said, err = run("revoke 'echo hello'")
+	if err != nil || !strings.HasSuffix(said, "Run /hooks auto-accept off to turn automatic approval off.") ||
+		strings.Contains(said, server.AutoAcceptStop) {
+		t.Errorf("/hooks revoke 'echo hello' under automatic approval = %q, %v, want /hooks auto-accept off without repeating guidance", said, err)
+	}
+}
+
 // unproven is the guard a caller who may not lower a protection carries in these tests.
 const unproven = "icebath cannot verify that you started this client."
 
-// TestACallerWhoMayNotLowerAProtectionTurnsNoHookSettingOn verifies that /hooks auto-accept and /hooks folders, in every word and letter
-// case that turns them on and as a toggle from off, leave the setting off for a caller who may not lower a protection (tools.GuardOf),
-// such as a client icebath cannot verify on one of icebath's own surfaces, while turning either off and showing it are refused to
-// nobody, and the person at an icebath client turns them on.
+// TestACallerWhoMayNotLowerAProtectionTurnsNoHookSettingOn verifies that /hooks auto-accept and /hooks folders leave settings off for
+// guarded callers (tools.GuardOf), while turning them off and inspecting status remain allowed and a local client user can enable them.
 func TestACallerWhoMayNotLowerAProtectionTurnsNoHookSettingOn(t *testing.T) {
 	settings := settingsOf(t)
 	c := commands{}

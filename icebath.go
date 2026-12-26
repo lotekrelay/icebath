@@ -153,7 +153,7 @@
 // says, and tells every break and resume (FollowEvent). After a move to another server, or when the window it follows switches profile,
 // it opens the stream there at once. The client's typed followers sit on it, one for each stream a client keeps open: FollowSession keeps
 // a session's Transcript while its events come, FollowSettings, FollowLog, FollowRoom, FollowUpdates and the followers of lists and jobs
-// keep the rest, and FollowSudo, FollowCodes and FollowConnections hold the prompts a window answers:
+// keep the rest, and FollowSudo, FollowSecrets, FollowCodes and FollowConnections hold the prompts a window answers:
 //
 //	w := c.FollowSession(ctx, session, icebath.SessionOptions{Events: func(e icebath.SessionEvent) { shown <- e }})
 //	defer w.Stop()

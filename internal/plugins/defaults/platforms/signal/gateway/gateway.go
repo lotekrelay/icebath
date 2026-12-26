@@ -322,6 +322,7 @@ func Register(registry *gateway.Registry, sounds *speech.Speech) {
 		Hint:      hint,
 		Access:    signalconfig.Shape,
 		Ready:     func(cfg *config.Config) bool { return strings.TrimSpace(cfg.GetString(signalconfig.Account)) != "" },
+		Requires:  []string{signalconfig.Account},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, sounds)
 		},

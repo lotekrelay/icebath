@@ -5,12 +5,14 @@ package wire
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"strconv"
 	"strings"
+	"time"
 )
 
-// object is a JSON object read leniently: a missing, null or wrongly typed field reads as its zero value, so malformed connector
-// input never breaks delivery of the rest of a frame.
+// object decodes JSON object fields leniently, treating missing, null, or wrongly typed values as zero so malformed connector input
+// never breaks frame delivery.
 type object map[string]json.RawMessage
 
 // parse decodes data as a JSON object, or returns nil when it is not one.
@@ -89,6 +91,36 @@ func (o object) number(key string) (float64, bool) {
 	n, err := strconv.ParseFloat(string(raw), 64)
 	return n, err == nil
 }
+
+// moment returns a time field parsed from an RFC 3339 string, Unix seconds, or Unix milliseconds. Missing, non-positive, out-of-range,
+// or unreadable values return the zero time.
+func (o object) moment(key string) time.Time {
+	raw := bytes.TrimSpace(o[key])
+	if len(raw) > 0 && raw[0] == '"' {
+		var s string
+		if json.Unmarshal(raw, &s) != nil {
+			return time.Time{}
+		}
+		if at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(s)); err == nil {
+			return at
+		}
+	}
+	n, ok := o.number(key)
+	switch {
+	case !ok || math.IsNaN(n) || math.IsInf(n, 0) || n <= 0 || n > maxUnixMillis:
+		return time.Time{}
+	case n >= unixMillis:
+		return time.UnixMilli(int64(n))
+	}
+	return time.Unix(int64(n), 0)
+}
+
+// Numeric timestamp thresholds: values at or above unixMillis are treated as Unix milliseconds, and values above maxUnixMillis are
+// rejected to prevent int64 overflow.
+const (
+	unixMillis    = 1e12
+	maxUnixMillis = 1e16
+)
 
 // object returns a nested object field, or nil.
 func (o object) object(key string) object {

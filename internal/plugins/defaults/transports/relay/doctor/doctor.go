@@ -33,6 +33,10 @@ func (c checks) listen(_ context.Context, cfg *config.Config) ([]doctor.Finding,
 	}
 	findings := []doctor.Finding{{Status: doctor.Note, Text: "External applications can access your providers through the relay", Key: "terms",
 		Detail: relayconfig.Notice}}
+	if standing.Starting {
+		return append(findings, doctor.Finding{Status: doctor.Note, Text: "Relay is starting and will listen within a few seconds", Key: "starting",
+			Detail: standing.URL}), nil
+	}
 	if !standing.Listening {
 		return append(findings, doctor.Finding{Status: doctor.Fail, Text: "Relay is enabled but not listening", Key: "down",
 			Detail: strs.Full(standing.Problem), Fix: "Choose another address with /settings relay.address, or turn the relay off with /relay off."}), nil

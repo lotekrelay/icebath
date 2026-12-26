@@ -519,8 +519,8 @@ func (h *Host) start(done chan struct{}) {
 	}
 	if child.Hello.Relay != nemorelayconfig.Version {
 		child.Close()
-		h.broken(fmt.Sprintf("NeMo Relay %s is installed, but icebath requires %s. Reinstall it with /nemorelay reinstall.", child.Hello.Relay,
-			nemorelayconfig.Version))
+		h.broken(fmt.Sprintf("NeMo Relay %s is installed, but icebath requires %s. Run /nemorelay reinstall to update the runtime.",
+			child.Hello.Relay, nemorelayconfig.Version))
 		return
 	}
 	h.mu.Lock()
@@ -610,9 +610,14 @@ func Unused(activated bridge.Activated, file string) string {
 	if from == "" {
 		from = file
 	}
-	return fmt.Sprintf("The NeMo Relay runtime loaded disabled plugins (%s) for this profile, so sessions will proceed without "+
-		"Relay. Plugins files read: %s. Remove %s from the config file or enable them with /nemorelay run %s, then restart "+
-		"with /nemorelay restart.", strs.And(names), from, strs.And(names), strings.Join(names, " "))
+	if len(names) == 1 {
+		return fmt.Sprintf("The NeMo Relay runtime loaded disabled plugin %s for this profile, so sessions will proceed without Relay. "+
+			"Plugins files read: %s. Remove %s from the config file or run /nemorelay run %s to re-enable it, then run /nemorelay restart.",
+			names[0], from, names[0], names[0])
+	}
+	return fmt.Sprintf("The NeMo Relay runtime loaded disabled plugins (%s) for this profile, so sessions will proceed without Relay. "+
+		"Plugins files read: %s. Remove %s from the config file or re-enable them with /nemorelay run <plugin>, then run /nemorelay restart.",
+		strs.And(names), from, strs.And(names))
 }
 
 // Stale reports whether the plugins file or disabled plugin list changed since startup.

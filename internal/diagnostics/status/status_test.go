@@ -10,6 +10,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/diagnostics"
 	diagnosticsconfig "github.com/lotekrelay/icebath/v2/internal/diagnostics/config"
+	"github.com/lotekrelay/icebath/v2/internal/monitoring"
 	"github.com/lotekrelay/icebath/v2/internal/status"
 )
 
@@ -76,5 +77,16 @@ func TestTheMemoryRowNamesTheCacheLimit(t *testing.T) {
 	if row.Mark != status.Off || !slices.Contains(row.Notes,
 		"Memory monitor is off, so caches will not be cleared automatically under memory pressure.") {
 		t.Fatalf("unexpected monitor-off memory row: %+v", row)
+	}
+}
+
+// TestPressureRowsSayTheLevelInWords verifies that the memory and disk pressure rows say OK for a computer under no pressure, and each
+// other level capitalized.
+func TestPressureRowsSayTheLevelInWords(t *testing.T) {
+	for level, want := range map[string]string{monitoring.PressureOK: "OK", monitoring.PressureElevated: "Elevated",
+		monitoring.PressureCritical: "Critical", monitoring.PressureUnknown: "Unknown"} {
+		if got := pressure(level); got != want {
+			t.Errorf("pressure(%q) = %q, want %q", level, got, want)
+		}
 	}
 }

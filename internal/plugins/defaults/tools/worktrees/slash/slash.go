@@ -21,7 +21,8 @@ func Register(registry *slash.Registry, verbs *server.Verbs) {
 // works in through the verbs WorktreeService runs. It acts on the server's computer, so only a client on that computer gets it.
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "worktree", Aliases: []string{"worktrees"}, Usage: server.Usage,
-		Help: "List, make, prune, restore and settle git worktrees", LocalOnly: true, Sessionless: true, Run: c.worktree}}
+		Help: "List, make, prune, restore and settle git worktrees", LocalOnly: true, Sessionless: true, Run: c.worktree,
+		UiAction: slash.OpenView("worktree"), Shows: []string{"status", "show", "list", "mine", "prune ... --dry-run"}}}
 }
 
 // worktree answers /worktree, turning a usage mistake into the answer that explains it.

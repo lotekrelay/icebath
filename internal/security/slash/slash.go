@@ -44,7 +44,7 @@ func Register(host *slash.Slash, cfg *config.Config, audit *security.Security, e
 // Commands returns /security.
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "security", UiAction: slash.OpenView("security"), Usage: strings.TrimPrefix(usage, "/security "),
-		Help: "Audit icebath's security and fix findings", Run: c.run}}
+		Help: "Audit icebath's security and fix findings", Run: c.run, Shows: []string{"list", "run", "show", "checks"}}}
 }
 
 // allowed resolves the audited profile config and sender standing, returning an error if the sender cannot view
@@ -266,7 +266,7 @@ func Checked(report security.Report) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Checks of the security audit of %s, %s.", report.Profile, strs.Relative(report.At))
+	fmt.Fprintf(&b, "Security audit checks for %s, %s.", report.Profile, strs.Relative(report.At))
 	for _, group := range []struct {
 		head  string
 		lines []string

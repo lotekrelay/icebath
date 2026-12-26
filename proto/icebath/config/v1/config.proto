@@ -289,8 +289,9 @@ message Setting {
   string most = 25;
   // Human-readable bounds label (such as "1 to 8" or "at least 1"), or empty if unbounded.
   string bounds = 26;
-  // The value in force as a client shows it. `shown` of a value that is the default, like `default_shown`, is the program's own text
-  // as the server formats it. A value a person wrote is said as /settings says it, by these rules:
+  // The value in force as a client shows it, never empty: for a setting with no value it holds the `zero` words. `shown` of a value
+  // that is the default, like `default_shown`, is the program's own text as the server formats it. A value a person wrote is said as
+  // /settings says it, by these rules:
   //  - A ${VAR} reference is said as written.
   //  - A table or a list of records is said as a count.
   //  - An address, or each address of a list, loses its user, password and fragment. Each path segment of 32 or more characters is
@@ -305,7 +306,8 @@ message Setting {
   //  - Any other text loses the keys and passwords the server recognizes.
   // `value` keeps the written text a client edits.
   string shown = 27;
-  // The default as a client shows it, said as shown says a default.
+  // The default as a client shows it, said as shown says a default, and the `zero` words for a default without a value. Empty for a
+  // secret and for a setting with a default that follows another setting.
   string default_shown = 28;
   // Schema for structured table entries, unset for free-form tables.
   Entry entry = 29;
@@ -364,6 +366,10 @@ message Setting {
   string place = 52;
   // True when the value in force is not the default, or the value of a setting this one's picker sets beside it (Picker.beside) is not.
   bool changed = 53;
+  // Words for the setting's empty value: an empty text, list or table, an unset number, duration or secret, or zero on an empty
+  // setting, such as "Server time zone", "No aliases", "None" or "Not set". shown and default_shown carry these words when nothing is
+  // set, and a client shows them in an empty editor.
+  string zero = 54;
 }
 
 // Local filesystem path constraint and existence check for a setting value.

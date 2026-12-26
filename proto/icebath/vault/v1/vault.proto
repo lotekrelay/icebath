@@ -92,7 +92,8 @@ message Source {
   string name = 1;
   // Name for people, such as 1Password.
   string display_name = 2;
-  // on (in use), off (turned off) or missing (its program is not installed).
+  // on (in use), off (turned off), needs_setting (installed, and a setting keeps it from use until it changes, which needs names) or
+  // missing (its program is not installed, which missing explains).
   string state = 3;
   // In use and locked: it has to be unlocked before the agent signs in with it.
   bool locked = 4;
@@ -100,6 +101,9 @@ message Source {
   bool ready = 5;
   // Why it is missing and how to install it; empty when it is not missing.
   string missing = 6;
+  // The setting to change before it can be used and how, such as turning on browser.use_real_profile; empty unless its state is
+  // needs_setting.
+  string needs = 7;
 }
 
 // Where the vault key is.

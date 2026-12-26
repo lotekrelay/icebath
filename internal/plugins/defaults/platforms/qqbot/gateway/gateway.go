@@ -123,10 +123,40 @@ func Register(registry *gateway.Registry) {
 		ChoicesOf: func(cfg *config.Config) (bool, int, bool) {
 			return cfg.GetBool(qqbotconfig.Markdown), mostButtons, false
 		},
-		// Ready always returns true because credentials can be created via QR bind.
-		Ready:   func(*config.Config) bool { return true },
+		// Credentials can be created via QR bind, so only a half-filled pair of settings keeps it from connecting.
+		Ready:   func(cfg *config.Config) bool { return unpaired(cfg) == "" },
+		Lacks:   lacks,
 		Connect: connect,
 	})
+}
+
+// unpaired says which of App ID and Client secret is missing when only the other is set, which keeps QQ from connecting, or returns "".
+func unpaired(cfg *config.Config) string {
+	app, secret := strings.TrimSpace(cfg.GetString(qqbotconfig.AppID)), strings.TrimSpace(cfg.GetString(qqbotconfig.ClientSecret))
+	switch {
+	case app == "" && secret != "":
+		return "QQ App ID is missing. Fill in App ID in QQ settings, or clear Client secret to create a bot by QR scan."
+	case app != "" && secret == "":
+		return "QQ Client secret is missing. Fill in Client secret in QQ settings, or clear App ID to create a bot by QR scan."
+	}
+	return ""
+}
+
+// lacks reports what QQ still needs before connecting: either the missing half of App ID and Client secret, or a QR-provisioned bot.
+// Returns "" once credentials are available.
+func lacks(cfg *config.Config) string {
+	if half := unpaired(cfg); half != "" {
+		return half
+	}
+	if strings.TrimSpace(cfg.GetString(qqbotconfig.AppID)) != "" {
+		return ""
+	}
+	var held credentials
+	if data, err := os.ReadFile(filepath.Join(gateway.Folder(cfg, qqbotconfig.Name), "bot.json")); err == nil &&
+		json.Unmarshal(data, &held) == nil && strings.TrimSpace(held.App) != "" && strings.TrimSpace(held.Secret) != "" {
+		return ""
+	}
+	return "No QQ bot is set up yet. Turn QQ on, then scan the QR code it shows with QQ on your phone to create one."
 }
 
 // credentials stores persisted QQ bot app credentials.
@@ -175,11 +205,8 @@ func connect(ctx context.Context, link *gateway.Link) (gateway.Connection, error
 		b.api = strings.TrimRight(cfg.GetString(qqbotconfig.SandboxURL), "/")
 	}
 	b.App, b.Secret = strings.TrimSpace(cfg.GetString(qqbotconfig.AppID)), strings.TrimSpace(cfg.GetString(qqbotconfig.ClientSecret))
-	if (b.App == "") != (b.Secret == "") {
-		if b.App == "" {
-			return nil, gateway.Stop(errors.New("QQ App ID is missing. Fill in App ID in QQ settings, or clear Client secret to create a bot by QR scan."))
-		}
-		return nil, gateway.Stop(errors.New("QQ Client secret is missing. Fill in Client secret in QQ settings, or clear App ID to create a bot by QR scan."))
+	if half := unpaired(cfg); half != "" {
+		return nil, gateway.Stop(errors.New(half))
 	}
 	if b.App == "" && b.Secret == "" {
 		if data, err := os.ReadFile(b.kept()); err == nil {

@@ -30,7 +30,8 @@ func Register(registry *slash.Slash, su *status.Status) {
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
-		{Name: "system", UiAction: slash.OpenView("system"), Usage: usage, Help: "Show installation status for icebath, models, chat apps, and the server", Run: c.system},
+		{Name: "system", UiAction: slash.OpenView("system"), Usage: usage, Help: "Show installation status for icebath, models, chat apps, and the server",
+			Run: c.system, Shows: []string{"*"}, ShowsNot: []string{"help ..."}},
 	}
 }
 

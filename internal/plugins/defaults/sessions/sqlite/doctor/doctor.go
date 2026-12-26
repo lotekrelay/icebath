@@ -40,12 +40,12 @@ const integrityDeadline = 30
 const diagnosisLimit = 10 * time.Minute
 
 // rescueFix advises how to recover from structural corruption outside the FTS index.
-const rescueFix = "Rebuilding the search index cannot fix this. Stop all other icebath processes, then run /storage rescue to " +
-	"preview and copy recoverable sessions into a new database without modifying this file. Do not restore a malformed-backup copy " +
-	"because it contains the same corruption."
+const rescueFix = "Rebuilding the search index cannot fix this. Stop all other icebath processes, then run /storage rescue <file> " +
+	"[<output>] to preview readable sessions and copy them into a new database without modifying this file. Do not restore a " +
+	"malformed-backup copy because it contains the same corruption."
 
 // repairFix advises how to repair FTS or non-structural damage.
-const repairFix = "Run /doctor fix or /storage repair. A backup is created before any changes."
+const repairFix = "Run /doctor fix or /storage repair. The repair makes a backup before changing anything."
 
 type checks struct {
 	stores *sessions.Registry
@@ -95,9 +95,10 @@ func (c checks) stats(ctx context.Context, cfg *config.Config) ([]doctor.Finding
 	return statsFindings(stats), nil
 }
 
-// statsFindings formats database size, row counts, search tables, and large-store advisories from available stats fields.
+// statsFindings formats database size, row counts, search tables, and large-store advisories from available stats fields. Each
+// finding's text says what was read, and its detail the figures behind it.
 func statsFindings(stats *sessionsv1.StatsResponse) []doctor.Finding {
-	var kept, size []string
+	var size []string
 	if n := stats.LogicalSizeBytes; n != nil {
 		size = append(size, "logical size "+strs.Size(float64(*n)))
 	}
@@ -112,27 +113,40 @@ func statsFindings(stats *sessionsv1.StatsResponse) []doctor.Finding {
 	}
 	out := []doctor.Finding{}
 	if len(size) > 0 {
-		out = append(out, doctor.Finding{Status: doctor.Note, Text: "Session database size", Detail: strings.Join(size, ", "),
-			Key: "stats-size"})
-	}
-	kept = append(kept, strs.Count(int(stats.GetMessages()), "message"), strs.Count(int(stats.GetSessions()), "session"))
-	if mode := stats.GetJournalMode(); mode != "" {
-		kept = append(kept, "journal mode "+mode)
-	}
-	out = append(out, doctor.Finding{Status: doctor.Note, Text: "Session database contents", Detail: strings.Join(kept, ", "),
-		Key: "stats-rows"})
-	if !stats.GetSearchTablesUnknown() {
-		tables := "none"
-		if listed := stats.GetSearchTables(); len(listed) > 0 {
-			tables = strings.Join(listed, ", ")
+		var text string
+		switch logical, wal := stats.LogicalSizeBytes, stats.WalSizeBytes; {
+		case logical != nil && wal != nil && *wal > 0:
+			text = "Session database is " + strs.Size(float64(*logical)) + " (write-ahead log: " + strs.Size(float64(*wal)) + ")"
+		case logical != nil:
+			text = "Session database is " + strs.Size(float64(*logical))
+		case wal != nil:
+			text = "Session database write-ahead log is " + strs.Size(float64(*wal))
+		case stats.PageCount != nil:
+			text = "Session database uses " + strs.Count(int(stats.GetPageCount()), "page")
+		default:
+			text = "Session database has " + strs.Count(int(stats.GetFreelistCount()), "free page")
 		}
-		out = append(out, doctor.Finding{Status: doctor.Note, Text: "Session search tables", Detail: tables,
-			Key: "stats-search"})
+		out = append(out, doctor.Finding{Status: doctor.Note, Text: text, Detail: strings.Join(size, ", "), Key: "stats-size"})
+	}
+	mode := ""
+	if journal := stats.GetJournalMode(); journal != "" {
+		mode = "journal mode " + journal
+	}
+	out = append(out, doctor.Finding{Status: doctor.Note, Key: "stats-rows", Detail: mode,
+		Text: "Session database has " + strs.Count(int(stats.GetMessages()), "message") + " in " +
+			strs.Count(int(stats.GetSessions()), "session")})
+	if !stats.GetSearchTablesUnknown() {
+		listed := stats.GetSearchTables()
+		text := "Session search has no index tables"
+		if len(listed) > 0 {
+			text = "Session search uses " + strs.Count(len(listed), "index table")
+		}
+		out = append(out, doctor.Finding{Status: doctor.Note, Text: text, Detail: strings.Join(listed, ", "), Key: "stats-search"})
 	}
 	if n := stats.LogicalSizeBytes; n != nil && *n > largeStore {
-		fix := "Enable Automatic cleanup in /settings under Session storage to remove old sessions and limit growth."
+		fix := "Turn on Automatic cleanup in Session storage settings or run /autoprune on to remove old sessions and limit growth."
 		if stats.GetRebuild().GetPending() || stats.GetSearchTeardownPending() {
-			fix += " Then stop all other icebath processes and run /storage rebuild to compact the search index."
+			fix += " Then stop all other icebath processes and run /storage rebuild apply to rebuild the search index and compact the database."
 		}
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Session database is large", Detail: strs.Size(float64(*n)),
 			Key: "large-store", Fix: fix})
@@ -165,8 +179,8 @@ func (c checks) health(ctx context.Context, cfg *config.Config) ([]doctor.Findin
 	switch {
 	case health.State() == sessions.StateCorrupt || probe.Detail == sessions.DetailCorrupt:
 		return []doctor.Finding{{Status: doctor.Fail, Text: "Session database has structural corruption", Detail: path,
-			Key: "damaged", Fix: "Stop all other icebath processes, then run /doctor fix or /storage repair, which make a backup first. If " +
-				"repair fails, run /storage rescue or restore a backup.",
+			Key: "damaged", Fix: "Stop all other icebath processes, then run /doctor fix or /storage repair, which makes a backup first. If " +
+				"the repair fails, run /storage rescue to copy readable sessions into a new database, or restore a backup.",
 			Repair: func(ctx context.Context) (string, error) { return mend(ctx, found) }}}, nil
 	case probe.Status == sessions.ProbeDegraded:
 		return []doctor.Finding{{Status: doctor.Warn, Text: "Session database is currently unreadable", Detail: probe.Detail,
@@ -208,8 +222,8 @@ func (c checks) place(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 	}
 	return []doctor.Finding{{Status: doctor.Warn, Text: "Session database uses WAL mode on a " + kind + " filesystem",
 		Detail: path, Key: "shared-wal",
-		Fix: "Set Journal mode to Delete in /settings under Session storage › SQLite and convert the database with /storage journal " +
-			"delete, or move the file to a local disk. WAL mode is unsafe across hosts.",
+		Fix: "Run /doctor fix to set Journal mode to Delete and convert the database, or move the file to a local disk. WAL mode " +
+			"is unsafe across hosts.",
 		Repair: func(ctx context.Context) (string, error) {
 			if err := cfg.Set(sqliteconfig.JournalMode, sqliteconfig.Delete); err != nil {
 				return "", err
@@ -239,8 +253,8 @@ func (c checks) log(_ context.Context, cfg *config.Config) ([]doctor.Finding, er
 		return nil, nil
 	}
 	return []doctor.Finding{{Status: doctor.Warn, Text: "Session database write-ahead log is large", Key: "long-log",
-		Detail: strs.Size(float64(info.Size())), Fix: "Stop all other icebath processes so the file can shrink, then run Optimize in " +
-			"/storage or let doctor run it.",
+		Detail: strs.Size(float64(info.Size())), Fix: "Stop all other icebath processes so the file can shrink, then run /doctor fix or " +
+			"/storage optimize to compact the session database.",
 		Repair: func(ctx context.Context) (string, error) {
 			found, err := c.stores.Store(store)
 			if err != nil {
@@ -336,8 +350,8 @@ func integrity(d *sessionsv1.Diagnosis, found sessions.Store) doctor.Finding {
 		return doctor.Finding{Status: doctor.Good, Text: "Quick integrity check passed", Key: "integrity"}
 	case strings.HasPrefix(check, sessions.IntegrityIncomplete):
 		return doctor.Finding{Status: doctor.Note, Text: "Quick integrity check timed out after " + strconv.Itoa(integrityDeadline) +
-			" seconds", Detail: check, Key: "integrity-incomplete", Fix: "Large databases take longer to check. /storage repair runs " +
-			"a full check before making changes."}
+			" seconds", Detail: check, Key: "integrity-incomplete", Fix: "Large databases take longer to check. Run /storage repair to run " +
+			"a full check before changing anything."}
 	case strings.HasPrefix(check, sessions.IntegrityFailed):
 		return doctor.Finding{Status: doctor.Warn, Text: "Quick integrity check could not run", Detail: check, Key: "integrity-unavailable",
 			Fix: "Verify the database file and directory exist and are readable, then run doctor again. Another process holding the file " +
@@ -387,7 +401,7 @@ func probeWrites(ctx context.Context, found sessions.Store, profile string) (str
 	case d.GetWriteUnavailable():
 		return "", fmt.Errorf("Session database write check could not run: %s", strs.Sentence(reason))
 	case d.GetWriteHealthy():
-		return "Write check passed; the session database accepts writes.", nil
+		return "Write check passed, so the session database accepts writes.", nil
 	case d.GetStructuralDamage():
 		return "", fmt.Errorf("Write check failed (%s) due to structural corruption. %s", reason, rescueFix)
 	}
@@ -395,7 +409,7 @@ func probeWrites(ctx context.Context, found sessions.Store, profile string) (str
 	if err != nil {
 		return "", err
 	}
-	return strs.Full("Write check failed ("+reason+"); doctor repaired the session database.") + " " + summary, nil
+	return strs.Full("Write check failed ("+reason+"), and doctor repaired the session database.") + " " + summary, nil
 }
 
 // journal reports the active journal mode and last modification timestamp.
@@ -487,8 +501,8 @@ func (c checks) crossed(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 			Detail: sample(parents, func(c sessions.Crossing) string {
 				return c.Session + " on " + c.Profile + ", parent " + c.Parent + " on " + c.ParentProfile
 			}),
-			Fix: "Sessions inherit working directory and chat context from their parent. Doctor detaches each session from its parent " +
-				"while keeping its messages and profile.",
+			Fix: "Sessions inherit working directory and chat context from their parent. Run /doctor fix to detach each session from its " +
+				"parent while keeping its messages and profile.",
 			Repair: guarded(func(ctx context.Context) (string, error) {
 				return settle(parents, crossingOf, func(c sessions.Crossing) (outcome, error) {
 					n, err := admin.Sever(ctx, []string{c.Session})
@@ -533,8 +547,8 @@ func (c checks) crossed(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 			Detail: sample(routed, func(c sessions.Crossing) string {
 				return c.Session + " on " + c.Profile + ", routed from " + c.KeyProfile
 			}),
-			Fix: "A chat in one profile routes to a session in another. Doctor moves each session to the profile matching its chat key, " +
-				"or moves the routes into the session's profile if the key's profile does not exist.",
+			Fix: "A chat in one profile routes to a session in another. Run /doctor fix to move each session to the profile matching its " +
+				"chat key, or move the routes into the session's profile if the key's profile does not exist.",
 			Repair: guarded(func(ctx context.Context) (string, error) { return settle(reached, crossingOf, rekey(ctx)) })})
 	}
 	if keyed := touching(crossed.Mislabelled, own); len(keyed) > 0 {
@@ -543,15 +557,15 @@ func (c checks) crossed(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 			Detail: sample(keyed, func(c sessions.Crossing) string {
 				return c.Session + " on " + c.Profile + ", key of " + c.KeyProfile
 			}),
-			Fix: "Chat apps expect sessions under the profile matching their chat key. Doctor moves each session to that profile, or " +
-				"updates its chat key if that profile does not exist.",
+			Fix: "Chat apps expect sessions under the profile matching their chat key. Run /doctor fix to move each session to that " +
+				"profile, or update its chat key if that profile does not exist.",
 			Repair: guarded(func(ctx context.Context) (string, error) { return settle(keyed, crossingOf, rekey(ctx)) })})
 	}
 	if stray := strayRoutes(rows, crossed.Routed, claimed); len(stray) > 0 {
 		findings = append(findings, doctor.Finding{Status: doctor.Warn, Key: "stray-routes",
 			Text:   counted(len(stray), "chat route", "belongs", "belong") + " to a missing profile",
 			Detail: sample(stray, routeOf),
-			Fix:    "These routes are never read. Doctor deletes them; recreate the missing profile in /profiles first if you want to keep them.",
+			Fix:    "These routes are never read. Run /doctor fix to delete them, or recreate the missing profile first if you want to keep them.",
 			Repair: guarded(func(ctx context.Context) (string, error) {
 				return settle(stray, routeOf, func(row sessions.RoutingRow) (outcome, error) {
 					// Only delete routes unchanged since the check and still belonging to a missing profile.
@@ -583,7 +597,7 @@ func (c checks) crossed(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 			Detail: sample(topics, func(t sessions.TopicCrossing) string {
 				return "topic " + t.Thread + " of chat " + t.Chat + " on " + t.Profile + ", key of " + t.KeyProfile
 			}),
-			Fix: "The bot of the key's profile never finds these topics. Doctor moves each binding to the profile matching its chat key.",
+			Fix: "The bot for the key's profile never finds these topics. Run /doctor fix to move each binding to the profile matching its chat key.",
 			Repair: guarded(func(ctx context.Context) (string, error) {
 				return settle(topics, func(t sessions.TopicCrossing) string { return "topic " + t.Thread + " of chat " + t.Chat },
 					func(t sessions.TopicCrossing) (outcome, error) {
@@ -731,15 +745,15 @@ func rebuild(ctx context.Context, path string, found sessions.Store) []doctor.Fi
 		if deferred.Futile {
 			return []doctor.Finding{{Status: doctor.Warn, Text: "Same processes blocked the search index rebuild for " +
 				strs.Count(int(deferred.HoldersAttempts), "consecutive attempt"), Detail: named,
-				Key: "rebuild-blocked", Fix: "Quit the listed processes; the running icebath server will retry and rebuild the index automatically."}}
+				Key: "rebuild-blocked", Fix: "Quit the listed processes, and the running icebath server retries and rebuilds the index on " +
+					"its own."}}
 		}
 		return []doctor.Finding{{Status: doctor.Warn, Text: "Other processes blocked the search index rebuild " +
 			strs.Count(int(deferred.Attempts), "time"), Detail: named, Key: "rebuild-blocked", Fix: "Quit the listed processes so the " +
-			"icebath server can retry, or quit all of them and run /storage rebuild."}}
+			"icebath server can retry, or quit all of them and run /storage rebuild apply."}}
 	case detached:
-		return []doctor.Finding{{Status: doctor.Warn, Text: "Session search index is detached after corruption; searches scan all messages",
-			Key: "search-detached", Fix: "The icebath server rebuilds it in the background. Run /doctor fix to rebuild it now, or run " +
-				"/storage rebuild.",
+		return []doctor.Finding{{Status: doctor.Warn, Text: "Session search index is detached after corruption, so searches scan all messages",
+			Key: "search-detached", Fix: "The icebath server rebuilds it in the background. Run /doctor fix or /storage optimize to rebuild it now.",
 			Repair: func(ctx context.Context) (string, error) {
 				var lines []string
 				err := found.Maintain(ctx, &sessionsv1.MaintainRequest{Task: sessionsv1.Task_TASK_OPTIMIZE_STORAGE},

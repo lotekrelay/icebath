@@ -21,7 +21,9 @@ func registerSlash(registry *slash.Registry, cfg *config.Config, teams *pipeline
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "teams-pipeline", UiAction: slash.OpenView("teams-pipeline"), Usage: strings.TrimPrefix(words.Usage, "/teams-pipeline "),
-		Help: "View and manage Microsoft Teams meeting summaries and subscriptions", Run: c.run}}
+		Help: "View and manage Microsoft Teams meeting summaries and subscriptions", Run: c.run,
+		Shows:    []string{"status", "show", "validate", "token", "jobs", "list", "job", "subscriptions", "subs", "maintain dry", "upkeep dry"},
+		ShowsNot: []string{"token refresh ..."}}}
 }
 
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {

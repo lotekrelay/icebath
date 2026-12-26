@@ -140,20 +140,29 @@ const (
 	ActionPause    = "pause"
 	ActionResume   = "resume"
 	ActionStop     = "stop"
+	ActionRemove   = "remove"
 	ActionWritable = "writable"
 )
 
-// actionsOf lists what can be done to a loop or heartbeat in state: pause while it is active, resume while it is paused or done, and
-// stop and a change of its writable folders always.
-func actionsOf(state string) []string {
+// controlsOf lists the control actions a loop or heartbeat in state takes: pause while it is active, resume while it is paused or
+// ended, stop while it has not ended, and remove always.
+func controlsOf(state string) []string {
 	out := []string{}
 	switch state {
 	case active:
-		out = append(out, ActionPause)
-	case paused, done:
+		out = append(out, ActionPause, ActionStop)
+	case paused:
+		out = append(out, ActionResume, ActionStop)
+	case done:
 		out = append(out, ActionResume)
 	}
-	return append(out, ActionStop, ActionWritable)
+	return append(out, ActionRemove)
+}
+
+// actionsOf lists what can be done to a loop or heartbeat in state: its control actions (controlsOf), and a change of its writable
+// folders always.
+func actionsOf(state string) []string {
+	return append(controlsOf(state), ActionWritable)
 }
 
 // setter names the chat app sender who set a loop or heartbeat as clients show it, or empty when the local user or a client set it.
@@ -247,7 +256,11 @@ func (s *service) Stop(ctx context.Context, request *loopsv1.LoopRequest) (*loop
 	return s.change(ctx, request, verbStop)
 }
 
-// change pauses, resumes, or stops the loop or heartbeat for the requested session.
+func (s *service) Remove(ctx context.Context, request *loopsv1.LoopRequest) (*loopsv1.ChangeResponse, error) {
+	return s.change(ctx, request, verbRemove)
+}
+
+// change pauses, resumes, stops, or removes the loop or heartbeat for the requested session.
 func (s *service) change(ctx context.Context, request *loopsv1.LoopRequest, verb string) (*loopsv1.ChangeResponse, error) {
 	cfg, err := server.Profile(ctx, s.config, request.GetProfile())
 	if err != nil {

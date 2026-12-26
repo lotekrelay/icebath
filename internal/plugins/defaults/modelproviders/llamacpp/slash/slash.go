@@ -46,8 +46,11 @@ func Register(registry *slash.Registry, e *engine.Engine, verbs *llamacppserver.
 	registry.Register(commands{engine: e, verbs: verbs})
 }
 
+// Commands returns /llamacpp, which owns the local models view: the bare command and every verb that only reads ask for it, narrowed
+// to what the command was given.
 func (c commands) Commands(*config.Config) []slash.Command {
-	return []slash.Command{{Name: "llamacpp", Usage: usage, Help: "Manage llama.cpp server and models", Run: c.local}}
+	return []slash.Command{{Name: "llamacpp", Usage: usage, Help: "Manage llama.cpp server and models", Run: c.local,
+		UiAction: slash.OpenView("llamacpp"), Shows: append(slices.Clone(reading), "engine"), ShowsNot: []string{"engine * ..."}}}
 }
 
 // local dispatches /llamacpp subcommands against the session profile.

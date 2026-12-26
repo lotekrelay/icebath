@@ -3,6 +3,7 @@ package update
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/lotekrelay/icebath/v2/internal/install"
 )
@@ -27,7 +28,7 @@ const (
 	codeLoose = "loose"
 	// Program directory is not writable.
 	codeFolder = "folder"
-	// The process is a program that runs an icebath server in its own process, which carries icebath inside it.
+	// The process is a program that runs an icebath server in its own process and has its own copy of icebath.
 	codeEmbedded = "embedded"
 )
 
@@ -39,12 +40,18 @@ const (
 	routeCheckout = "checkout"
 )
 
-// refusal checks whether self-update is allowed for the installation. A program that runs an icebath server in its own process is never
-// updated by icebath: icebath is a part of that program, and only a new build of the program brings a new icebath.
+// refusal checks whether self-update is allowed for the installation. A program other than icebath that runs an embedded server is
+// never updated by icebath: icebath is part of that program, and only a new build of that program brings a new icebath.
 func (u *Updater) refusal(in install.Install) *refused {
-	if here := u.presence(); here != nil && here.Self().Purpose == install.Embedded {
-		return &refused{Code: codeEmbedded, Words: "This icebath server runs inside another program, which carries its own copy of " +
-			"icebath. Update that program to update icebath."}
+	if here := u.presence(); here != nil && here.Self().Purpose == install.Embedded && !install.Standalone() {
+		host, named := "another program", "that program"
+		if in.Program != "" {
+			if base := filepath.Base(in.Program); !strings.EqualFold(strings.TrimSuffix(base, ".exe"), "icebath") {
+				host, named = base, base
+			}
+		}
+		return &refused{Code: codeEmbedded, Words: "This icebath server runs inside " + host + ", which embeds its own copy of icebath. " +
+			"Update " + named + " to update icebath."}
 	}
 	cfg := u.config
 	b := install.Running()

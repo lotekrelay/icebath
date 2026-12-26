@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
+	"github.com/lotekrelay/icebath/v2/internal/config/credential"
 	"github.com/lotekrelay/icebath/v2/internal/mcp"
 	"github.com/lotekrelay/icebath/v2/internal/packages"
 	mcpconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/tools/mcp/config"
@@ -165,7 +166,9 @@ func (m *Servers) Save(cfg *config.Config, name string, settings map[string]any)
 	return nil, own.Plan(servers, name, key, settings, whole, whole).Own()
 }
 
-// normal normalizes args and env fields for storage while preserving unchanged masked entries from listed.
+// normal normalizes args and env fields for storage while preserving unchanged masked entries from listed. Arguments are kept as a list,
+// one item per argument, so an argument with spaces stays one argument. A list keeps its items, and one line of text is split the way a
+// shell splits it, like a line typed into the setting.
 func normal(settings, listed map[string]any) map[string]any {
 	out := maps.Clone(settings)
 	if out == nil {
@@ -176,11 +179,11 @@ func normal(settings, listed map[string]any) map[string]any {
 		return ok && config.Equal(settings[key], shown)
 	}
 	switch args := settings[mcpconfig.Args].(type) {
-	case []any, []string:
-		switch words := stringList(args); {
+	case []any, []string, string:
+		switch words := Args(args); {
 		case unchanged(mcpconfig.Args):
 		case len(words) > 0:
-			out[mcpconfig.Args] = strs.Quote(words...)
+			out[mcpconfig.Args] = anyList(words)
 		default:
 			delete(out, mcpconfig.Args)
 		}
@@ -265,16 +268,58 @@ func (m *Servers) SetFilter(cfg *config.Config, name, mode string, values []stri
 // envName matches a profile variable name: letters, digits, and underscores, not starting with a digit.
 var envName = lazyRegexp(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// SetValue stores or removes (when empty) a profile variable referenced as ${NAME} in server configurations.
+// SetValue saves value for the variable name, which server settings reference with ${NAME}. The value goes into the keys file in
+// cfg's profile, where a secret setting's value goes, with a reference to it in the profile's MCP values (mcpconfig.Values), so the
+// settings file, a backup without keys and a profile copy keep only the reference. A value that is itself a reference is kept
+// unchanged. An empty value clears the variable, and takes the value out of the keys file when nothing else reads it there.
 func (m *Servers) SetValue(cfg *config.Config, name, value string) error {
 	if !envName().MatchString(name) {
 		return fmt.Errorf("“%s” is not a valid variable name. Use letters, digits, and underscores, and do not start with a digit.", name)
 	}
-	var kept any = value
+	own := cfg.In(cfg.Profile())
+	key := mcpconfig.Values + "." + name
+	held, _ := own.Stored(key).(string)
 	if value == "" {
-		kept = nil
+		if err := own.Set(key, nil); err != nil {
+			return err
+		}
+		return released(own, key, held)
 	}
-	return cfg.In(cfg.Profile()).Set(mcpconfig.Values+"."+name, kept)
+	before := maps.Clone(own.Dotenv())
+	kept, err := own.Hold(key, value)
+	if err != nil {
+		return err
+	}
+	if kept.Kept == nil {
+		return nil
+	}
+	if err := own.Set(key, kept.Kept); err != nil {
+		if kept.Variable == "" {
+			return err
+		}
+		was, had := before[kept.Variable]
+		return errors.Join(err, own.RestoreEnv(kept.Variable, was, had))
+	}
+	// A value saved under a new variable leaves behind the variable the reference named before, which released takes out of the keys file.
+	if held != kept.Kept {
+		return released(own, key, held)
+	}
+	return nil
+}
+
+// released takes the variable that held references out of the keys file in own's profile, once key stops referencing it, when Hold
+// made that variable for key and nothing else reads it.
+func released(own *config.Config, key, held string) error {
+	if !config.Reference(held) {
+		return nil
+	}
+	variable, made := held[2:len(held)-1], credential.Variable(own.Key(key))
+	number, numbered := strings.CutPrefix(variable, made+"_")
+	if variable != made && (!numbered || !strs.Digits(number)) || len(own.Readers(variable)) > 0 {
+		return nil
+	}
+	_, err := own.RemoveEnv(variable)
+	return err
 }
 
 // keptNames returns sorted variable names that have non-nil values in values.

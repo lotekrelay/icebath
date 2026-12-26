@@ -38,12 +38,16 @@ func Register(registry *slash.Slash, cfg *config.Config, s *sessions.Sessions, t
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
-		{Name: "autoprune", UiAction: slash.OpenView("autoprune"), Usage: "[on|off|later|status]", Help: "Delete old sessions at server startup", Run: c.autoprune},
+		// /autoprune, /insights and /repair read and change nothing but the profile settings and session store, so they run before any
+		// session exists. /discard and /recap act on the session they are typed in.
+		{Name: "autoprune", UiAction: slash.OpenView("autoprune"), Usage: "[on|off|later|status]", Help: "Delete old sessions at server startup",
+			Sessionless: true, ReadOnly: true, Run: c.autoprune, Shows: []string{"status"}},
 		{Name: "discard", Usage: "[id...]", Help: "Clear interrupted turns blocking a session", Run: c.discard},
-		{Name: "insights", UiAction: slash.OpenView("insights"), Usage: insightsUsage, Help: "Summarize recent session usage and activity", Run: c.insights},
+		{Name: "insights", UiAction: slash.OpenView("insights"), Usage: insightsUsage, Help: "Summarize recent session usage and activity",
+			Sessionless: true, ReadOnly: true, Run: c.insights, Shows: []string{"*"}},
 		{Name: "recap", Help: "Summarize this session's recent turns, tools, and touched files", Run: c.recap},
 		{Name: "repair", Usage: repairUsage, Help: "Find chat sessions that lost their routing or titles named after a skill, and fix them",
-			Run: c.repair},
+			Sessionless: true, Run: c.repair},
 	}
 }
 

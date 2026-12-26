@@ -89,6 +89,22 @@ func Register(registry *gateway.Registry, hosts *Hosts) {
 			password := cfg.GetString(matrixconfig.Password) != "" && strings.TrimSpace(cfg.GetString(matrixconfig.UserID)) != ""
 			return strings.TrimSpace(cfg.GetString(matrixconfig.Homeserver)) != "" && (token || password)
 		},
+		Requires: []string{matrixconfig.Homeserver},
+		Lacks: func(cfg *config.Config) string {
+			server := strings.TrimSpace(cfg.GetString(matrixconfig.Homeserver)) != ""
+			token := strings.TrimSpace(cfg.GetString(matrixconfig.AccessToken)) != ""
+			password := cfg.GetString(matrixconfig.Password) != "" && strings.TrimSpace(cfg.GetString(matrixconfig.UserID)) != ""
+			auth := token || password
+			switch {
+			case !server && !auth:
+				return "Matrix needs Homeserver and either an Access token or Account and Password filled in under Matrix settings before it can connect."
+			case !server:
+				return "Matrix needs Homeserver filled in under Matrix settings before it can connect."
+			case !auth:
+				return "Matrix needs an Access token, or an Account and its Password, filled in under Matrix settings before it can connect."
+			}
+			return ""
+		},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, *hosts)
 		},

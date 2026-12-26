@@ -20,12 +20,16 @@ const Tool = "message_agent"
 // NoReply marks a bot message that does not require a response.
 const NoReply = "[no reply needed]"
 
-// Formats one bot entry in the teammate roster list.
+// line formats one bot entry in the teammate roster list: its handle, then its name when that is not the handle, and what it does.
 func line(bot Bot) string {
-	if bot.Role == "" {
-		return "- `@" + bot.Handle + "`"
+	name := bot.Name
+	if strings.EqualFold(name, bot.Handle) {
+		name = ""
 	}
-	return "- `@" + bot.Handle + "`: " + bot.Role
+	if said := joined(name, bot.Role); said != "" {
+		return "- `@" + bot.Handle + "`: " + said
+	}
+	return "- `@" + bot.Handle + "`"
 }
 
 // Rules formats the teammate instructions and deterministic roster list for a Bot Session system prompt.

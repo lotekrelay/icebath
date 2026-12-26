@@ -46,7 +46,9 @@ func Register(host *slash.Slash, t *tools.Tools) {
 }
 
 func (f filler) Commands(*config.Config) []slash.Command {
-	return []slash.Command{{Name: command, UiAction: slash.OpenView(command), Usage: usage, Help: "List, search, and turn the agent's tools on or off", Run: f.run}}
+	return []slash.Command{{Name: command, UiAction: slash.OpenView(command), Usage: usage, Help: "List, search, and turn the agent's tools on or off",
+		Run: f.run, Shows: []string{list, search, place}, ShowsNot: []string{"place * enable ...", "place * disable ...", "place * base ...",
+			"place * reset ..."}}}
 }
 
 // run dispatches /tools to the verb its first word names, in the profile an "@profile" prefix names or the session's own, showing
@@ -78,6 +80,8 @@ func (f filler) run(ctx context.Context, call *slash.Call) (string, error) {
 		return f.shown(ctx, call, cfg), nil
 	}
 	if said, ok := f.detailed(ctx, cfg, strings.Join(words, " "), told(call, cfg)); ok {
+		// A group or a tool named alone only shows it, so the call asks for the tools view on it.
+		call.Open(slash.OpenView(command).WithArgument(strings.TrimSpace(call.Argument)))
 		return said, nil
 	}
 	return "", fmt.Errorf("No tool, tool group or /tools subcommand is called %q. Use /tools %s.", strings.Join(words, " "), usage)

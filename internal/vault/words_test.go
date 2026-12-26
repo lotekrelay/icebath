@@ -97,3 +97,42 @@ func TestAddAndChangeRefuseASiteWithoutHTTP(t *testing.T) {
 		t.Fatalf("Change(origin, http) = %+v, %v", changed, err)
 	}
 }
+
+// TestASourceWaitingForASettingSaysSo verifies that an installed password manager blocked by a setting reports SourceSetting with its
+// guidance sentence, while an uninstalled one reports SourceMissing and a disabled one reports SourceOff.
+func TestASourceWaitingForASettingSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(filepath.Join(dir, "icebath"))
+	v := New(cfg)
+	const needs = "Turn on browser.use_real_profile to use the sign-ins saved in your own browser."
+	setting, installed := needs, false
+	v.Register(Backends{{Name: "browser", Title: "Browser profile", Open: func(*config.Config) Manager { return nil },
+		Installed: func(*config.Config) bool { return installed }, Missing: func(*config.Config) string { return "No browser was found." },
+		Needs: func(*config.Config) string { return setting }}})
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cfg.Close() })
+	for _, c := range []struct {
+		setting                string
+		installed              bool
+		state, missing, waited string
+	}{
+		{needs, true, SourceSetting, "", needs},
+		{needs, false, SourceMissing, "No browser was found.", ""},
+		{"", false, SourceMissing, "No browser was found.", ""},
+		{"", true, SourceOff, "", ""},
+	} {
+		setting, installed = c.setting, c.installed
+		sources := v.Sources(cfg)
+		if len(sources) != 1 || sources[0].State != c.state || sources[0].Missing != c.missing || sources[0].Needs != c.waited {
+			t.Errorf("Sources(setting %q, installed %v) = %+v, want state %s, missing %q and needs %q", c.setting, c.installed, sources,
+				c.state, c.missing, c.waited)
+		}
+	}
+}

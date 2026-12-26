@@ -2912,7 +2912,9 @@ type Move struct {
 	// True if the move can be checked without changing the task, with MoveRequest.dry_run.
 	DryRun bool `protobuf:"varint,13,opt,name=dry_run,json=dryRun,proto3" json:"dry_run,omitempty"`
 	// Statuses the move leaves.
-	Sources       []string `protobuf:"bytes,14,rep,name=sources,proto3" json:"sources,omitempty"`
+	Sources []string `protobuf:"bytes,14,rep,name=sources,proto3" json:"sources,omitempty"`
+	// The move named for a person, such as "Request review" for request-review.
+	Title         string `protobuf:"bytes,15,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3043,6 +3045,13 @@ func (x *Move) GetSources() []string {
 		return x.Sources
 	}
 	return nil
+}
+
+func (x *Move) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 // A task in full, and the outcome of a change to it.
@@ -10878,7 +10887,7 @@ const file_icebath_plugins_kanban_v1_kanban_proto_rawDesc = "" +
 	"\x06Choice\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x14\n" +
-	"\x05about\x18\x03 \x01(\tR\x05about\"\xfd\x02\n" +
+	"\x05about\x18\x03 \x01(\tR\x05about\"\x93\x03\n" +
 	"\x04Move\x12\x12\n" +
 	"\x04verb\x18\x01 \x01(\tR\x04verb\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x12\x14\n" +
@@ -10894,7 +10903,8 @@ const file_icebath_plugins_kanban_v1_kanban_proto_rawDesc = "" +
 	"\x06result\x18\v \x01(\bR\x06result\x12\x1a\n" +
 	"\bmetadata\x18\f \x01(\bR\bmetadata\x12\x17\n" +
 	"\adry_run\x18\r \x01(\bR\x06dryRun\x12\x18\n" +
-	"\asources\x18\x0e \x03(\tR\asources\"\x80\x05\n" +
+	"\asources\x18\x0e \x03(\tR\asources\x12\x14\n" +
+	"\x05title\x18\x0f \x01(\tR\x05title\"\x80\x05\n" +
 	"\fTaskResponse\x12\x14\n" +
 	"\x05board\x18\x01 \x01(\tR\x05board\x122\n" +
 	"\x04task\x18\x02 \x01(\v2\x1e.icebath.plugins.kanban.v1.RowR\x04task\x128\n" +

@@ -86,8 +86,9 @@ func Register(registry *gateway.Registry, sandboxes *terminal.Terminal) *Activit
 		Address: func(address string) gateway.Chat {
 			return gateway.Chat{ID: strings.TrimSpace(address), Kind: gateway.Direct}
 		},
-		Access: raftconfig.Shape,
-		Ready:  func(cfg *config.Config) bool { return profileOf(cfg) != "" },
+		Access:   raftconfig.Shape,
+		Ready:    func(cfg *config.Config) bool { return profileOf(cfg) != "" },
+		Requires: []string{raftconfig.Profile},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, kept, sandboxes)
 		},

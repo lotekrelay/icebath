@@ -664,7 +664,7 @@ func (c *Cleanup) Track(ctx context.Context, cfg *config.Config, path, category,
 		return Tracking{}, err
 	}
 	if fresh {
-		c.Log(cfg, fmt.Sprintf("TRACKED: %s (%s, %s)", resolved, category, Size(size)))
+		c.Log(cfg, fmt.Sprintf("TRACKED: %s (%s, %s)", resolved, category, strs.Bytes(size)))
 	}
 	return Tracking{Entry: entry, Fresh: fresh}, nil
 }
@@ -707,16 +707,4 @@ func (c *Cleanup) Forget(ctx context.Context, cfg *config.Config, path string) (
 		c.Log(cfg, fmt.Sprintf("FORGOT: %s (%d entries)", resolved, removed))
 	}
 	return removed, nil
-}
-
-// Size formats a byte count using binary units (B, KB, MB, GB, TB, PB).
-func Size(n int64) string {
-	value := float64(n)
-	for _, unit := range []string{"B", "KB", "MB", "GB", "TB"} {
-		if value < 1024 {
-			return fmt.Sprintf("%.1f %s", value, unit)
-		}
-		value /= 1024
-	}
-	return fmt.Sprintf("%.1f PB", value)
 }

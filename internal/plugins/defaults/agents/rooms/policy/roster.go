@@ -6,13 +6,24 @@ import (
 	"strings"
 
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/agents/rooms/room"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 // Seat validates and normalizes a new room roster of 2 to 6 members, defaulting ID and handle from profile.
 // It rejects duplicates, reserved handles, and invalid local profiles when seat is non-nil.
 func Seat(members []room.Member, seat func(profile string) error) ([]room.Member, error) {
-	if len(members) < MinMembers || len(members) > MaxMembers {
-		return nil, refused("A room requires %d to %d members, got %d.", MinMembers, MaxMembers, len(members))
+	switch n := len(members); {
+	case n < MinMembers:
+		add := strs.Count(MinMembers-n, "member")
+		switch {
+		case n > 0 && MinMembers-n == 1:
+			add = "another member"
+		case n > 0:
+			add = strconv.Itoa(MinMembers-n) + " more members"
+		}
+		return nil, refused("A room needs at least %d members. Add %s and try again.", MinMembers, add)
+	case n > MaxMembers:
+		return nil, refused("A room can have at most %d members. Remove %s and try again.", MaxMembers, strs.Count(n-MaxMembers, "member"))
 	}
 	out := make([]room.Member, 0, len(members))
 	ids, handles, profiles := map[string]bool{}, map[string]bool{}, map[string]bool{}

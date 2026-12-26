@@ -381,7 +381,9 @@ message Entry {
 }
 
 message IndexResponse {
-  // Catalog entries, filtered by the query.
+  // Catalog entries, filtered by the query, each pet once: an entry with the title, kind and author of an earlier entry is the same pet
+  // submitted again under another name, and the catalog lists the curated entry or else the first. InstallRequest.entry still takes the
+  // name of a left-out entry.
   repeated Entry entries = 1;
   // URL of the fetched index.
   string index = 2;

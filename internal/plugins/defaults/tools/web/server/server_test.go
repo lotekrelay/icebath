@@ -60,3 +60,40 @@ func TestProtoUsesChooseTheirCapabilities(t *testing.T) {
 		}
 	}
 }
+
+// TestARequestThatNamesNoBackendResetsToAutomatic verifies that an empty ChooseRequest.backend chooses Automatic, which the request's
+// documentation promises, and that a named backend is chosen under its own name.
+func TestARequestThatNamesNoBackendResetsToAutomatic(t *testing.T) {
+	for given, want := range map[string]string{"": webconfig.Auto, "  ": webconfig.Auto, "acme": "acme", webconfig.Free: webconfig.Free} {
+		if got := named(given); got != want {
+			t.Errorf("named(%q) = %q, want %q", given, got, want)
+		}
+	}
+	cfg := config.New(t.TempDir())
+	cfg.Register(config.Sections{{Key: webconfig.Key, Title: "Web search", Settings: []config.Setting{
+		{Key: webconfig.Backend, Title: "Service", Default: ""},
+		{Key: webconfig.SearchBackend, Title: "Searches", Default: ""},
+		{Key: webconfig.ExtractBackend, Title: "Pages", Default: ""},
+	}}})
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cfg.Close() })
+	backends := &web.Registry{}
+	backends.Register(acme{})
+	if _, err := backends.Choose(cfg, named("acme"), web.Both, ""); err != nil {
+		t.Fatalf("Choose(acme) failed: %v", err)
+	}
+	if got := cfg.GetString(webconfig.Backend); got != "acme" {
+		t.Fatalf("the backend is %q after choosing acme, want acme", got)
+	}
+	if _, err := backends.Choose(cfg, named(""), uses(webv1.Use_USE_UNSPECIFIED), ""); err != nil {
+		t.Fatalf("Choose with no backend failed: %v", err)
+	}
+	if got := cfg.GetString(webconfig.Backend); got != webconfig.Auto {
+		t.Fatalf("the backend is %q after a request with an empty backend, want %q", got, webconfig.Auto)
+	}
+}

@@ -48,7 +48,8 @@ func TestASavedServerOverPlainHTTPOnAnotherComputerIsAHighFinding(t *testing.T) 
 		case !flagged && len(found) != 0:
 			t.Errorf("findings for %q = %+v, want none", address, found)
 		case flagged && (len(found) != 1 || found[0].Severity != security.High || strings.Contains(found[0].About, "secret") ||
-			!strings.Contains(found[0].About, "http://192.168.1.20:7433") || !strings.Contains(found[0].Fix, "/server connect")):
+			!strings.Contains(found[0].About, "http://192.168.1.20:7433") || !strings.Contains(found[0].Fix, "save that address") ||
+			strings.Contains(found[0].Fix, "/server")):
 			t.Errorf("findings for %q = %+v, want one high finding without the password", address, found)
 		}
 	}

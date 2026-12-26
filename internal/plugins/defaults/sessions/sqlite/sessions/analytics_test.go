@@ -67,39 +67,40 @@ func analyticsMessage(t *testing.T, st *store, session, role string, at float64,
 		"message_uid": fmt.Sprintf("%s-%v", session, at)}, columns)
 }
 
-// analyticsSessions seeds sessions across analyticsC spanning two local days, multiple models/providers,
-// plus NULL and empty models.
+// analyticsSessions seeds sessions across analyticsC spanning two local days, multiple models/providers, plus NULL and empty models: one
+// before the cutoff, one at it, and one with nothing in it.
 func analyticsSessions(t *testing.T, st *store) {
 	t.Helper()
 	analyticsSession(t, st, "s-before", analyticsC-10, map[string]any{"model": "m-a", "billing_provider": "p-1", "input_tokens": 100,
-		"output_tokens": 10, "api_call_count": 1, "estimated_cost_usd": 0.0})
+		"output_tokens": 10, "api_call_count": 1, "estimated_cost_usd": 0.0, "message_count": 1})
 	analyticsSession(t, st, "s-equal", analyticsC, map[string]any{"model": "m-a", "billing_provider": "p-1", "input_tokens": 1,
-		"output_tokens": 1, "api_call_count": 1, "estimated_cost_usd": 0.0})
+		"output_tokens": 1, "api_call_count": 1, "estimated_cost_usd": 0.0, "message_count": 1})
 	analyticsSession(t, st, "s-a1", analyticsC+100, map[string]any{"model": "m-a", "billing_provider": "p-1", "input_tokens": 10,
 		"output_tokens": 5, "cache_read_tokens": 2, "reasoning_tokens": 3, "api_call_count": 1, "estimated_cost_usd": 0.5, "tool_call_count": 2,
 		"message_count": 1})
 	analyticsSession(t, st, "s-a2", analyticsC+200, map[string]any{"model": "m-a", "billing_provider": "p-2", "input_tokens": 20,
-		"output_tokens": 10, "api_call_count": 1, "estimated_cost_usd": 0.25})
+		"output_tokens": 10, "api_call_count": 1, "estimated_cost_usd": 0.25, "message_count": 1})
 	analyticsSession(t, st, "s-b", analyticsC+86400, map[string]any{"model": "m-b", "billing_provider": "p-1", "input_tokens": 7,
-		"output_tokens": 3, "api_call_count": 1, "actual_cost_usd": 0.4, "cost_status": "final", "cost_source": "api"})
+		"output_tokens": 3, "api_call_count": 1, "actual_cost_usd": 0.4, "cost_status": "final", "cost_source": "api", "message_count": 1})
 	analyticsSession(t, st, "s-none", analyticsC+300, nil)
-	analyticsSession(t, st, "s-empty", analyticsC+400, map[string]any{"model": ""})
+	analyticsSession(t, st, "s-empty", analyticsC+400, map[string]any{"model": "", "message_count": 1})
 }
 
-// analyticsCalls seeds main-loop and task attribution rows at and after analyticsC.
+// analyticsCalls seeds main-loop and task attribution rows before and after analyticsC.
 func analyticsCalls(t *testing.T, st *store) {
 	t.Helper()
-	analyticsSession(t, st, "u-old", analyticsC, nil)
+	held := map[string]any{"message_count": 1}
+	analyticsSession(t, st, "u-old", analyticsC-1, held)
 	analyticsUsage(t, st, "u-old", "m-a", "p-1", "", 900, map[string]any{"input_tokens": 1000, "output_tokens": 1})
 	analyticsUsage(t, st, "u-old", "m-v", "p-v", "vision", 901, map[string]any{"input_tokens": 500})
-	analyticsSession(t, st, "u-1", analyticsC+10, nil)
+	analyticsSession(t, st, "u-1", analyticsC+10, held)
 	analyticsUsage(t, st, "u-1", "m-a", "p-1", "", 1001, map[string]any{"billing_base_url": "https://a", "estimated_cost_usd": 0.5,
 		"input_tokens": 10, "output_tokens": 5, "cache_read_tokens": 1, "reasoning_tokens": 2})
 	analyticsUsage(t, st, "u-1", "m-a", "p-1", "", 1002, map[string]any{"billing_base_url": "https://b", "billing_mode": "subscription_included",
 		"estimated_cost_usd": 0.25, "input_tokens": 4, "output_tokens": 2})
-	analyticsSession(t, st, "u-2", analyticsC+20, nil)
+	analyticsSession(t, st, "u-2", analyticsC+20, held)
 	analyticsUsage(t, st, "u-2", "m-a", "p-1", "", 1003, map[string]any{"input_tokens": 30, "output_tokens": 10})
-	analyticsSession(t, st, "u-3", analyticsC+30, nil)
+	analyticsSession(t, st, "u-3", analyticsC+30, held)
 	analyticsUsage(t, st, "u-3", "m-a", "p-2", "", 1004, map[string]any{"input_tokens": 1, "output_tokens": 1})
 	analyticsUsage(t, st, "u-1", "m-v", "p-v", "vision", 1005, map[string]any{"input_tokens": 50, "output_tokens": 5, "estimated_cost_usd": 0.1})
 	analyticsUsage(t, st, "u-2", "m-v", "p-v", "vision", 1006, map[string]any{"input_tokens": 20, "output_tokens": 2, "cache_read_tokens": 4,
@@ -190,7 +191,7 @@ func analyticsMean(v float64) *float64 {
 	return &v
 }
 
-// DailyUsage groups sessions strictly after the cutoff by local calendar day in ascending order.
+// DailyUsage groups sessions at and after the cutoff by local calendar day in ascending order, leaving out a session with nothing in it.
 func TestAnalyticsDailyUsageGroupsTheWindowByLocalDay(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
@@ -199,10 +200,10 @@ func TestAnalyticsDailyUsageGroupsTheWindowByLocalDay(t *testing.T) {
 	second := time.Unix(analyticsC+86400, 0).Local().Format(time.DateOnly)
 	rows, err := st.DailyUsage(t.Context(), "", analyticsAt(analyticsC))
 	analyticsSame(t, "DailyUsage", rows, err, false,
-		sessions.UsageRow{Day: first, Input: analyticsN(30), Output: analyticsN(15), CacheRead: analyticsN(2), Reasoning: analyticsN(3), Estimated: 0.75,
-			Sessions: 4, Calls: analyticsN(2)},
-		sessions.UsageRow{Day: second, Input: analyticsN(7), Output: analyticsN(3), CacheRead: analyticsN(0), Reasoning: analyticsN(0), Actual: 0.4,
-			Sessions: 1, Calls: analyticsN(1)})
+		sessions.UsageRow{Day: first, Input: analyticsN(31), Output: analyticsN(16), CacheRead: analyticsN(2), CacheWrite: analyticsN(0),
+			Reasoning: analyticsN(3), Estimated: 0.75, Sessions: 4, Calls: analyticsN(3), ToolCalls: analyticsN(2)},
+		sessions.UsageRow{Day: second, Input: analyticsN(7), Output: analyticsN(3), CacheRead: analyticsN(0), CacheWrite: analyticsN(0),
+			Reasoning: analyticsN(0), Actual: 0.4, Sessions: 1, Calls: analyticsN(1), ToolCalls: analyticsN(0)})
 	rows, err = st.DailyUsage(t.Context(), "", analyticsAt(analyticsFar))
 	analyticsSame(t, "DailyUsage on empty window", rows, err, false)
 }
@@ -211,14 +212,50 @@ func TestAnalyticsDailyUsageGroupsTheWindowByLocalDay(t *testing.T) {
 func TestAnalyticsDailyUsageKeepsAStartOffTheCalendar(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
-	analyticsSession(t, st, "far", 1e15, map[string]any{"input_tokens": 1})
-	analyticsSession(t, st, "near", analyticsC+1, map[string]any{"input_tokens": 2})
+	analyticsSession(t, st, "far", 1e15, map[string]any{"input_tokens": 1, "message_count": 1})
+	analyticsSession(t, st, "near", analyticsC+1, map[string]any{"input_tokens": 2, "message_count": 1})
 	rows, err := st.DailyUsage(t.Context(), "", analyticsAt(analyticsC))
 	analyticsSame(t, "DailyUsage", rows, err, false,
-		sessions.UsageRow{Day: "", Input: analyticsN(1), Output: analyticsN(0), CacheRead: analyticsN(0), Reasoning: analyticsN(0), Sessions: 1,
-			Calls: analyticsN(0)},
+		sessions.UsageRow{Day: "", Input: analyticsN(1), Output: analyticsN(0), CacheRead: analyticsN(0), CacheWrite: analyticsN(0),
+			Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(0), ToolCalls: analyticsN(0)},
 		sessions.UsageRow{Day: time.Unix(analyticsC+1, 0).Local().Format(time.DateOnly), Input: analyticsN(2), Output: analyticsN(0),
-			CacheRead: analyticsN(0), Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(0)})
+			CacheRead: analyticsN(0), CacheWrite: analyticsN(0), Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(0),
+			ToolCalls: analyticsN(0)})
+}
+
+// Sessions are counted the way a listing shows them, each conversation once by its newest segment, while every sum reads the segment
+// that a compression closed and an empty record that spent something. An empty record that spent nothing is left out, and Unlisted
+// lists the records that count only for their usage.
+func TestAnalyticsCountSessionsAsAListingShowsThem(t *testing.T) {
+	t.Parallel()
+	st, _ := openTestStore(t, t.TempDir())
+	analyticsSession(t, st, "root", analyticsC+5, map[string]any{"model": "m-a", "message_count": 3, "input_tokens": 7, "tool_call_count": 2,
+		"api_call_count": 2, "end_reason": "compression", "conversation_id": "root"})
+	analyticsSession(t, st, "tip", analyticsC+10, map[string]any{"model": "m-a", "message_count": 2, "input_tokens": 5, "tool_call_count": 1,
+		"api_call_count": 1, "relation": sessions.RelationContinuation, "parent_session_id": "root", "conversation_id": "root"})
+	analyticsSession(t, st, "blank", analyticsC+20, nil)
+	analyticsSession(t, st, "spent-blank", analyticsC+30, map[string]any{"model": "m-a", "input_tokens": 4, "api_call_count": 1})
+	after := analyticsAt(analyticsC)
+	whole := sessions.UsageRow{Input: analyticsN(16), Output: analyticsN(0), CacheRead: analyticsN(0), CacheWrite: analyticsN(0),
+		Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(4), ToolCalls: analyticsN(3)}
+	row, err := st.UsageSummary(t.Context(), "", after, false)
+	analyticsSame(t, "UsageSummary", []sessions.UsageRow{row}, err, false, whole)
+	day := whole
+	day.Day = time.Unix(analyticsC+5, 0).Local().Format(time.DateOnly)
+	rows, err := st.DailyUsage(t.Context(), "", after)
+	analyticsSame(t, "DailyUsage", rows, err, false, day)
+	routes, err := st.SessionRoutes(t.Context(), "", after)
+	route := whole
+	route.Model, route.LastUsed, route.AverageTokens = "m-a", analyticsAt(analyticsC+30), analyticsMean(16)
+	analyticsSame(t, "SessionRoutes", routes, err, false, route)
+	unlisted, err := st.Unlisted(t.Context(), "", after)
+	var ids []string
+	for _, session := range unlisted {
+		ids = append(ids, session.GetId())
+	}
+	if err != nil || !slices.Equal(ids, []string{"spent-blank", "root"}) {
+		t.Fatalf("Unlisted = %v, %v, want the spent record with nothing in it and the segment the compression closed, newest first", ids, err)
+	}
 }
 
 // Analytics queries return deep copies that cannot mutate subsequent query results.
@@ -233,7 +270,7 @@ func TestAnalyticsRowsAreTheCallers(t *testing.T) {
 	rows[0].Sessions = -1
 	*rows[0].Input = -1
 	again, err := st.DailyUsage(t.Context(), "", analyticsAt(analyticsC))
-	if err != nil || again[0].Sessions != 4 || *again[0].Input != 30 {
+	if err != nil || again[0].Sessions != 4 || *again[0].Input != 31 {
 		t.Fatalf("mutated row affected subsequent query: %v, %v", analyticsTexts(again), err)
 	}
 }
@@ -244,10 +281,14 @@ func TestAnalyticsModelUsageKeepsTheEmptyModelAndDropsANullOne(t *testing.T) {
 	st, _ := openTestStore(t, t.TempDir())
 	analyticsSessions(t, st)
 	rows, err := st.ModelUsage(t.Context(), "", analyticsAt(analyticsC))
+	none := analyticsN(0)
 	analyticsSame(t, "ModelUsage", rows, err, false,
-		sessions.UsageRow{Model: "m-a", Input: analyticsN(30), Output: analyticsN(15), Estimated: 0.75, Sessions: 2, Calls: analyticsN(2)},
-		sessions.UsageRow{Model: "m-b", Input: analyticsN(7), Output: analyticsN(3), Sessions: 1, Calls: analyticsN(1)},
-		sessions.UsageRow{Model: "", Input: analyticsN(0), Output: analyticsN(0), Sessions: 1, Calls: analyticsN(0)})
+		sessions.UsageRow{Model: "m-a", Input: analyticsN(31), Output: analyticsN(16), CacheRead: analyticsN(2), CacheWrite: none,
+			Reasoning: analyticsN(3), Estimated: 0.75, Sessions: 3, Calls: analyticsN(3), ToolCalls: analyticsN(2)},
+		sessions.UsageRow{Model: "m-b", Input: analyticsN(7), Output: analyticsN(3), CacheRead: none, CacheWrite: none, Reasoning: none,
+			Actual: 0.4, Sessions: 1, Calls: analyticsN(1), ToolCalls: none},
+		sessions.UsageRow{Model: "", Input: none, Output: none, CacheRead: none, CacheWrite: none, Reasoning: none, Sessions: 1, Calls: none,
+			ToolCalls: none})
 	rows, err = st.ModelUsage(t.Context(), "", analyticsAt(analyticsFar))
 	analyticsSame(t, "ModelUsage on empty window", rows, err, false)
 }
@@ -257,10 +298,10 @@ func TestAnalyticsUsageSummaryAndItsModelRows(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
 	analyticsSessions(t, st)
-	every := sessions.UsageRow{Input: analyticsN(37), Output: analyticsN(18), CacheRead: analyticsN(2), Reasoning: analyticsN(3), Estimated: 0.75,
-		Actual: 0.4, Sessions: 5, Calls: analyticsN(3)}
+	every := sessions.UsageRow{Input: analyticsN(38), Output: analyticsN(19), CacheRead: analyticsN(2), CacheWrite: analyticsN(0),
+		Reasoning: analyticsN(3), Estimated: 0.75, Actual: 0.4, Sessions: 5, Calls: analyticsN(4), ToolCalls: analyticsN(2)}
 	modelled := every
-	modelled.Sessions = 3
+	modelled.Sessions = 4
 	for _, c := range []struct {
 		after     float64
 		modelRows bool
@@ -277,15 +318,16 @@ func TestAnalyticsSessionRoutesSplitTheProviders(t *testing.T) {
 	st, _ := openTestStore(t, t.TempDir())
 	analyticsSessions(t, st)
 	rows, err := st.SessionRoutes(t.Context(), "", analyticsAt(analyticsC))
+	none := analyticsN(0)
 	analyticsSame(t, "SessionRoutes", rows, err, false,
-		sessions.UsageRow{Model: "m-a", Provider: "p-2", Input: analyticsN(20), Output: analyticsN(10), CacheRead: analyticsN(0), Reasoning: analyticsN(0),
-			Estimated: 0.25, Sessions: 1, Calls: analyticsN(1), ToolCalls: analyticsN(0), LastUsed: analyticsAt(analyticsC + 200),
+		sessions.UsageRow{Model: "m-a", Provider: "p-2", Input: analyticsN(20), Output: analyticsN(10), CacheRead: none, CacheWrite: none,
+			Reasoning: none, Estimated: 0.25, Sessions: 1, Calls: analyticsN(1), ToolCalls: none, LastUsed: analyticsAt(analyticsC + 200),
 			AverageTokens: analyticsMean(30)},
-		sessions.UsageRow{Model: "m-a", Provider: "p-1", Input: analyticsN(10), Output: analyticsN(5), CacheRead: analyticsN(2), Reasoning: analyticsN(3),
-			Estimated: 0.5, Sessions: 1, Calls: analyticsN(1), ToolCalls: analyticsN(2), LastUsed: analyticsAt(analyticsC + 100),
-			AverageTokens: analyticsMean(15)},
-		sessions.UsageRow{Model: "m-b", Provider: "p-1", Input: analyticsN(7), Output: analyticsN(3), CacheRead: analyticsN(0), Reasoning: analyticsN(0),
-			Actual: 0.4, Sessions: 1, Calls: analyticsN(1), ToolCalls: analyticsN(0), LastUsed: analyticsAt(analyticsC + 86400),
+		sessions.UsageRow{Model: "m-a", Provider: "p-1", Input: analyticsN(11), Output: analyticsN(6), CacheRead: analyticsN(2), CacheWrite: none,
+			Reasoning: analyticsN(3), Estimated: 0.5, Sessions: 2, Calls: analyticsN(2), ToolCalls: analyticsN(2),
+			LastUsed: analyticsAt(analyticsC + 100), AverageTokens: analyticsMean(8.5)},
+		sessions.UsageRow{Model: "m-b", Provider: "p-1", Input: analyticsN(7), Output: analyticsN(3), CacheRead: none, CacheWrite: none,
+			Reasoning: none, Actual: 0.4, Sessions: 1, Calls: analyticsN(1), ToolCalls: none, LastUsed: analyticsAt(analyticsC + 86400),
 			AverageTokens: analyticsMean(10)})
 	rows, err = st.SessionRoutes(t.Context(), "", analyticsAt(analyticsFar))
 	analyticsSame(t, "SessionRoutes on empty window", rows, err, false)
@@ -309,27 +351,31 @@ func TestAnalyticsRouteToolCallsFollowTheSessionRoutes(t *testing.T) {
 func TestAnalyticsSessionRoutesMergeANullProviderWithAnEmptyOne(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
-	analyticsSession(t, st, "r-null", analyticsC+1, map[string]any{"model": "m-a", "input_tokens": 4, "tool_call_count": 1})
-	analyticsSession(t, st, "r-empty", analyticsC+2, map[string]any{"model": "m-a", "billing_provider": "", "input_tokens": 2, "tool_call_count": 3})
+	analyticsSession(t, st, "r-null", analyticsC+1, map[string]any{"model": "m-a", "input_tokens": 4, "tool_call_count": 1, "message_count": 1})
+	analyticsSession(t, st, "r-empty", analyticsC+2, map[string]any{"model": "m-a", "billing_provider": "", "input_tokens": 2, "tool_call_count": 3,
+		"message_count": 1})
 	rows, err := st.SessionRoutes(t.Context(), "", analyticsAt(analyticsC))
 	analyticsSame(t, "SessionRoutes", rows, err, false,
-		sessions.UsageRow{Model: "m-a", Input: analyticsN(6), Output: analyticsN(0), CacheRead: analyticsN(0), Reasoning: analyticsN(0), Sessions: 2,
-			Calls: analyticsN(0), ToolCalls: analyticsN(4), LastUsed: analyticsAt(analyticsC + 2), AverageTokens: analyticsMean(3)})
+		sessions.UsageRow{Model: "m-a", Input: analyticsN(6), Output: analyticsN(0), CacheRead: analyticsN(0), CacheWrite: analyticsN(0),
+			Reasoning: analyticsN(0), Sessions: 2, Calls: analyticsN(0), ToolCalls: analyticsN(4), LastUsed: analyticsAt(analyticsC + 2),
+			AverageTokens: analyticsMean(3)})
 	rows, err = st.RouteToolCalls(t.Context(), "", analyticsAt(analyticsC))
 	analyticsSame(t, "RouteToolCalls", rows, err, false, sessions.UsageRow{Model: "m-a", ToolCalls: analyticsN(4)})
 }
 
-// CallRoutes aggregates main-loop attribution rows (task == "") strictly after the cutoff.
+// CallRoutes aggregates main-loop attribution rows (task == "") at and after the cutoff.
 func TestAnalyticsCallRoutesReadTheMainLoopRowsOnly(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
 	analyticsCalls(t, st)
 	rows, err := st.CallRoutes(t.Context(), "", analyticsAt(analyticsC))
 	analyticsSame(t, "CallRoutes", rows, err, false,
-		sessions.UsageRow{Model: "m-a", Provider: "p-1", Input: analyticsN(44), Output: analyticsN(17), CacheRead: analyticsN(1), Reasoning: analyticsN(2),
-			Estimated: 0.75, Sessions: 2, Calls: analyticsN(3), LastUsed: analyticsAt(1003), AverageTokens: analyticsMean(61.0 / 3)},
-		sessions.UsageRow{Model: "m-a", Provider: "p-2", Input: analyticsN(1), Output: analyticsN(1), CacheRead: analyticsN(0), Reasoning: analyticsN(0),
-			Sessions: 1, Calls: analyticsN(1), LastUsed: analyticsAt(1004), AverageTokens: analyticsMean(2)})
+		sessions.UsageRow{Model: "m-a", Provider: "p-1", Input: analyticsN(44), Output: analyticsN(17), CacheRead: analyticsN(1),
+			CacheWrite: analyticsN(0), Reasoning: analyticsN(2), Estimated: 0.75, Sessions: 2, Calls: analyticsN(3), LastUsed: analyticsAt(1003),
+			AverageTokens: analyticsMean(61.0 / 2)},
+		sessions.UsageRow{Model: "m-a", Provider: "p-2", Input: analyticsN(1), Output: analyticsN(1), CacheRead: analyticsN(0),
+			CacheWrite: analyticsN(0), Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(1), LastUsed: analyticsAt(1004),
+			AverageTokens: analyticsMean(2)})
 	rows, err = st.CallRoutes(t.Context(), "", analyticsAt(analyticsFar))
 	analyticsSame(t, "CallRoutes on empty window", rows, err, false)
 }
@@ -338,7 +384,7 @@ func TestAnalyticsCallRoutesReadTheMainLoopRowsOnly(t *testing.T) {
 func TestAnalyticsCallRoutesSumTheBilledCost(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
-	analyticsSession(t, st, "c-1", analyticsC+5, nil)
+	analyticsSession(t, st, "c-1", analyticsC+5, map[string]any{"message_count": 1})
 	analyticsUsage(t, st, "c-1", "m-a", "p-1", "", 10, map[string]any{"actual_cost_usd": 0.25, "cost_status": "final", "cost_source": "api",
 		"input_tokens": 1, "output_tokens": 1})
 	analyticsUsage(t, st, "c-1", "m-a", "p-1", "", 11, map[string]any{"billing_base_url": "https://b", "actual_cost_usd": 0.5, "input_tokens": 1,
@@ -349,19 +395,20 @@ func TestAnalyticsCallRoutesSumTheBilledCost(t *testing.T) {
 	}
 }
 
-// TaskRoutes aggregates task attribution rows (task != "") strictly after the cutoff.
+// TaskRoutes aggregates task attribution rows (task != "") at and after the cutoff.
 func TestAnalyticsTaskRoutesReadTheTaskRowsOnly(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
 	analyticsCalls(t, st)
 	rows, err := st.TaskRoutes(t.Context(), "", analyticsAt(analyticsC))
+	none := analyticsN(0)
 	analyticsSame(t, "TaskRoutes", rows, err, false,
 		sessions.UsageRow{Model: "m-v", Task: "vision", Provider: "p-v", Input: analyticsN(70), Output: analyticsN(7), CacheRead: analyticsN(4),
-			Reasoning: analyticsN(1), Estimated: 0.1, Sessions: 2, Calls: analyticsN(2), LastUsed: analyticsAt(1006)},
-		sessions.UsageRow{Model: "m-a", Task: "compression", Provider: "p-1", Input: analyticsN(3), Output: analyticsN(1), CacheRead: analyticsN(0),
-			Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(1), LastUsed: analyticsAt(1007)},
-		sessions.UsageRow{Model: "unknown", Task: "title_generation", Input: analyticsN(0), Output: analyticsN(0), CacheRead: analyticsN(0),
-			Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(1), LastUsed: analyticsAt(1008)})
+			CacheWrite: none, Reasoning: analyticsN(1), Estimated: 0.1, Sessions: 2, Calls: analyticsN(2), LastUsed: analyticsAt(1006)},
+		sessions.UsageRow{Model: "m-a", Task: "compression", Provider: "p-1", Input: analyticsN(3), Output: analyticsN(1), CacheRead: none,
+			CacheWrite: none, Reasoning: none, Sessions: 1, Calls: analyticsN(1), LastUsed: analyticsAt(1007)},
+		sessions.UsageRow{Model: "unknown", Task: "title_generation", Input: none, Output: none, CacheRead: none, CacheWrite: none,
+			Reasoning: none, Sessions: 1, Calls: analyticsN(1), LastUsed: analyticsAt(1008)})
 	rows, err = st.TaskRoutes(t.Context(), "", analyticsAt(analyticsFar))
 	analyticsSame(t, "TaskRoutes on empty window", rows, err, false)
 }
@@ -394,10 +441,12 @@ func TestAnalyticsLastUseNeedsATrustedTime(t *testing.T) {
 func TestAnalyticsDashboardReadsTakeTheProfile(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
-	analyticsSession(t, st, "p-home", analyticsC+1, map[string]any{"model": "m-a", "billing_provider": "p-1", "input_tokens": 1})
+	analyticsSession(t, st, "p-home", analyticsC+1, map[string]any{"model": "m-a", "billing_provider": "p-1", "input_tokens": 1,
+		"message_count": 1})
 	analyticsUsage(t, st, "p-home", "m-a", "p-1", "", 10, map[string]any{"input_tokens": 1})
 	analyticsUsage(t, st, "p-home", "m-a", "p-1", "vision", 10, map[string]any{"input_tokens": 1})
-	analyticsSession(t, st, "p-work", analyticsC+2, map[string]any{"profile": "work", "model": "m-a", "billing_provider": "p-1", "input_tokens": 2})
+	analyticsSession(t, st, "p-work", analyticsC+2, map[string]any{"profile": "work", "model": "m-a", "billing_provider": "p-1", "input_tokens": 2,
+		"message_count": 1})
 	analyticsUsage(t, st, "p-work", "m-a", "p-1", "", 11, map[string]any{"input_tokens": 2})
 	analyticsUsage(t, st, "p-work", "m-a", "p-1", "vision", 11, map[string]any{"input_tokens": 2})
 	after := analyticsAt(analyticsC)
@@ -440,11 +489,12 @@ func TestAnalyticsDashboardReadsTakeTheProfile(t *testing.T) {
 	}
 }
 
-// Zero time.Time includes sessions started at Unix epoch 0 without overflow, while time.Unix(0, 0) excludes them.
+// Zero time.Time includes sessions started at Unix epoch 0 without overflow. The bound is inclusive, so time.Unix(0, 0) includes them
+// too while a bound one second later leaves them out.
 func TestAnalyticsTheZeroTimeTakesEverySession(t *testing.T) {
 	t.Parallel()
 	st, _ := openTestStore(t, t.TempDir())
-	analyticsSession(t, st, "z-0", 0, map[string]any{"model": "m-a", "input_tokens": 5, "api_call_count": 1})
+	analyticsSession(t, st, "z-0", 0, map[string]any{"model": "m-a", "input_tokens": 5, "api_call_count": 1, "message_count": 1})
 	if bound := startBound(time.Time{}); bound != -62135596800 {
 		t.Fatalf("startBound(zero) = %v, want -62135596800", bound)
 	}
@@ -452,19 +502,24 @@ func TestAnalyticsTheZeroTimeTakesEverySession(t *testing.T) {
 		t.Fatalf("startBound(12.5s) = %v, want 12.5", bound)
 	}
 	day := time.Unix(0, 0).Local().Format(time.DateOnly)
-	rows, err := st.DailyUsage(t.Context(), "", time.Time{})
-	analyticsSame(t, "DailyUsage from zero time", rows, err, false, sessions.UsageRow{Day: day, Input: analyticsN(5), Output: analyticsN(0),
-		CacheRead: analyticsN(0), Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(1)})
-	row, err := st.UsageSummary(t.Context(), "", time.Time{}, false)
-	analyticsSame(t, "UsageSummary from zero time", []sessions.UsageRow{row}, err, false, sessions.UsageRow{Input: analyticsN(5),
-		Output: analyticsN(0), CacheRead: analyticsN(0), Reasoning: analyticsN(0), Sessions: 1, Calls: analyticsN(1)})
+	none := analyticsN(0)
+	whole := sessions.UsageRow{Input: analyticsN(5), Output: none, CacheRead: none, CacheWrite: none, Reasoning: none, Sessions: 1,
+		Calls: analyticsN(1), ToolCalls: none}
+	dated := whole
+	dated.Day = day
+	for _, from := range []time.Time{{}, time.Unix(0, 0)} {
+		rows, err := st.DailyUsage(t.Context(), "", from)
+		analyticsSame(t, fmt.Sprintf("DailyUsage from %v", from), rows, err, false, dated)
+		row, err := st.UsageSummary(t.Context(), "", from, false)
+		analyticsSame(t, fmt.Sprintf("UsageSummary from %v", from), []sessions.UsageRow{row}, err, false, whole)
+	}
 	routes, err := st.SessionRoutes(t.Context(), "", time.Time{})
 	if err != nil || len(routes) != 1 || !routes[0].LastUsed.Equal(time.Unix(0, 0)) {
 		t.Fatalf("SessionRoutes from zero time = %v, %v, want Unix epoch LastUsed", analyticsTexts(routes), err)
 	}
-	rows, err = st.DailyUsage(t.Context(), "", time.Unix(0, 0))
+	rows, err := st.DailyUsage(t.Context(), "", time.Unix(1, 0))
 	analyticsSame(t, "DailyUsage after Unix epoch", rows, err, false)
-	row, err = st.UsageSummary(t.Context(), "", time.Unix(0, 0), false)
+	row, err := st.UsageSummary(t.Context(), "", time.Unix(1, 0), false)
 	analyticsSame(t, "UsageSummary after Unix epoch", []sessions.UsageRow{row}, err, false, sessions.UsageRow{})
 }
 

@@ -3,6 +3,7 @@ package sessions
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
 	sessionsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/sessions/v1"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 // Importer describes an external coding agent supporting session import.
@@ -313,9 +315,26 @@ func (f *Imported) Settle() {
 		out = append([]*sessionsv1.Message{{Role: sessionsv1.Role_ROLE_USER, Text: "(imported session begins with an assistant reply)"}}, out...)
 	}
 	f.Messages = out
-	if f.Title == "" {
-		f.Title = f.opening()
+	f.Title = f.Titled()
+}
+
+// Titled returns the title for an imported conversation in a listing and in the stored session: the title from its agent, or else the
+// opening line of its first user message. Either is read the way DeriveTitle reads a title for a session on this server: one line with
+// secrets redacted, the first sentence when the line is longer than MaxTitle, and the leading words up to MaxTitle when the sentence
+// is longer too.
+func (f *Imported) Titled() string {
+	return titleWithin(cmp.Or(ShownTitle(f.Title), ShownTitle(f.opening())), MaxTitle)
+}
+
+// titleWithin returns line, a title on one line, when it fits in most runes, or else its first sentence when that fits, or else its
+// leading words up to most runes, clipped when a single word is longer.
+func titleWithin(line string, most int) string {
+	for _, whole := range []string{line, strs.Opening(line)} {
+		if utf8.RuneCountInString(whole) <= most {
+			return whole
+		}
 	}
+	return strs.Fit(wordsWithin(line, most), most, "...")
 }
 
 // requestHeading matches the heading another agent writes between an attachment listing and the request itself.
@@ -431,9 +450,16 @@ func (f *Imported) Transcript(title, profile string) *sessionsv1.Transcript {
 	var held origin
 	held.From.Tool, held.From.Path, held.From.Foreign = f.Importer, f.Path, f.ID
 	from, _ := json.Marshal(held)
-	// Build the title from the importer name plus the first line or filename stem if it fits MaxTitle.
+	// The stored title is the importer name followed by the conversation title (Titled) cut to fit MaxTitle, or by the file name stem
+	// for a conversation without a title.
 	named := "Imported from " + title
-	for _, first := range []string{DeriveTitle(f.opening(), ""), strings.TrimSuffix(filepath.Base(f.Path), filepath.Ext(f.Path))} {
+	room := MaxTitle - utf8.RuneCountInString(named+": ")
+	var candidates []string
+	if room > 0 {
+		candidates = append(candidates, titleWithin(f.Titled(), room))
+	}
+	candidates = append(candidates, strings.TrimSuffix(filepath.Base(f.Path), filepath.Ext(f.Path)))
+	for _, first := range candidates {
 		if whole := named + ": " + first; first != "" && utf8.RuneCountInString(whole) <= MaxTitle {
 			named = whole
 			break

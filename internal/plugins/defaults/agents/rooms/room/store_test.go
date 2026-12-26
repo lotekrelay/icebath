@@ -376,7 +376,7 @@ func TestRoomsAreMadeRenamedAndDisbanded(t *testing.T) {
 		testSame(t, "creation event id", first.ID, "system:room-created")
 		testSame(t, "creation event seq", first.Seq, 1)
 		testSame(t, "creation event kind", first.Kind(), KindCreation)
-		testDeep(t, "creation event actor", first.Actor, Actor{Kind: ActorSystem, ID: "room-control"})
+		testDeep(t, "creation event actor", first.Actor, Actor{Kind: ActorUser, ID: "local"})
 		testDeep(t, "creation event payload", first.Payload, Creation{Name: "Planning", Members: []string{"ann", "bob"}})
 		again, fresh, err := s.Create(ctx, Spec{ID: "room-one", Name: "Planning", Members: roster})
 		testOK(t, "idempotent room creation", err)
@@ -2787,4 +2787,28 @@ func TestRenameAndDisbandAfterTheRoomEnds(t *testing.T) {
 	gone, err := s.Disband(ctx, foreign)
 	testOK(t, "idempotent disband after prune", err)
 	testTrue(t, "post-prune disband reports Expired=true and nil Event", gone.Replayed && gone.Expired && gone.Event == nil)
+}
+
+// TestRoomChangesAreRecordedUnderTheirMaker verifies that the creation, a rename and the disbanding of a room are written by the maker
+// the context names, a chat sender or the user of a peer, that a context without a maker records the user here, and that a change is
+// never recorded under a host.
+func TestRoomChangesAreRecordedUnderTheirMaker(t *testing.T) {
+	s := testStore(t)
+	chat := Actor{Kind: ActorUser, ID: ChatID("chat-user-a"), Name: "Ann", Profile: "default"}
+	peer := Actor{Kind: ActorUser, ID: PeerActor + "install:away", Name: "Away"}
+	made, _, err := s.Create(Changing(t.Context(), chat), Spec{ID: "people", Name: "People", Members: testMembers()})
+	testOK(t, "creating a room for a chat sender", err)
+	page, err := s.Events(t.Context(), made.ID, 0, 10, false)
+	testOK(t, "reading the room log", err)
+	testDeep(t, "creation event actor", page.Events[0].Actor, chat)
+	_, renamed, _, err := s.Rename(Changing(t.Context(), peer), made.Binding(), "rename:a", "Peers")
+	testOK(t, "renaming the room for a peer user", err)
+	testDeep(t, "rename event actor", renamed.Actor, peer)
+	_, _, _, err = s.Rename(Changing(t.Context(), Actor{Kind: ActorHost, ID: "install:home"}), made.Binding(), "rename:b", "Hosts")
+	testWords(t, "renaming the room as a host", err, "A change to a room is recorded under the user who made it, never under a host.")
+	found, err := s.Room(t.Context(), made.ID, false)
+	testOK(t, "reading the renamed room", err)
+	left, err := s.Disband(t.Context(), found.Binding())
+	testOK(t, "disbanding the room", err)
+	testDeep(t, "disband event actor", left.Event.Actor, user())
 }

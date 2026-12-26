@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -92,4 +93,44 @@ func TestLinkRequestsSentAgainReachTheConnectorOnce(t *testing.T) {
 	sentOnce(t, "Command", func(id string) (*connectorv1.CommandResponse, error) {
 		return svc.Command(ctx, &connectorv1.CommandRequest{Line: "link telegram", RequestId: id})
 	}, linked)
+}
+
+// TestALinkCodeExpiresAtATime verifies that the expiry the connector reports for a link code, as an RFC 3339 string or as Unix
+// milliseconds, comes back as a timestamp, and that a code the connector gives no expiry comes back without one.
+func TestALinkCodeExpiresAtATime(t *testing.T) {
+	want := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
+	answers := []string{`{"code":"code-a","expiresAt":"2030-01-01T00:00:00Z"}`,
+		fmt.Sprintf(`{"code":"code-b","expiresAt":%d}`, want.UnixMilli()), `{"code":"code-c"}`}
+	var asked atomic.Int32
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/manage/link" {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, answers[int(asked.Add(1)-1)%len(answers)])
+	}))
+	defer relay.Close()
+	cfg := gatewaytest.Config(t, connectorconfig.Register, map[string]any{})
+	for _, set := range []struct {
+		key   string
+		value any
+	}{{connectorconfig.URL, relay.URL}, {connectorconfig.Platforms, []string{"telegram"}}, {connectorconfig.ID, "agent-1"},
+		{connectorconfig.Secret, "secret-1"}, {gatewayconfig.Enabled(connectorconfig.Name), true}} {
+		if err := cfg.Set(set.key, set.value); err != nil {
+			t.Fatalf("set %s: %v", set.key, err)
+		}
+	}
+	svc := &service{config: cfg, verbs: &Verbs{config: cfg, apps: connectorgateway.Register(&gateway.Registry{})}}
+	for _, expires := range []time.Time{want, want, {}} {
+		code, err := svc.RequestLink(context.Background(), &connectorv1.RequestLinkRequest{Platform: "telegram"})
+		switch {
+		case err != nil:
+			t.Fatal(err)
+		case expires.IsZero() && code.GetExpiresAt() != nil:
+			t.Errorf("RequestLink(%s) expires at %v, want no expiry", code.GetCode(), code.GetExpiresAt().AsTime())
+		case !expires.IsZero() && !code.GetExpiresAt().AsTime().Equal(expires):
+			t.Errorf("RequestLink(%s) expires at %v, want %v", code.GetCode(), code.GetExpiresAt(), expires)
+		}
+	}
 }

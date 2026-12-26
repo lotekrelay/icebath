@@ -59,7 +59,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(ircconfig.Server)) != "" && strings.TrimSpace(cfg.GetString(ircconfig.Nickname)) != ""
 		},
-		Connect: connect,
+		Requires: []string{ircconfig.Server, ircconfig.Nickname},
+		Connect:  connect,
 	})
 }
 

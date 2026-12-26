@@ -39,6 +39,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			Help: "Mute or unmute this chat: messages are ignored without a reply while slash commands still work", Run: c.mute},
 		{Name: "platforms", Aliases: []string{"platform"}, Usage: "[list | pause <app> | resume <app>]",
 			Help: "List chat app connections, or pause or resume reconnecting a failed one", Run: c.platforms, Values: c.apps,
+			UiAction: slash.OpenView("chatapps"), Shows: []string{"list"},
 			Sessionless: true},
 		{Name: "restart", Usage: "[now|cancel]", Help: "Restart the icebath server once work in progress finishes, at once with now, or " +
 			"cancel a waiting restart", Run: c.restart},
@@ -153,8 +154,13 @@ func (c commands) resume(ctx context.Context, call *slash.Call) (string, error) 
 	// An icebath client has no chat to switch. It gets the sessions listed, or the one it named for the client to open.
 	if surface.IsLocal(call.Platform) {
 		said, found, err := c.gateway.ResumeApart(ctx, call.Config, call.SessionID, call.Argument)
-		if err == nil && found != "" {
+		switch argument := strings.TrimSpace(call.Argument); {
+		case err != nil || slash.Misused(said):
+		case found != "":
 			call.Open(slash.OpenView("resume").WithArgument(found))
+		case argument != "":
+			// Words that named no single session listed the sessions they match, or all of them, which only shows data.
+			call.Open(slash.OpenView("resume").WithArgument(argument))
 		}
 		return said, err
 	}

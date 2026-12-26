@@ -1204,15 +1204,32 @@ func (r *Registry) Close() error {
 	return errors.Join(errs...)
 }
 
-// Risks returns deduplicated approval allowlist options declared by registered tools.
+// Risks returns deduplicated approval allowlist options declared by registered tools. The title of each says what its actions do,
+// and its About names in a sentence every tool that asks for approval before one of them.
 func (r *Registry) Risks() []config.Option {
-	var options []config.Option
+	var kinds []string
+	asking := map[string][]string{}
 	for _, def := range r.Tools() {
 		for _, risk := range def.Risks {
-			if !slices.ContainsFunc(options, func(option config.Option) bool { return option.Value == risk }) {
-				options = append(options, config.Option{Value: risk, Title: strs.Capital(risk), About: "Requested by " + def.Label()})
+			if _, seen := asking[risk]; !seen {
+				kinds = append(kinds, risk)
+			}
+			if label := def.Label(); !slices.Contains(asking[risk], label) {
+				asking[risk] = append(asking[risk], label)
 			}
 		}
+	}
+	options := make([]config.Option, 0, len(kinds))
+	for _, risk := range kinds {
+		names := asking[risk]
+		about := "Approval requested by " + strs.And(names)
+		if utf8.RuneCountInString(about) > 70 {
+			about = fmt.Sprintf("Approval requested by %s and %d other tools", names[0], len(names)-1)
+			if utf8.RuneCountInString(about) > 70 {
+				about = fmt.Sprintf("Approval requested by %d tools", len(names))
+			}
+		}
+		options = append(options, config.Option{Value: risk, Title: strs.Capital(risk), About: about})
 	}
 	return options
 }

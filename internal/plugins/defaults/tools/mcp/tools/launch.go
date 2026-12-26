@@ -520,19 +520,8 @@ func launchTarget(raw map[string]any) *connections.Launch {
 	if !ok || strings.TrimSpace(command) == "" {
 		return nil
 	}
-	var argv []string
-	switch args := raw["args"].(type) {
-	case string:
-		argv = []string{args}
-	case []any:
-		for _, a := range args {
-			if a != nil {
-				argv = append(argv, fmt.Sprint(a))
-			}
-		}
-	case []string:
-		argv = args
-	}
+	// The arguments are the words Args reads, so a line of text splits into its words and the flag values among them are masked.
+	argv := Args(raw["args"])
 	words := []string{word(command)}
 	for _, arg := range maskFlagValues(command, argv) {
 		words = append(words, word(arg))

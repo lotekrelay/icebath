@@ -89,7 +89,7 @@ func installed(p packages.Program) bool {
 
 // Actions works out what a person can do to p now, in the order a client offers them.
 func Actions(p packages.Program) []Action {
-	if p.Standing == packages.Unsupported {
+	if p.Standing == packages.Unsupported || p.Standing == packages.FromSystem {
 		return nil
 	}
 	title := p.Title
@@ -180,19 +180,24 @@ func removal(p packages.Program) Action {
 	return Action{Verb: "remove", About: about, Confirm: question}
 }
 
-// Note says in one sentence where p stands and what to do about it, naming the /programs verb, or nothing when nothing needs doing.
+// Note says where p stands and what to do about it, in words that hold in any client and point to the action that does it, or
+// nothing when nothing needs doing.
 func Note(p packages.Program) string {
-	name := p.Name
 	switch p.Standing {
 	case packages.Unsupported:
 		return strs.Full(p.Unsupported)
+	case packages.FromSystem:
+		if p.System != "" {
+			return ""
+		}
+		return "This computer does not have " + p.Name + ", and icebath does not install its own copy. " + p.Lacking
 	case packages.Broken:
-		return "The installation is broken. /programs check " + name + " repairs it."
+		return "The installation is broken. Run a check to repair it."
 	case packages.Outdated:
 		if p.Python {
-			return "It was built with older package versions. /programs install " + name + " reinstalls it."
+			return "Built with older package versions. Reinstall to apply the pinned versions."
 		}
-		return "It is not the pinned version. /programs install " + name + " installs the pinned one."
+		return "Installed version differs from the pinned version. Reinstall to switch to the pinned version."
 	case packages.Current:
 		switch {
 		case p.Kept:
@@ -200,7 +205,7 @@ func Note(p packages.Program) string {
 		case p.Removed && p.Shared:
 			return "Removed from this profile and still used by other profiles."
 		case p.Shared && !p.Used:
-			return "Installed for other profiles. /programs install " + name + " uses it in this profile too."
+			return "Installed for other profiles. Install to enable it in this profile."
 		}
 		return ""
 	}
@@ -208,11 +213,11 @@ func Note(p packages.Program) string {
 	case p.Provided:
 		return "The system package that installed icebath supplies it."
 	case !p.Python && p.Pinned == "":
-		return "No version is pinned. /programs pin " + name + " <version> pins one."
+		return "No version is pinned. Pin a version to install it."
 	case p.Removed:
-		return "Removed from this profile. /programs install " + name + " uses it again."
+		return "Removed from this profile. Reinstall to re-enable it."
 	case !p.Optional && !p.Python:
-		return "Required and missing. /programs install " + name + " installs it."
+		return "Required and missing. Install it to enable features that depend on it."
 	}
 	return ""
 }

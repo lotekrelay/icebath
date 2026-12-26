@@ -94,3 +94,49 @@ func TestAKillThatNeverReachedItsProcessIsNoKill(t *testing.T) {
 		t.Fatalf("requested kill report = %+v after %q, exited=%v", report, asking.ran, k.Exited())
 	}
 }
+
+// racingEnv is a job environment where the kill command ends the job the way a terminal reader does when it sees the process end before
+// the kill returns: with the exit status the process ended with. It keeps what that end recorded.
+type racingEnv struct {
+	Environment
+	jobs           *Jobs
+	job            *Job
+	code           *int
+	reason, source string
+}
+
+func (e *racingEnv) Execute(context.Context, string, Exec) (*Result, error) {
+	e.jobs.finish(e.job, ptr(1), "exited", "", true)
+	e.job.mu.Lock()
+	e.code, e.reason, e.source = e.job.code, e.job.reason, e.job.source
+	e.job.mu.Unlock()
+	return &Result{}, nil
+}
+
+func (e *racingEnv) Backend() string { return "racing" }
+
+// An exit the reader sees while a kill runs is the kill's: the job ends killed whoever records the end first, and its exit status is
+// the kill's, as for a process without a terminal.
+func TestAnExitSeenDuringAKillEndsTheJobKilled(t *testing.T) {
+	profile := heldProfile(t, "racing")
+	tm := heldHost(t)
+	j := newJob("proc_racing", "sleep 30", profile)
+	env := &racingEnv{jobs: tm.Jobs, job: j}
+	j.env, j.Pid, j.Session = env, 4243, "s1"
+	tm.Jobs.mu.Lock()
+	tm.Jobs.insertRunning(j)
+	tm.Jobs.mu.Unlock()
+	report := tm.Jobs.Kill(context.Background(), nil, "", j.ID, "process.kill", false)
+	if report.Status != "killed" || report.CompletionReason != "killed" || report.TerminationSource != "process.kill" {
+		t.Fatalf("kill report = %+v, want killed by process.kill", report)
+	}
+	if env.reason != "killed" || env.source != "process.kill" || env.code == nil || *env.code != -15 {
+		t.Fatalf("the end seen during the kill recorded reason %q, source %q, code %v, want the kill's", env.reason, env.source, env.code)
+	}
+	j.mu.Lock()
+	killing := j.killing
+	j.mu.Unlock()
+	if killing != "" {
+		t.Fatalf("killing = %q after the kill returned, want none", killing)
+	}
+}

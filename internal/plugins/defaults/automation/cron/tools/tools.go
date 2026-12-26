@@ -16,6 +16,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/server"
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -381,9 +382,9 @@ func (r registrant) handle(ctx context.Context, call *tools.Call, in input) (str
 			if in.IncludeDisabled != nil && !*in.IncludeDisabled && !job.Runnable() {
 				continue
 			}
-			item := summary(cfg, job, s.Running(cfg, job.ID))
+			item := summary(lang.Of(ctx), cfg, job, s.Running(cfg, job.ID))
 			if h := s.Holding(cfg, job); h != nil {
-				item["held"] = h.Said()
+				item["held"] = h.Said(lang.Of(ctx))
 			}
 			out = append(out, item)
 		}
@@ -417,7 +418,7 @@ func (r registrant) handle(ctx context.Context, call *tools.Call, in input) (str
 		if job.Deliver == runner.Local && strs.Deref((*string)(in.Deliver)) != runner.Local {
 			message += " " + localOnly
 		}
-		created := map[string]any{"success": true, "job": summary(cfg, job, false), "message": message}
+		created := map[string]any{"success": true, "job": summary(lang.Of(ctx), cfg, job, false), "message": message}
 		if notes := guidance(s, cfg, job, in.Deliver); len(notes) > 0 {
 			created["guidance"] = notes
 		}
@@ -445,7 +446,7 @@ func (r registrant) handle(ctx context.Context, call *tools.Call, in input) (str
 		if err != nil {
 			return "", err
 		}
-		updated := map[string]any{"success": true, "job": summary(cfg, job, s.Running(cfg, job.ID))}
+		updated := map[string]any{"success": true, "job": summary(lang.Of(ctx), cfg, job, s.Running(cfg, job.ID))}
 		if notes := guidance(s, cfg, job, in.Deliver); len(notes) > 0 {
 			updated["guidance"] = notes
 		}
@@ -456,18 +457,18 @@ func (r registrant) handle(ctx context.Context, call *tools.Call, in input) (str
 			return "", err
 		}
 		job, err := s.PauseUntil(ctx, cfg, in.JobID, strs.Filled(in.Reason, "Paused by the agent"), until)
-		return result(cfg, job, err, "Paused")
+		return result(lang.Of(ctx), cfg, job, err, "Paused")
 	case "resume":
 		at, err := untilOf(cfg, in.Until)
 		if err != nil {
 			return "", err
 		}
 		job, err := s.ResumeAt(ctx, cfg, in.JobID, at)
-		return result(cfg, job, err, "Resumed")
+		return result(lang.Of(ctx), cfg, job, err, "Resumed")
 	case "remove":
 		// A job's own run that removes it, once its work is done, finishes and still delivers its result.
 		job, err := s.RemoveFrom(ctx, cfg, in.JobID, call.SessionID)
-		return result(cfg, job, err, "Removed")
+		return result(lang.Of(ctx), cfg, job, err, "Removed")
 	case "run":
 		job, err := s.Job(ctx, cfg, in.JobID)
 		if err != nil {
@@ -620,17 +621,17 @@ func note(ctx context.Context, s *server.Scheduler, cfg *config.Config, call *to
 	return tools.JSON(map[string]any{"success": true, "name": job.Name}), nil
 }
 
-func result(cfg *config.Config, job *server.Job, err error, verb string) (string, error) {
+func result(said *lang.Language, cfg *config.Config, job *server.Job, err error, verb string) (string, error) {
 	if err != nil {
 		return "", err
 	}
 	return tools.JSON(map[string]any{"success": true, "message": fmt.Sprintf("%s %q.", verb, job.Title()),
-		"job": summary(cfg, job, false)}), nil
+		"job": summary(said, cfg, job, false)}), nil
 }
 
 // summary formats a Job for the cronjob tool JSON output.
-func summary(cfg *config.Config, job *server.Job, running bool) map[string]any {
-	explained := server.ExplainJob(cfg, job)
+func summary(said *lang.Language, cfg *config.Config, job *server.Job, running bool) map[string]any {
+	explained := server.ExplainJob(said, cfg, job)
 	next := make([]string, len(explained.Next))
 	for i, at := range explained.Next {
 		next[i] = at.Format(time.RFC3339)
@@ -738,7 +739,7 @@ func summary(cfg *config.Config, job *server.Job, running bool) map[string]any {
 	}
 	// Include pending retry or quota hold details when active.
 	if job.Retry != nil {
-		out["unreachable_retry"] = job.Retry.Said()
+		out["unreachable_retry"] = job.Retry.Said(said)
 	}
 	if !job.QuotaHoldUntil.IsZero() {
 		out["quota_hold_until"] = job.QuotaHoldUntil.Format(time.RFC3339)

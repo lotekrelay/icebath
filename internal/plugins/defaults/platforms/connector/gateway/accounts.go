@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/gateway"
@@ -35,9 +36,10 @@ type App struct {
 	Accounts   []wire.Account
 }
 
-// Code is a minted link code and how to redeem it.
+// Code is a minted link code and how to redeem it, with when it expires, or the zero time when the connector did not say.
 type Code struct {
-	Platform, Code, Command, Expires, Bot string
+	Platform, Code, Command, Bot string
+	Expires                      time.Time
 }
 
 // links returns the management client for cfg's connector, authenticated with the link's credentials. Codes are minted with the

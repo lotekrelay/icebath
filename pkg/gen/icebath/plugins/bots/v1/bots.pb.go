@@ -37,9 +37,10 @@ type Bot struct {
 	Name string `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
 	// Bot title.
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
-	// Role summary on one line, shown to teammate bots.
+	// What the bot does, on one line: the opening sentence of its description, shown to teammate bots beside its name. Empty when the bot
+	// has no description, and never only the name or the title again.
 	Role string `protobuf:"bytes,6,opt,name=role,proto3" json:"role,omitempty"`
-	// Description of what the bot is good at.
+	// What the bot is good at: the description of its profile, or the one its peer or relaying client gave.
 	Description string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
 	// True for the primary bot on a peer, which the peer name alone reaches.
 	Own bool `protobuf:"varint,8,opt,name=own,proto3" json:"own,omitempty"`

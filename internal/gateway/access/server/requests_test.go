@@ -55,11 +55,11 @@ func TestAccessChangesActOncePerRequestID(t *testing.T) {
 		t.Fatalf("no pairing request of %s is pending", user)
 		return ""
 	}
-	// approved reports whether user was approved by hand, and blocked whether user is blocked.
+	// approved reports whether the owner added user by ID, and blocked whether user is blocked.
 	approved := func(user string) bool {
 		t.Helper()
 		for _, p := range listed().GetApproved() {
-			if p.GetUser() == user && p.GetOrigin() == accessv1.Origin_ORIGIN_APPROVED {
+			if p.GetUser() == user && p.GetOrigin() == accessv1.Origin_ORIGIN_ADDED {
 				return true
 			}
 		}

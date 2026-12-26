@@ -61,7 +61,8 @@ message Checkpoint {
   string short = 2;
   // When the checkpoint was saved.
   google.protobuf.Timestamp when = 3;
-  // Snapshot trigger reason, such as "before patch".
+  // What the checkpoint was saved before, in words for people, such as "Before Write: src/main.go", "Before Terminal: npm install" or
+  // "Before restoring 1a2b3c4d".
   string reason = 4;
   // Diff summary relative to the preceding checkpoint.
   int32 files = 5;

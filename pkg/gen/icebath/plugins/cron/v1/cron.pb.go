@@ -2796,7 +2796,8 @@ type Blueprint struct {
 	// Title and description for a person.
 	Title       string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
-	// Category the blueprint is listed under, such as "daily".
+	// Category key that groups the blueprint in the catalog, such as "daily": a built-in key, a key an extension gives, or "general"
+	// for a blueprint without one.
 	Category string `protobuf:"bytes,4,opt,name=category,proto3" json:"category,omitempty"`
 	// Values the blueprint asks for.
 	Slots []*Slot `protobuf:"bytes,5,rep,name=slots,proto3" json:"slots,omitempty"`
@@ -2805,7 +2806,9 @@ type Blueprint struct {
 	// Skills the blueprint's jobs load.
 	Skills []string `protobuf:"bytes,7,rep,name=skills,proto3" json:"skills,omitempty"`
 	// Title of the extension that offers it, empty for built-in blueprints.
-	Plugin        string `protobuf:"bytes,8,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	Plugin string `protobuf:"bytes,8,opt,name=plugin,proto3" json:"plugin,omitempty"`
+	// The category in words for a person, such as "Daily" for daily or "Home lab" for home-lab.
+	CategoryTitle string `protobuf:"bytes,9,opt,name=category_title,json=categoryTitle,proto3" json:"category_title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2892,6 +2895,13 @@ func (x *Blueprint) GetSkills() []string {
 func (x *Blueprint) GetPlugin() string {
 	if x != nil {
 		return x.Plugin
+	}
+	return ""
+}
+
+func (x *Blueprint) GetCategoryTitle() string {
+	if x != nil {
+		return x.CategoryTitle
 	}
 	return ""
 }
@@ -3092,8 +3102,10 @@ type Suggestion struct {
 	// Suggestion origin: "catalog" for built-in starters, "agent" for agent proposals.
 	Source string `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
 	// Schedule and prompt of the job it would create.
-	Schedule      string `protobuf:"bytes,5,opt,name=schedule,proto3" json:"schedule,omitempty"`
-	Prompt        string `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	Schedule string `protobuf:"bytes,5,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	Prompt   string `protobuf:"bytes,6,opt,name=prompt,proto3" json:"prompt,omitempty"`
+	// The schedule in words, read in the profile's time zone, such as "At 08:00, every day.".
+	Meaning       string `protobuf:"bytes,7,opt,name=meaning,proto3" json:"meaning,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3166,6 +3178,13 @@ func (x *Suggestion) GetSchedule() string {
 func (x *Suggestion) GetPrompt() string {
 	if x != nil {
 		return x.Prompt
+	}
+	return ""
+}
+
+func (x *Suggestion) GetMeaning() string {
+	if x != nil {
+		return x.Meaning
 	}
 	return ""
 }
@@ -5069,7 +5088,7 @@ const file_icebath_plugins_cron_v1_cron_proto_rawDesc = "" +
 	"\aoptions\x18\x05 \x03(\tR\aoptions\x12\x1a\n" +
 	"\boptional\x18\x06 \x01(\bR\boptional\x12\x12\n" +
 	"\x04help\x18\a \x01(\tR\x04help\x12\x16\n" +
-	"\x06strict\x18\b \x01(\bR\x06strict\"\xf0\x01\n" +
+	"\x06strict\x18\b \x01(\bR\x06strict\"\x97\x02\n" +
 	"\tBlueprint\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -5078,7 +5097,8 @@ const file_icebath_plugins_cron_v1_cron_proto_rawDesc = "" +
 	"\x05slots\x18\x05 \x03(\v2\x1d.icebath.plugins.cron.v1.SlotR\x05slots\x12\x18\n" +
 	"\adeliver\x18\x06 \x01(\tR\adeliver\x12\x16\n" +
 	"\x06skills\x18\a \x03(\tR\x06skills\x12\x16\n" +
-	"\x06plugin\x18\b \x01(\tR\x06plugin\"-\n" +
+	"\x06plugin\x18\b \x01(\tR\x06plugin\x12%\n" +
+	"\x0ecategory_title\x18\t \x01(\tR\rcategoryTitle\"-\n" +
 	"\x11BlueprintsRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\"X\n" +
 	"\x12BlueprintsResponse\x12B\n" +
@@ -5095,7 +5115,7 @@ const file_icebath_plugins_cron_v1_cron_proto_rawDesc = "" +
 	"request_id\x18\x06 \x01(\tR\trequestId\x1a9\n" +
 	"\vValuesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa0\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xba\x01\n" +
 	"\n" +
 	"Suggestion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -5103,7 +5123,8 @@ const file_icebath_plugins_cron_v1_cron_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x16\n" +
 	"\x06source\x18\x04 \x01(\tR\x06source\x12\x1a\n" +
 	"\bschedule\x18\x05 \x01(\tR\bschedule\x12\x16\n" +
-	"\x06prompt\x18\x06 \x01(\tR\x06prompt\".\n" +
+	"\x06prompt\x18\x06 \x01(\tR\x06prompt\x12\x18\n" +
+	"\ameaning\x18\a \x01(\tR\ameaning\".\n" +
 	"\x12SuggestionsRequest\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\"\\\n" +
 	"\x13SuggestionsResponse\x12E\n" +

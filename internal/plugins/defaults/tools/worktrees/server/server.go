@@ -467,9 +467,11 @@ func (s *service) Create(ctx context.Context, request *worktreesv1.CreateRequest
 		// A worktree once begun is made to its end, so a request sent again after a lost connection reads where it is.
 		made := s.worktrees.Create(context.WithoutCancel(ctx), cfg, repo, worktrees.Request{Name: request.GetName(), Session: owner,
 			Started: request.GetStarted()}, cfg.GetBool(worktreesconfig.Sync), say)
-		if made != nil {
-			response.Tree = tree(*made)
+		if made == nil {
+			// A worktree that failed left nothing behind, so the request fails and the same request ID runs again.
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "The worktree could not be made. "+worktrees.Told(response.Lines))
 		}
+		response.Tree = tree(*made)
 		return response, nil
 	})
 }

@@ -1,6 +1,7 @@
 package status
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/lotekrelay/icebath/v2/internal/status"
@@ -47,8 +48,8 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		case !source.Ready:
 			item.Mark = status.Off
 		}
-		if source.Missing != "" {
-			item.Notes = []string{source.Missing}
+		if note := cmp.Or(source.Needs, source.Missing); note != "" {
+			item.Notes = []string{note}
 		}
 		row.Rows = append(row.Rows, item)
 	}

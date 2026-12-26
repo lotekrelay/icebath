@@ -77,6 +77,12 @@ func Register(registry *gateway.Registry) {
 			// Without a service account key the app uses Application Default Credentials.
 			return strings.TrimSpace(cfg.GetString(chatconfig.Subscription)) != "" || strings.TrimSpace(cfg.GetString(chatconfig.EventsAudience)) != ""
 		},
+		Lacks: func(cfg *config.Config) string {
+			if strings.TrimSpace(cfg.GetString(chatconfig.Subscription)) != "" || strings.TrimSpace(cfg.GetString(chatconfig.EventsAudience)) != "" {
+				return ""
+			}
+			return "Google Chat needs a Subscription or an Event audience filled in under its settings before it can connect."
+		},
 		Connect: connect,
 	})
 }

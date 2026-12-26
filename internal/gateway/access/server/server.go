@@ -86,6 +86,14 @@ func person(p access.Person, origin accessv1.Origin) *accessv1.Person {
 	return out
 }
 
+// granted returns how a stored approval came about: added by the owner by ID, or approved from a pairing request.
+func granted(p access.Person) accessv1.Origin {
+	if p.Added {
+		return accessv1.Origin_ORIGIN_ADDED
+	}
+	return accessv1.Origin_ORIGIN_APPROVED
+}
+
 // pairing converts a pending request to protobuf without exposing its pairing code.
 func pairing(asking access.Asking, lifetime time.Duration) *accessv1.Pairing {
 	return &accessv1.Pairing{Id: asking.ID, Platform: asking.Platform, User: asking.User, Name: asking.Name, Aliases: asking.Aliases,
@@ -126,7 +134,7 @@ func (s *service) List(ctx context.Context, request *accessv1.ListRequest) (*acc
 	}
 	for _, p := range approved {
 		add(p.Platform, false)
-		response.Approved = append(response.Approved, person(p, accessv1.Origin_ORIGIN_APPROVED))
+		response.Approved = append(response.Approved, person(p, granted(p)))
 	}
 	for _, p := range blocked {
 		add(p.Platform, false)
@@ -197,7 +205,7 @@ func (s *service) Add(ctx context.Context, request *accessv1.PersonRequest) (*ac
 		if err != nil {
 			return nil, invalid(err)
 		}
-		return &accessv1.PersonResponse{Person: person(added, accessv1.Origin_ORIGIN_APPROVED)}, nil
+		return &accessv1.PersonResponse{Person: person(added, granted(added))}, nil
 	})
 }
 
@@ -212,7 +220,12 @@ func (s *service) Revoke(ctx context.Context, request *accessv1.PersonRequest) (
 		if err != nil {
 			return nil, invalid(err)
 		}
-		return &accessv1.RevokeResponse{Person: person(revoked.Person, accessv1.Origin_ORIGIN_APPROVED), Settings: revoked.Settings,
+		// A user removed only from the allowlist settings has no stored approval, so no approval time either.
+		origin := granted(revoked.Person)
+		if revoked.Person.At.IsZero() {
+			origin = accessv1.Origin_ORIGIN_LISTED
+		}
+		return &accessv1.RevokeResponse{Person: person(revoked.Person, origin), Settings: revoked.Settings,
 			Still: revoked.Still}, nil
 	})
 }

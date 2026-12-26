@@ -96,7 +96,7 @@ message Item {
   string question = 12;
   // Sentence about why the item is never deleted or is missing on disk, and what the next run does with it. Empty otherwise.
   string note = 13;
-  // Size and age in words, such as "1.2 MB, 3 days old".
+  // Size and age in words, such as "1.2 MB, 3 days old", or "8 bytes, less than a day old" for a path tracked within the last day.
   string about = 14;
   // When the path was first tracked.
   google.protobuf.Timestamp tracked = 15;

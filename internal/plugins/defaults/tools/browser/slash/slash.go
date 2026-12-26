@@ -37,7 +37,7 @@ type commands struct {
 func Register(registry *slash.Registry, verbs *browserserver.Verbs) {
 	c := commands{verbs: verbs}
 	registry.Register(slash.Commands{{Name: "browser", Usage: usage, Help: "Connect the agent to your own browser", LocalOnly: true,
-		Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("browser"), Run: c.run}})
+		Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("browser"), Shows: []string{"status", "services"}, Run: c.run}})
 }
 
 // run answers /browser: where the agent's browser stands when bare, or what its verb says.

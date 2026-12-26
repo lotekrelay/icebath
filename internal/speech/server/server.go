@@ -506,8 +506,10 @@ func setup(job *speech.Job, given speech.Setup) *speechv1.Setup {
 
 // offered populates a service row with its resolved status and metadata, removing credentials from its problem text.
 func offered(row *speechv1.Service, profile, title, about string, local bool, standing speech.Standing, inUse bool) {
+	// A service the profile picks is in use only once it can run, so a pick that is not installed reads as such and never as in use.
+	inUse = inUse && standing.Hindrance == nil
 	state := standing.State
-	if inUse && standing.Hindrance == nil {
+	if inUse {
 		state = speech.InUse
 	}
 	row.Title, row.About, row.Local, row.Ready, row.Missing = title, about, local, standing.Hindrance == nil, clean(profile, standing.Missing)
@@ -625,11 +627,18 @@ func (s *service) engines(cfg *config.Config, reply *speechv1.ServicesReply) {
 		reply.Waking = automatic.Name
 	}
 	used, _ := s.speech.WakeEngine(cfg, cfg.GetString(speechconfig.WakeProvider), model)
+	listening := cfg.GetBool(speechconfig.WakeEnabled)
 	for _, st := range s.speech.EngineStandings(cfg) {
 		e := st.Engine
-		row := &speechv1.WakeEngine{Name: e.Name, Title: e.Title, About: e.About, State: st.State, Cause: clean(cfg.Profile(), st.Cause),
+		// The wake word listens with the engine it picks only while it is on and the engine can run.
+		inUse := listening && e.Name == used.Name && st.Ready
+		state := st.State
+		if inUse {
+			state = speech.InUse
+		}
+		row := &speechv1.WakeEngine{Name: e.Name, Title: e.Title, About: e.About, State: state, Cause: clean(cfg.Profile(), st.Cause),
 			Fix: st.Fix, Supported: st.Supported, Installed: st.Installed, Keyed: st.Keyed, ModelNeeded: st.ModelNeeded, Model: st.Model,
-			KeyEnv: e.KeyEnv, KeyLink: e.KeyLink, ModelSetting: e.Model, Fetches: e.Fetch != nil, Extra: e.Extra, InUse: e.Name == used.Name,
+			KeyEnv: e.KeyEnv, KeyLink: e.KeyLink, ModelSetting: e.Model, Fetches: e.Fetch != nil, Extra: e.Extra, InUse: inUse,
 			Open: e.Open, Ready: st.Ready, Aliases: e.Aliases}
 		if _, ok := cfg.Section(speech.Key(speechconfig.Wake, e.Name)); ok {
 			row.Section = speech.Key(speechconfig.Wake, e.Name)
@@ -663,7 +672,11 @@ func (s *service) detail(job *speech.Job, row *speechv1.Service, given speech.Se
 			held = field.DefaultValue()
 		}
 		described := &configv1.Setting{Key: field.Key, Title: field.Title, Description: field.About, Help: field.Help, Kind: named[field.Kind()],
-			Empty: field.Empty, Counts: field.Counts, Bounds: field.Takes(), Need: field.Need, Shown: field.Say(held)}
+			Empty: field.Empty, Counts: field.Counts, Bounds: field.Takes(), Need: field.Need, Zero: field.NoValue(), Shown: field.Say(held)}
+		// A field with no value takes the no-value words, the same words that ConfigService shows for a setting.
+		if strings.TrimSpace(described.Shown) == "" {
+			described.Shown = field.NoValue()
+		}
 		if field.Options != nil {
 			for _, option := range field.Options() {
 				described.Options = append(described.Options, &configv1.Option{Value: option.Value, Title: option.Title, Description: option.About})

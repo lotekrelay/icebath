@@ -119,7 +119,8 @@ func (s *Store) Settings(ctx context.Context, room string) (Settings, error) {
 	return saved, err
 }
 
-// SaveSettings writes a room.context_set system event under event, resolving nil routing/lead from prior state.
+// SaveSettings writes a room.context_set event under event, authored by the maker ctx names (Changing), resolving nil routing/lead from
+// prior state.
 // Replays return the original event and true when the resolved record matches, or ErrEventTaken otherwise.
 func (s *Store) SaveSettings(ctx context.Context, binding Binding, event, purpose, notes string, routing, lead *string,
 	seated []string) (Settings, Event, bool, error) {
@@ -134,6 +135,10 @@ func (s *Store) SaveSettings(ctx context.Context, binding Binding, event, purpos
 		return Settings{}, Event{}, false, refuse(causeInvalid, "Room settings require a 1-based host epoch.")
 	}
 	if err := exact(binding.Authority, "host icebath id"); err != nil {
+		return Settings{}, Event{}, false, err
+	}
+	by, err := changer(ctx)
+	if err != nil {
 		return Settings{}, Event{}, false, err
 	}
 	binding.Room = room
@@ -172,7 +177,7 @@ func (s *Store) SaveSettings(ctx context.Context, binding Binding, event, purpos
 				return refuse(causeInvalid, "Lead must be an active member of this room.")
 			}
 		}
-		written, replayed, err = t.append(ctx, Draft{Binding: binding, ID: event, Payload: record}, system())
+		written, replayed, err = t.append(ctx, Draft{Binding: binding, ID: event, Payload: record}, by)
 		saved = record
 		return err
 	})

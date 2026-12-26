@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -24,21 +25,28 @@ func Automating(loops *Loops) Automations {
 // Stores returns no stores, because this registrant only describes automations.
 func (Automations) Stores() map[string]sessions.Store { return nil }
 
-// Automations returns the loop and heartbeat session carries, loop first. An entry an earlier session in the compression lineage still
-// holds, because its wakeup is running, counts as the session's own. A loops file that cannot be read leaves the snapshot without
-// loops rather than without its goal; /loop status and the loop actions report that error.
-func (a Automations) Automations(ctx context.Context, cfg *config.Config, session string) ([]sessions.Automation, error) {
+// Automations returns the active loop and heartbeat for session (loop first) along with the last modification timestamp, including
+// removals. Entries still held by an earlier session in the compression lineage while a wakeup runs count as belonging to session. If
+// loops.json cannot be read, Automations returns an empty slice so the snapshot still reports the session goal, while status and control
+// calls surface the read error.
+func (a Automations) Automations(ctx context.Context, cfg *config.Config, session string) ([]sessions.Automation, time.Time, error) {
 	sets, err := a.loops.storeOf(cfg).Load()
 	if err != nil {
 		log.Warn().Str("session", session).Err(err).Msg("Could not read loops for the session controls")
-		return nil, nil
+		return nil, time.Time{}, nil
 	}
 	if len(sets) == 0 {
-		return nil, nil
+		return nil, time.Time{}, nil
 	}
 	held, found, err := a.loops.viewed(ctx, cfg, session)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
+	}
+	changed := time.Time{}
+	for _, id := range []string{session, held.loop, held.beat} {
+		if set := sets[id]; id != "" && set != nil && set.Changed.After(changed) {
+			changed = set.Changed
+		}
 	}
 	used := usedAt(found)
 	var out []sessions.Automation
@@ -48,33 +56,30 @@ func (a Automations) Automations(ctx context.Context, cfg *config.Config, sessio
 		out = append(out, sessions.Automation{Kind: KindLoop, Prompt: loop.Prompt, Status: loop.Status, Cadence: loop.cadence(),
 			Interval: loop.Interval, Runs: loop.Fired, Times: times, Until: loop.Until, Created: loop.Created,
 			Last: loop.Last, Next: entry.Next(), Reason: loop.Reason, Running: loop.Awaiting, Deferred: entry.Deferred,
-			Actions: []string{verbPause, verbResume, verbStop}, Mode: loop.Mode, Delay: loop.Delay, Budget: budget, Quiet: loop.Quiet})
+			Actions: controlsOf(loop.Status), Mode: loop.Mode, Delay: loop.Delay, Budget: budget, Quiet: loop.Quiet})
 	}
 	if beat := held.set.Heartbeat; beat != nil {
 		entry := a.loops.entriesOf(ctx, held.at(KindHeartbeat, session), found.GetTitle(), &Set{Heartbeat: beat}, used)[0]
 		out = append(out, sessions.Automation{Kind: KindHeartbeat, Prompt: beat.Prompt, Status: beat.Status,
 			Cadence: beat.cadence(), Interval: beat.Interval, Runs: beat.Count, Created: beat.Created,
 			Last: beat.Last, Next: entry.Next(), Reason: beat.Reason, Running: beat.Awaiting, Deferred: entry.Deferred,
-			// The heartbeat names its stop "clear"; Automate also takes stop, cancel, and off.
-			Actions: []string{verbPause, verbResume, "clear"},
+			Actions: controlsOf(beat.Status),
 			// A heartbeat waits its interval of inactivity and delivers only its final reply.
 			Delay: beat.Interval, Quiet: true})
 	}
-	return out, nil
+	return out, changed, nil
 }
 
-// Automate pauses, resumes, or stops the loop or heartbeat of session. It returns sessions.ErrNoAutomation for any other kind.
+// Automate pauses, resumes, stops, or removes the loop or heartbeat of session. It returns sessions.ErrNoAutomation for any other
+// kind.
 func (a Automations) Automate(ctx context.Context, cfg *config.Config, session, kind, action string) (string, error) {
 	if kind != KindLoop && kind != KindHeartbeat {
 		return "", sessions.ErrNoAutomation
 	}
 	verb := control(action)
 	if strings.TrimSpace(action) == "" || verb == "" || verb == verbStatus || verb == verbHelp {
-		stop := verbStop
-		if kind == KindHeartbeat {
-			stop = "clear"
-		}
-		return "", fmt.Errorf("The control action %s.%s is not known. Use %s.pause, %s.resume, or %s.%s.", kind, action, kind, kind, kind, stop)
+		return "", fmt.Errorf("The control action %s.%s is not known. Use %s.pause, %s.resume, %s.stop, or %s.remove.", kind, action, kind,
+			kind, kind, kind)
 	}
 	return a.loops.Control(ctx, cfg, session, kind, verb)
 }

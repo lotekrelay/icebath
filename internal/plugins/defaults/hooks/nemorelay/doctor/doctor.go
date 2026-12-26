@@ -10,6 +10,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/doctor"
 	"github.com/lotekrelay/icebath/v2/internal/packages"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/nemorelay/bridge"
+	nemorelayconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/nemorelay/config"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/nemorelay/runtimes"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
@@ -52,26 +53,26 @@ func (c checks) runtime(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 	switch standing {
 	case packages.Unsupported:
 		return []doctor.Finding{{Status: doctor.Fail, Text: "NeMo Relay is enabled but unsupported on this computer", Detail: unsupported,
-			Fix: "Disable it with /nemorelay off.", Key: "unsupported"}}, nil
+			Fix: "Run /nemorelay off to disable NeMo Relay for this profile.", Key: "unsupported"}}, nil
 	case packages.Absent:
 		return []doctor.Finding{{Status: doctor.Fail, Text: "NeMo Relay is enabled, but its runtime is not installed", Key: "missing",
-			Fix: "Install the runtime with /nemorelay on.", Repair: install}}, nil
+			Fix: "Run /doctor fix or /nemorelay on to install the runtime.", Repair: install}}, nil
 	case packages.Broken:
 		return []doctor.Finding{{Status: doctor.Fail, Text: "NeMo Relay runtime is installed but broken", Key: "broken",
-			Fix: "Reinstall it with /nemorelay reinstall.", Repair: reinstall}}, nil
+			Fix: "Run /doctor fix or /nemorelay reinstall to reinstall the runtime.", Repair: reinstall}}, nil
 	case packages.Outdated:
 		return []doctor.Finding{{Status: doctor.Warn, Text: "NeMo Relay runtime was installed with older pinned dependencies",
-			Key: "outdated", Fix: "Reinstall it with /nemorelay reinstall to update it to the pinned version.", Repair: reinstall}}, nil
+			Key: "outdated", Fix: "Run /doctor fix or /nemorelay reinstall to reinstall the runtime at the pinned version.", Repair: reinstall}}, nil
 	}
 	wrong, err := c.runtimes.Verify()
 	if err != nil {
 		return []doctor.Finding{{Status: doctor.Fail, Text: "Failed to verify NeMo Relay runtime files", Detail: doctor.Said(err),
-			Fix: "Reinstall it with /nemorelay reinstall.", Repair: reinstall, Key: "record"}}, nil
+			Fix: "Run /doctor fix or /nemorelay reinstall to reinstall the runtime.", Repair: reinstall, Key: "record"}}, nil
 	}
 	if len(wrong) > 0 {
 		return []doctor.Finding{{Status: doctor.Fail, Text: "NeMo Relay runtime files were modified after installation",
 			Detail: strings.Join(wrong, ", "), Key: "changed",
-			Fix: "Reinstall it with /nemorelay reinstall, and check who can write to its folder.", Repair: reinstall}}, nil
+			Fix: "Run /doctor fix or /nemorelay reinstall to reinstall the runtime, and check who can write to its folder.", Repair: reinstall}}, nil
 	}
 	return []doctor.Finding{{Status: doctor.Good, Text: "NeMo Relay runtime is installed at the pinned version"}}, nil
 }
@@ -96,7 +97,8 @@ func (c checks) host(ctx context.Context, cfg *config.Config) ([]doctor.Finding,
 		if err := h.Restart(ctx); err != nil {
 			standing = h.Standing()
 			return []doctor.Finding{{Status: doctor.Fail, Text: "NeMo Relay runtime failed to start", Detail: doctor.Said(err),
-				Fix: "Inspect logs with /nemorelay log, then run /nemorelay restart.", Repair: restart, Key: "start"}}, nil
+				Fix:    "Run /nemorelay log to inspect the error, then run /doctor fix or /nemorelay restart to restart the runtime.",
+				Repair: restart, Key: "start"}}, nil
 		}
 		standing = h.Standing()
 	}
@@ -104,21 +106,22 @@ func (c checks) host(ctx context.Context, cfg *config.Config) ([]doctor.Finding,
 	switch standing.Phase {
 	case runtimes.Broken:
 		out = append(out, doctor.Finding{Status: doctor.Fail, Text: "NeMo Relay runtime cannot start", Detail: standing.Why, Key: "broken",
-			Fix: "Resolve what the detail names, then run /nemorelay restart.", Repair: restart})
+			Fix: "Resolve the issue above, then run /doctor fix or /nemorelay restart to restart the runtime.", Repair: restart})
 	case runtimes.Waiting:
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "NeMo Relay runtime exited and is waiting to restart", Detail: standing.Why,
-			Key: "waiting", Fix: "Inspect logs with /nemorelay log. Sessions continue without Relay meanwhile.", Repair: restart})
+			Key: "waiting", Fix: "Run /nemorelay log to inspect the error, or run /doctor fix to restart the runtime now. Sessions continue without Relay meanwhile.",
+			Repair: restart})
 	case runtimes.Installing, runtimes.Starting:
 		out = append(out, doctor.Finding{Status: doctor.Note, Text: "NeMo Relay runtime is starting", Key: "starting"})
 	}
 	if standing.Counts.Exits >= 3 {
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: fmt.Sprintf("NeMo Relay runtime exited %d times since startup",
-			standing.Counts.Exits), Key: "exits", Fix: "Inspect logs with /nemorelay log to check for crashing plugins."})
+			standing.Counts.Exits), Key: "exits", Fix: "Run /nemorelay log to check for crashing plugins."})
 	}
 	if standing.Counts.Fallbacks > 0 {
 		out = append(out, doctor.Finding{Status: doctor.Note, Text: fmt.Sprintf("%s bypassed NeMo Relay since startup",
 			strs.Count(standing.Counts.Fallbacks, "call")), Key: "fallbacks",
-			Fix: "Run /nemorelay for details. Plugins that take longer than Plugin timeout are the usual cause."})
+			Fix: "Run /nemorelay status for details, or increase " + nemorelayconfig.PluginTimeout + " if plugins are timing out."})
 	}
 	if len(out) == 0 && standing.Phase == runtimes.Running {
 		out = append(out, doctor.Finding{Status: doctor.Good, Text: "NeMo Relay runtime is running",
@@ -144,15 +147,15 @@ func (c checks) plugins(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 				}
 				out = append(out, doctor.Finding{Status: doctor.Fail, Key: "refused:" + plugin.Name,
 					Text: "NeMo Relay loaded disabled plugin " + plugin.Name + ", so its runtime is inactive", Detail: from,
-					Fix: "Remove " + plugin.Name + " from " + strs.Filled(from, file) + ", or re-enable it with /nemorelay run " +
-						plugin.Name + ", then run /nemorelay restart."})
+					Fix: "Remove " + plugin.Name + " from " + strs.Filled(from, file) + ", or run /nemorelay run " + plugin.Name +
+						" to re-enable it, then run /nemorelay restart."})
 			}
 			return out, nil
 		}
 		if standing.Stale {
 			out = append(out, doctor.Finding{Status: doctor.Note, Key: "stale",
 				Text: "The plugins file or the plugins disabled for this profile changed since NeMo Relay started",
-				Fix:  "Run /nemorelay restart to apply them.",
+				Fix:  "Run /doctor fix or /nemorelay restart to apply the updated plugin configuration.",
 				Repair: func(ctx context.Context) (string, error) {
 					if err := h.Restart(ctx); err != nil {
 						return "", err
@@ -163,12 +166,13 @@ func (c checks) plugins(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 	}
 	if !fsx.IsFile(file) {
 		out = append(out, doctor.Finding{Status: doctor.Note, Text: "No plugins file was found, so no plugins run",
-			Detail: file, Key: "file", Fix: "Create the plugins file at " + file + ", or point Plugins file in NeMo Relay settings at another one."})
+			Detail: file, Key: "file", Fix: "Create the plugins file at " + file + ", or set " + nemorelayconfig.PluginsFile +
+				" to an existing plugins file."})
 	}
 	validated, err := c.runtimes.Validate(ctx, cfg, nil)
 	if err != nil {
 		return append(out, doctor.Finding{Status: doctor.Fail, Text: "Failed to validate NeMo Relay plugins", Detail: doctor.Said(err), Key: "read",
-			Fix: "Inspect logs with /nemorelay log, fix the plugins file at " + file + ", then run /nemorelay restart."}), nil
+			Fix: "Run /nemorelay log to inspect the error, fix the plugins file at " + file + ", then run /nemorelay restart."}), nil
 	}
 	for _, diagnostic := range validated.Report.Config.Diagnostics {
 		status := doctor.Warn
@@ -181,14 +185,15 @@ func (c checks) plugins(ctx context.Context, cfg *config.Config) ([]doctor.Findi
 		where := strings.Trim(diagnostic.Component+" "+diagnostic.Field, " ")
 		out = append(out, doctor.Finding{Status: status, Text: "Invalid NeMo Relay plugins configuration", Detail: strings.Trim(where+": "+
 			diagnostic.Message, ": "), Key: diagnostic.Code + ":" + where,
-			Fix: "Fix the plugins file at " + file + ", then check it with /nemorelay plugins."})
+			Fix: "Fix the plugins file at " + file + ", then run /nemorelay plugins to re-validate it."})
 	}
 	for _, plugin := range validated.Plugins {
 		if plugin.State != bridge.HeldFailed {
 			continue
 		}
 		out = append(out, doctor.Finding{Status: doctor.Fail, Text: "NeMo Relay plugin failed to load", Detail: plugin.Name + ": " + plugin.Failure,
-			Key: "plugin:" + plugin.Name, Fix: "Install the plugin's dependencies, or disable it with /nemorelay keep " + plugin.Name + "."})
+			Key: "plugin:" + plugin.Name, Fix: "Install the plugin's dependencies, or run /nemorelay keep " + plugin.Name +
+				" to disable it for this profile."})
 	}
 	if h := c.runtimes.Of(cfg); h != nil {
 		switch activated := h.Standing().Plugins; activated.State {

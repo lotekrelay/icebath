@@ -78,6 +78,22 @@ func Register(registry *gateway.Registry, host *terminal.Terminal) {
 			key, _ := credentials(cfg.GetString(buzzconfig.Credentials))
 			return key != ""
 		},
+		Requires: []string{buzzconfig.RelayURL},
+		Lacks: func(cfg *config.Config) string {
+			relay := strings.TrimSpace(cfg.GetString(buzzconfig.RelayURL)) != ""
+			hasKey := strings.TrimSpace(cfg.GetString(buzzconfig.PrivateKey)) != ""
+			if !hasKey {
+				key, _ := credentials(cfg.GetString(buzzconfig.Credentials))
+				hasKey = key != ""
+			}
+			switch {
+			case !relay && !hasKey:
+				return "Buzz needs Relay and either a Private key or a readable Credentials file filled in under Buzz settings before it can connect."
+			case relay && !hasKey:
+				return "Buzz needs a Private key or a readable Credentials file filled in under Buzz settings before it can connect."
+			}
+			return ""
+		},
 		Connect: func(ctx context.Context, link *gateway.Link) (gateway.Connection, error) {
 			return connect(ctx, link, host)
 		},

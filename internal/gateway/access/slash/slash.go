@@ -39,7 +39,7 @@ func Register(host *slash.Slash, cfg *config.Config, engine *access.Access, stor
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "pairing", UiAction: slash.OpenView("pairing"), Usage: strings.TrimPrefix(usage, "/pairing "), Help: "Approve, deny, add, revoke, or block chat app users",
-		Run: c.run}}
+		Run: c.run, Shows: []string{"list"}}}
 }
 
 // allowed resolves the target profile config and caller standing. Chat app calls require an
@@ -267,7 +267,16 @@ func (c commands) list(cfg *config.Config) (string, error) {
 		}
 		return lines
 	}
-	section("Allowed", on(approved))
+	var allowed []string
+	for i, line := range on(approved) {
+		if approved[i].Added {
+			line += ", added by ID"
+		} else {
+			line += ", approved from a pairing request"
+		}
+		allowed = append(allowed, line)
+	}
+	section("Allowed", allowed)
 	section("Listed in settings", listed)
 	section("Blocked", on(blocked))
 	return strings.TrimRight(b.String(), "\n"), nil

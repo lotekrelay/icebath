@@ -33,6 +33,7 @@ import (
 	toolsconfig "github.com/lotekrelay/icebath/v2/internal/tools/config"
 	"github.com/lotekrelay/icebath/v2/internal/tools/redact"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -304,13 +305,13 @@ func (s *Scheduler) due(ctx context.Context, cfg *config.Config, outside bool) (
 			if outside && !clocks.Misfired(job.NextRunAt, now, cfg.GetDuration(cronconfig.Misfire), job.Schedule.Recurring()) {
 				continue
 			}
-			// A one-time job past its grace runs late only when the job itself opts into catch-up, it came due during a dispatch hold
-			// whose end restarts its grace (dispatch.go), or a store outage held it (health.go). Otherwise it is retired as missed.
+			// A one-time job past its grace window runs late only if catch-up is enabled, a dispatch hold restarted its grace window
+			// (dispatch.go), or a store outage held it (health.go). Otherwise it is retired as missed.
 			if !outside && late && job.Schedule.Kind == KindOnce && (job.CatchUp == nil || !*job.CatchUp) &&
 				now.Sub(graceStart(store.dir, job.NextRunAt, allowed)) > allowed && !s.covered(cfg, job.NextRunAt, allowed) {
 				job.Fired = job.NextRunAt
 				job.State, job.NextRunAt, job.LastRunAt, job.LastStatus = Completed, time.Time{}, now, statusMissed
-				job.LastError = keptError(cfg, missedError(job.Fired, allowed))
+				job.LastError = keptError(cfg, missedError(lang.Of(ctx), job.Fired, allowed))
 				retired = append(retired, job)
 				continue
 			}
@@ -341,7 +342,7 @@ func (s *Scheduler) due(ctx context.Context, cfg *config.Config, outside bool) (
 				skipped++
 				count, capped := slots(job.Schedule, job.Fired, now, jobZone(job, loc))
 				lapsed = append(lapsed, lapse{job: job.clone(), first: job.Fired, count: count, capped: capped, detail: "Skipped because " +
-					"icebath was not starting jobs when they came due, and catch-up is off for this job. Next run " + nextWords(job.NextRunAt) + "."})
+					"icebath was not starting jobs when they came due, and catch-up is off for this job. Next run " + nextWords(lang.Of(ctx), job.NextRunAt) + "."})
 				// No run serves a skipped instant, so the job does not show it as fired and waiting to be booked (gate.go).
 				job.Fired = prior
 				continue
@@ -378,7 +379,7 @@ func (s *Scheduler) due(ctx context.Context, cfg *config.Config, outside bool) (
 		s.raise(cfg)
 	}
 	for _, job := range retired {
-		s.retired(cfg, store, job)
+		s.retired(ctx, cfg, store, job)
 	}
 	// Record pulse metrics only after job state updates are persisted.
 	for range skipped {
@@ -436,16 +437,18 @@ type lapse struct {
 }
 
 // nextWords formats a job's next run for a missed-run note.
-func nextWords(next time.Time) string {
+func nextWords(said *lang.Language, next time.Time) string {
 	if next.IsZero() {
 		return "not scheduled"
 	}
-	return "at " + next.Local().Format("Mon 2 Jan 15:04")
+	if said == nil {
+		said = lang.English()
+	}
+	return "at " + said.When(next.Local())
 }
 
-// fired starts the run of a job whose due instant was just advanced and reports whether it started. An instant the run cannot serve is
-// never dropped silently: an overlap with the job's run still in progress is recorded as missed, and a run lock that cannot be taken hands
-// the instant back.
+// fired starts a job whose due time was just advanced and reports whether it started. Overlaps are recorded as missed, and lock failures
+// return the scheduled slot to the job.
 func (s *Scheduler) fired(ctx context.Context, cfg *config.Config, job *Job) bool {
 	err := s.launch(cfg, job.ID, fire{at: job.Fired})
 	switch {
@@ -482,31 +485,34 @@ func (s *Scheduler) overlapped(ctx context.Context, cfg *config.Config, id, titl
 }
 
 // missedError explains why a one-time job due at due was retired without running.
-func missedError(due time.Time, allowed time.Duration) string {
+func missedError(said *lang.Language, due time.Time, allowed time.Duration) string {
+	if said == nil {
+		said = lang.English()
+	}
 	return fmt.Sprintf("This one-time job was due at %s and did not run within its %s grace window, because icebath was not running or "+
 		"not starting jobs then. It was retired without running. Resume it with a new time, or run it now, to schedule it again.",
-		due.Local().Format("Mon 2 Jan 15:04"), strs.Span(allowed))
+		said.When(due.Local()), strs.Span(allowed))
 }
 
 // retired records a one-time job retired past its grace window: a missed row in the run ledger and a saved output explaining it, so the
 // job does not just vanish.
-func (s *Scheduler) retired(cfg *config.Config, store *Store, job *Job) {
+func (s *Scheduler) retired(ctx context.Context, cfg *config.Config, store *Store, job *Job) {
+	said := lang.Of(ctx)
 	log.Info().Str("profile", cfg.Profile()).Str("job", job.ID).Time("due", job.Fired).Msg("One-time job missed its grace window and was retired")
 	s.pulse.lateRun(cfg.Profile(), false)
 	if err := s.host.Missed(cfg, Source, job.ID, job.Title(), 1, job.Fired, "One-time run past its grace window, and catch-up is off for this job."); err != nil {
 		log.Warn().Str("job", job.ID).Err(err).Msg("Failed to record missed scheduled run in ledger")
 	}
-	text := fmt.Sprintf("# %s\n\nRetired without running at %s.\n\n%s\n", strs.Line(job.Title()), job.LastRunAt.Format("Mon Jan 2 15:04 MST"),
-		missedError(job.Fired, grace(job, cfg.GetDuration(cronconfig.Grace), jobZone(job, zone(cfg)))))
+	text := fmt.Sprintf("# %s\n\nRetired without running at %s.\n\n%s\n", strs.Line(job.Title()), said.When(job.LastRunAt)+" "+job.LastRunAt.Format("MST"),
+		missedError(said, job.Fired, grace(job, cfg.GetDuration(cronconfig.Grace), jobZone(job, zone(cfg)))))
 	if _, err := store.keep(job, job.LastRunAt, text, cfg.GetInt(cronconfig.Outputs)); err != nil {
 		log.Warn().Str("job", job.ID).Err(err).Msg("Failed to save the missed run note")
 	}
 	s.changed(cfg)
 }
 
-// exhaust gives a runnable recurring job without a next run its next occurrence after now, or completes it when its schedule has none
-// left, such as a cron expression whose years have passed, so the job never stays scheduled without running. It reports whether it
-// changed the job.
+// exhaust computes the next occurrence for a runnable recurring job with no NextRunAt, or marks it completed if its schedule has no future
+// dates left. Returns true if the job changed.
 func exhaust(job *Job, now time.Time, loc *time.Location) bool {
 	if !job.Runnable() || !job.Schedule.Recurring() || !job.NextRunAt.IsZero() {
 		return false

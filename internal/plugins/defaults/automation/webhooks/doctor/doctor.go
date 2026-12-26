@@ -6,6 +6,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/doctor"
+	webhooksconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/webhooks/config"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/webhooks/server"
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/pkg/hooksig"
@@ -42,7 +43,7 @@ func (c checks) declared(ctx context.Context, cfg *config.Config) ([]doctor.Find
 			reads++
 			continue
 		}
-		fix := "Fix " + hook.Setting + " under Webhooks, Declared routes in /settings. Events are rejected until fixed."
+		fix := "Fix the setting " + hook.Setting + ". Events are rejected until it is fixed."
 		if hook.Managed != "" {
 			fix = "Managed by administrator: " + hook.Problem
 		}
@@ -165,10 +166,10 @@ func (c checks) listener(ctx context.Context, cfg *config.Config) ([]doctor.Find
 	switch {
 	case !listener.GetEnabled():
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "This profile has webhooks, but the listener is disabled",
-			Fix: "Turn on Receive under Webhooks, Listener in /settings to receive events.", Key: "off"})
+			Fix: "Turn on " + webhooksconfig.Enabled + " to receive events.", Key: "off"})
 	case !listener.GetListening():
 		out = append(out, doctor.Finding{Status: doctor.Fail, Text: "The webhook listener could not start", Detail: listener.GetProblem(),
-			Fix: "Check Address under Webhooks, Listener in /settings and make sure its port is free.", Key: "deaf"})
+			Fix: "Check " + webhooksconfig.Address + " and make sure its port is free.", Key: "deaf"})
 	case !listener.GetServed():
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "No service is processing this profile's webhook events",
 			Fix: "Start icebath to process this profile's webhook events.", Key: "unserved"})

@@ -181,6 +181,7 @@ var states = sync.OnceValue(func() map[packages.Standing]packagesv1.State {
 		packages.Outdated:    packagesv1.State_STATE_OUTDATED,
 		packages.Broken:      packagesv1.State_STATE_BROKEN,
 		packages.Unsupported: packagesv1.State_STATE_UNSUPPORTED,
+		packages.FromSystem:  packagesv1.State_STATE_SYSTEM,
 	}
 })
 
@@ -206,7 +207,7 @@ func programOf(cfg *config.Config, p packages.Program) *packagesv1.Program {
 	program := &packagesv1.Program{Name: p.Name, Title: p.Title, About: p.About, Feature: p.Feature, State: states()[p.Standing],
 		Unsupported: p.Unsupported, Python: p.Python, Version: p.Version, Pinned: p.Pinned, Build: p.Build, Optional: p.Optional,
 		Default: p.Default, Removed: p.Removed, NeededBy: p.NeededBy, Used: p.Used, Shared: p.Shared, Updated: p.Updated,
-		Provided: p.Provided, Section: Section(cfg, p), Kept: p.Kept, Size: p.Size, Note: Note(p)}
+		Provided: p.Provided, Section: Section(cfg, p), Kept: p.Kept, Size: p.Size, Note: Note(p), System: p.System}
 	for _, action := range Actions(p) {
 		program.Actions = append(program.Actions, &packagesv1.Action{Verb: action.Verb, About: action.About, Confirm: action.Confirm})
 	}
@@ -364,6 +365,7 @@ var verdicts = sync.OnceValue(func() map[packages.Verdict]packagesv1.Verdict {
 		packages.VerifiedUnsupported: packagesv1.Verdict_VERDICT_UNSUPPORTED,
 		packages.VerifiedProvided:    packagesv1.Verdict_VERDICT_PROVIDED,
 		packages.VerifiedStaged:      packagesv1.Verdict_VERDICT_STAGED,
+		packages.VerifiedSystem:      packagesv1.Verdict_VERDICT_SYSTEM,
 	}
 })
 

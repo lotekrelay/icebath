@@ -40,8 +40,9 @@ service WorktreeService {
     option idempotency_level = IDEMPOTENT;
   }
   // Creates an isolated git worktree on a dedicated branch, owned by a session when the request names one. A directory outside a git
-  // repository is refused with FailedPrecondition. A request sent again with the same request_id gets the first answer and does nothing
-  // twice.
+  // repository is refused with FailedPrecondition. When the worktree cannot be made, for example because the repository has no commit
+  // yet, the call fails with FailedPrecondition and says why, and nothing is left in the repository. A request sent again with the same
+  // request_id gets the first answer and does nothing twice.
   rpc Create(CreateRequest) returns (CreateResponse) {
     option (icebath.options.v1.call) = CALL_CLASS_LONG;
     option idempotency_level = IDEMPOTENT;
@@ -364,9 +365,9 @@ message CreateRequest {
 message CreateResponse {
   // Repository root path.
   string repo = 1;
-  // Created worktree, or unset if creation failed.
+  // Created worktree.
   Tree tree = 2;
-  // What happened, one sentence a line: where the worktree is, its branch, and what it branched from, or why it was not made.
+  // What happened, one sentence a line: where the worktree is, its branch, and what it branched from.
   repeated string lines = 3;
 }
 

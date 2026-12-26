@@ -13,6 +13,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/pausing"
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/server"
 	"github.com/lotekrelay/icebath/v2/internal/provider"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -95,7 +96,7 @@ func (c checks) pins(ctx context.Context, cfg *config.Config) ([]doctor.Finding,
 		}
 		if job.State == server.Paused && !job.ResumeAt.IsZero() {
 			out = append(out, doctor.Finding{Status: doctor.Note, Text: "Job " + title + " is paused until " +
-				job.ResumeAt.Local().Format(time.DateTime), Detail: "It resumes automatically then, and missed runs follow its catch-up setting.",
+				lang.Of(ctx).When(job.ResumeAt.Local()), Detail: "It resumes automatically then, and missed runs follow its catch-up setting.",
 				Key: "until:" + id})
 		}
 	}
@@ -109,7 +110,7 @@ func (c checks) pins(ctx context.Context, cfg *config.Config) ([]doctor.Finding,
 }
 
 // holds reports active provider rate-limit delays and pending model-unreachable retries.
-func (c checks) holds(_ context.Context, cfg *config.Config) ([]doctor.Finding, error) {
+func (c checks) holds(ctx context.Context, cfg *config.Config) ([]doctor.Finding, error) {
 	jobs, err := c.scheduler.List(cfg)
 	if err != nil {
 		return nil, err
@@ -124,7 +125,7 @@ func (c checks) holds(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 		}
 		name := h.Provider
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: name + " rate limit is delaying " + strs.Count(len(held), "job") + " until " +
-			h.Until.Local().Format(time.DateTime), Detail: strs.Line(h.Error), Key: "held:" + name,
+			lang.Of(ctx).When(h.Until.Local()), Detail: strs.Line(h.Error), Key: "held:" + name,
 			Fix: "Runs wait until the limit clears and follow each job's catch-up setting. Lift the delay to run them sooner.",
 			Repair: func(ctx context.Context) (string, error) {
 				if _, err := c.scheduler.Lift(ctx, cfg, name); err != nil {
@@ -136,14 +137,14 @@ func (c checks) holds(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 	for _, job := range jobs {
 		if job.Retry != nil {
 			out = append(out, doctor.Finding{Status: doctor.Note, Text: "Job " + job.Title() + " could not reach its model",
-				Detail: job.Retry.Said(), Key: "retry:" + job.ID})
+				Detail: job.Retry.Said(lang.Of(ctx)), Key: "retry:" + job.ID})
 		}
 	}
 	return out, nil
 }
 
 // incidents reports open failure incidents for jobs in the profile.
-func (c checks) incidents(_ context.Context, cfg *config.Config) ([]doctor.Finding, error) {
+func (c checks) incidents(ctx context.Context, cfg *config.Config) ([]doctor.Finding, error) {
 	jobs, err := c.scheduler.List(cfg)
 	if err != nil {
 		return nil, err
@@ -156,7 +157,7 @@ func (c checks) incidents(_ context.Context, cfg *config.Config) ([]doctor.Findi
 	for _, i := range c.scheduler.Incidents(cfg).Of("", true) {
 		id := i.ID
 		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Job " + cmp.Or(names[i.Job], i.Job) + " is failing repeatedly",
-			Detail: strs.Count(i.Failures, "failure") + " since " + i.First.Local().Format(time.DateTime) + ": " + strs.Line(i.Error), Key: "open:" + id,
+			Detail: strs.Count(i.Failures, "failure") + " since " + lang.Of(ctx).When(i.First.Local()) + ": " + strs.Line(i.Error), Key: "open:" + id,
 			Fix: "Fix its prompt or settings with /cron edit " + i.Job + ", or pause it with /cron pause " + i.Job + ". Use /cron ack " + id +
 				" to silence alerts.",
 			Repair: func(ctx context.Context) (string, error) {
@@ -171,7 +172,7 @@ func (c checks) incidents(_ context.Context, cfg *config.Config) ([]doctor.Findi
 }
 
 // clock checks scheduler availability, recent polling errors, and external scheduler misfires.
-func (c checks) clock(_ context.Context, cfg *config.Config) ([]doctor.Finding, error) {
+func (c checks) clock(ctx context.Context, cfg *config.Config) ([]doctor.Finding, error) {
 	clock, why := c.scheduler.Clock(cfg)
 	if why != "" {
 		named := cfg.GetString(cronconfig.Scheduler)
@@ -184,7 +185,7 @@ func (c checks) clock(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 	var out []doctor.Finding
 	// Report the most recent scheduler poll failure. The next tick retries on its own.
 	if p := c.scheduler.Pulse(); p.Fault != "" {
-		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Scheduled job poll failed at " + p.FaultAt.Local().Format(time.DateTime),
+		out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Scheduled job poll failed at " + lang.Of(ctx).When(p.FaultAt.Local()),
 			Detail: strs.Full(p.Fault), Key: "fault",
 			Fix: "Check that cron/jobs.json in the profile folder is readable. The next check retries automatically."})
 	}
@@ -202,13 +203,13 @@ func (c checks) clock(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 	}
 	if driving := c.scheduler.Driving(cfg.Profile()); driving.Clock == clock.Name && driving.Failure == "" {
 		out = append(out, doctor.Finding{Status: doctor.Good, Text: "Scheduler " + clock.Name + " is active",
-			Detail: strs.Count(driving.Fired, "fire") + " since " + driving.Since.Format(time.DateTime)})
+			Detail: strs.Count(driving.Fired, "fire") + " since " + lang.Of(ctx).When(driving.Since.Local())})
 	}
 	return out, nil
 }
 
 // store verifies that the profile's scheduled jobs file is readable and the cron directory is writable.
-func (c checks) store(_ context.Context, cfg *config.Config) ([]doctor.Finding, error) {
+func (c checks) store(ctx context.Context, cfg *config.Config) ([]doctor.Finding, error) {
 	if _, err := c.scheduler.List(cfg); err != nil {
 		return []doctor.Finding{{Status: doctor.Fail, Text: "Cannot read scheduled jobs", Detail: doctor.Said(err),
 			Fix: "Repair or move cron/jobs.json in the profile folder. Jobs cannot run until this is resolved.", Key: "unread"}}, nil
@@ -219,7 +220,7 @@ func (c checks) store(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 		dir := filepath.Join(cfg.ProfileDir(cfg.Profile()), "cron")
 		detail := report.Error
 		if !report.Since.IsZero() {
-			detail += " The jobs file was last written " + report.Since.Local().Format(time.DateTime) + "."
+			detail += " The jobs file was last written " + lang.Of(ctx).When(report.Since.Local()) + "."
 		}
 		if record := c.scheduler.Degraded(cfg); record != nil && record.Skipped() > 0 {
 			detail += " " + strs.Count(record.Skipped(), "scheduled run") + " held so far."
@@ -238,8 +239,8 @@ func (c checks) store(_ context.Context, cfg *config.Config) ([]doctor.Finding, 
 
 // jobs validates each scheduled job in the profile for failures, held or late runs, missing scripts or folders, invalid time zones, and
 // overdue runs (server.Scheduler.Diagnose).
-func (c checks) jobs(_ context.Context, cfg *config.Config) ([]doctor.Finding, error) {
-	found, checked, err := c.scheduler.Diagnose(cfg)
+func (c checks) jobs(ctx context.Context, cfg *config.Config) ([]doctor.Finding, error) {
+	found, checked, err := c.scheduler.Diagnose(lang.Of(ctx), cfg)
 	if err != nil {
 		return nil, nil
 	}

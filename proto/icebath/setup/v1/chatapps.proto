@@ -43,7 +43,8 @@ message ChatApp {
   string status = 4;
   // The chat app is turned on in this profile.
   bool enabled = 5;
-  // Indicates that every credential the app needs to connect is set.
+  // Indicates that every credential the app needs to connect is set, or that it needs none. An app that still lacks one says so in
+  // missing, and links says whether turning it on gets it.
   bool ready = 6;
   // Default destination chat for scheduled results and notifications, or empty when none is set.
   string home = 7;
@@ -53,6 +54,12 @@ message ChatApp {
   string connection = 9;
   // Most recent connection failure, or empty.
   string problem = 10;
+  // What the app still lacks before it can connect and how to get it, in a sentence, such as a WeChat account to link by QR code or
+  // settings to fill in; empty when ready.
+  string missing = 11;
+  // Indicates that turning the app on gets what missing names by itself, such as by showing a QR code to scan or a code to sign in
+  // with, so the app can be turned on before anything is set.
+  bool links = 12;
 }
 
 // Catalog chat app that nothing turned on in this profile provides yet: not installed, or installed and turned off.

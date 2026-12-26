@@ -22,14 +22,14 @@ func (s *Service) Address(cfg *config.Config, name string) (string, string) {
 	public := strings.TrimRight(strings.TrimSpace(s.config.GetString(webhooksconfig.Public)), "/")
 	switch {
 	case !s.config.GetBool(webhooksconfig.Enabled):
-		return "http://" + reachable(s.wanted()) + path(cfg.Profile(), name), "The webhook listener is disabled, so external services cannot " +
-			"post events. Enable it under Webhooks in /settings."
+		return "http://" + reachable(s.wanted()) + path(cfg.Profile(), name), "The webhook listener is off, so external services cannot " +
+			"post events. Turn on " + webhooksconfig.Enabled + "."
 	case public == "":
 		return "http://" + reachable(s.wanted()) + path(cfg.Profile(), name), "External services cannot reach the local webhook listener. " +
-			"Set its public address under Webhooks in /settings to an https:// URL, such as a tunnel address."
+			"Set " + webhooksconfig.Public + " to an https:// URL that reaches it, such as a tunnel address."
 	case !strings.HasPrefix(strings.ToLower(public), "https://"):
-		return public + path(cfg.Profile(), name), "The webhook listener's public address must start with https://. Update it under " +
-			"Webhooks in /settings."
+		return public + path(cfg.Profile(), name), "The webhook listener's public address must start with https://. Set " +
+			webhooksconfig.Public + " to an https:// URL."
 	}
 	return public + path(cfg.Profile(), name), ""
 }

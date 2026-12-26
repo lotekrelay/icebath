@@ -212,7 +212,9 @@ type Runtime struct {
 	// Control protocol the server speaks.
 	Protocol int32 `protobuf:"varint,10,opt,name=protocol,proto3" json:"protocol,omitempty"`
 	// An update of this installation is in progress, which pauses starting anything.
-	UpdatePaused  bool `protobuf:"varint,11,opt,name=update_paused,json=updatePaused,proto3" json:"update_paused,omitempty"`
+	UpdatePaused bool `protobuf:"varint,11,opt,name=update_paused,json=updatePaused,proto3" json:"update_paused,omitempty"`
+	// The server runs in-process via Embed, including the icebath client running an embedded server when no background service is running.
+	Embedded      bool `protobuf:"varint,12,opt,name=embedded,proto3" json:"embedded,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -320,6 +322,13 @@ func (x *Runtime) GetProtocol() int32 {
 func (x *Runtime) GetUpdatePaused() bool {
 	if x != nil {
 		return x.UpdatePaused
+	}
+	return false
+}
+
+func (x *Runtime) GetEmbedded() bool {
+	if x != nil {
+		return x.Embedded
 	}
 	return false
 }
@@ -442,7 +451,9 @@ type ReportResponse struct {
 	Here bool `protobuf:"varint,10,opt,name=here,proto3" json:"here,omitempty"`
 	// The answering process runs elevated in Windows session 0, where a server it serves refuses the ordinary programs of the account.
 	WindowsServiceSession bool `protobuf:"varint,11,opt,name=windows_service_session,json=windowsServiceSession,proto3" json:"windows_service_session,omitempty"`
-	// The answering process is itself the server of the settings folder.
+	// The answering process is itself the server of the settings folder: the icebath program that serves it, or a program that hosts it
+	// with its embedded server. When false, observed says what serves the folder instead: its state is absent when nothing does, hosted
+	// when another program hosts it, and any other state for the folder's own icebath server.
 	Serving bool `protobuf:"varint,12,opt,name=serving,proto3" json:"serving,omitempty"`
 	// The system that declares the icebath service of this computer, such as NixOS or Home Manager, which icebath leaves installing,
 	// changing and removing it to. Empty when icebath manages the service.
@@ -1545,7 +1556,7 @@ const file_icebath_install_v1_install_proto_rawDesc = "" +
 	"\x05stale\x18\v \x01(\bR\x05stale\x12\x18\n" +
 	"\alingers\x18\f \x01(\bR\alingers\x12\x16\n" +
 	"\x06manual\x18\r \x01(\bR\x06manual\x12\x1c\n" +
-	"\targuments\x18\x0e \x03(\tR\targuments\"\xc8\x02\n" +
+	"\targuments\x18\x0e \x03(\tR\targuments\"\xe4\x02\n" +
 	"\aRuntime\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x1a\n" +
 	"\binstance\x18\x02 \x01(\tR\binstance\x12\x10\n" +
@@ -1560,7 +1571,8 @@ const file_icebath_install_v1_install_proto_rawDesc = "" +
 	"\x05since\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x12\x1a\n" +
 	"\bprotocol\x18\n" +
 	" \x01(\x05R\bprotocol\x12#\n" +
-	"\rupdate_paused\x18\v \x01(\bR\fupdatePaused\"4\n" +
+	"\rupdate_paused\x18\v \x01(\bR\fupdatePaused\x12\x1a\n" +
+	"\bembedded\x18\f \x01(\bR\bembedded\"4\n" +
 	"\x06Parked\x12\x18\n" +
 	"\aprofile\x18\x01 \x01(\tR\aprofile\x12\x10\n" +
 	"\x03why\x18\x02 \x01(\tR\x03why\"\x0f\n" +

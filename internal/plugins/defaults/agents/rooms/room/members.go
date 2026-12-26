@@ -109,6 +109,10 @@ func (s *Store) ReplaceMembers(ctx context.Context, binding Binding, event strin
 	if err != nil {
 		return Room{}, false, err
 	}
+	by, err := changer(ctx)
+	if err != nil {
+		return Room{}, false, err
+	}
 	binding.Room = room
 	var edited Room
 	var replayed bool
@@ -160,7 +164,7 @@ func (s *Store) ReplaceMembers(ctx context.Context, binding Binding, event strin
 			return err
 		}
 		draft := Draft{Binding: binding, ID: event, Payload: edit, After: latest, Fenced: true}
-		if _, _, err := t.append(ctx, draft, system()); err != nil {
+		if _, _, err := t.append(ctx, draft, by); err != nil {
 			return err
 		}
 		if _, err := t.ExecContext(ctx, `UPDATE rooms SET members = ?, revision = revision + 1 WHERE id = ?`, encoded, room); err != nil {

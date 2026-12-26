@@ -59,7 +59,7 @@ func (c checks) folders(_ context.Context, cfg *config.Config) ([]doctor.Finding
 		case !f.Present():
 			out = append(out, doctor.Finding{Status: doctor.Fail, Text: "Hook folder " + f.Base + " has a missing or non-executable command",
 				Detail: f.Folder.Command, Key: "command:" + key,
-				Fix: "Place the executable from HOOK.yaml in " + f.Dir + " and run chmod +x, or update command."})
+				Fix: "Place the executable from HOOK.yaml in " + f.Dir + " and make it executable, or update command."})
 		case f.Changed && !f.Unasked:
 			out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Hook folder " + f.Base + " changed since approval and will not run",
 				Detail: f.Dir, Key: "changed:" + key, Fix: "Review the changes to HOOK.yaml and its command, then approve it again with " +
@@ -115,9 +115,9 @@ func (c checks) inspected(_ context.Context, cfg *config.Config) ([]doctor.Findi
 		ran := runs[hooks.HookKey(spec)]
 		switch {
 		case !check.Runnable:
+			edit := hooks.Slash("edit", spec.Event, spec.Written, "--to", "<command>")
 			out = append(out, doctor.Finding{Status: doctor.Fail, Text: "Hook " + named(spec) + " cannot run", Key: "unrunnable:" + key,
-				Fix: "Make the script executable with chmod +x, or fix its path with " + hooks.Slash("edit", spec.Event, spec.Written, "--to",
-					"<command>") + "."})
+				Fix: check.Unrunnable + " To change the command, run " + edit + "."})
 		case !check.Allowed:
 			out = append(out, doctor.Finding{Status: doctor.Warn, Text: "Hook " + named(spec) + " is not approved and will not run",
 				Key: "unallowed:" + key, Fix: "Review what it does, then approve it with " + hooks.Slash("allow", spec.Event, spec.Written) + "."})
@@ -205,6 +205,10 @@ func (c checks) webhooks(ctx context.Context, cfg *config.Config) ([]doctor.Find
 		switch {
 		case err != nil:
 			out = append(out, doctor.Finding{Status: doctor.Fail, Text: "Webhook " + target.Label() + " failed to post", Detail: doctor.Said(err),
+				Key: "failed:" + target.Key, Fix: "Check its address with " + set("address", "<url>") + "."})
+		// A sample that never reached a receiver, because the address was refused or the connection failed, comes back with status 0.
+		case !tried.OK && tried.Status == 0:
+			out = append(out, doctor.Finding{Status: doctor.Fail, Text: "Webhook " + target.Label() + " failed to post", Detail: tried.Said,
 				Key: "failed:" + target.Key, Fix: "Check its address with " + set("address", "<url>") + "."})
 		case !tried.OK:
 			out = append(out, doctor.Finding{Status: doctor.Fail, Text: "Webhook " + target.Label() + " rejected the sample post",

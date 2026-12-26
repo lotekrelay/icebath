@@ -249,8 +249,8 @@ func (p *Proxy) keep() {
 			continue
 		}
 		if !p.ready(cfg, upstream) {
-			problems[profile] = fmt.Sprintf("The sign-in proxy of %s has no ready %s sign-in. Sign in to %s in /providers.", profile,
-				upstream.Title, p.label(upstream))
+			problems[profile] = fmt.Sprintf("The sign-in proxy for %s has no ready %s sign-in. %s", profile, upstream.Title,
+				SignIn(p.label(upstream)))
 		}
 	}
 	p.mu.Lock()
@@ -277,8 +277,13 @@ func (p *Proxy) chosen(cfg *config.Config) (Upstream, string) {
 	if upstream, ok := p.Upstream(name); ok {
 		return upstream, ""
 	}
-	return Upstream{}, fmt.Sprintf("The sign-in proxy of %s names the upstream %q, which this icebath does not offer. Choose another "+
-		"under Sign-in proxy in settings.", cfg.Profile(), name)
+	return Upstream{}, fmt.Sprintf("The sign-in proxy for %s is set to the upstream %q, which this icebath does not offer. "+
+		"Choose another upstream in %s.", cfg.Profile(), name, proxyconfig.Upstream)
+}
+
+// SignIn tells a person how to ready a sign-in for the sign-in proxy to the provider labelled label, in words that hold in any client.
+func SignIn(label string) string {
+	return "Sign in to " + label + " in this profile's providers."
 }
 
 // ready reports, without network access, whether the profile holds a sign-in the upstream can use.
@@ -306,7 +311,7 @@ func (p *Proxy) open(cfg *config.Config, upstream Upstream) string {
 	}
 	release, free, err := fsx.TryLock(lockPath(cfg))
 	if err != nil {
-		return fmt.Sprintf("The sign-in proxy of %s could not take its lock: %v.", profile, strings.TrimSuffix(err.Error(), "."))
+		return fmt.Sprintf("The sign-in proxy for %s could not take its lock: %v.", profile, strings.TrimSuffix(err.Error(), "."))
 	}
 	if !free {
 		// Another icebath process serves this profile's proxy.
@@ -315,8 +320,8 @@ func (p *Proxy) open(cfg *config.Config, upstream Upstream) string {
 	taken, err := net.Listen("tcp", address)
 	if err != nil {
 		release()
-		return fmt.Sprintf("The sign-in proxy of %s could not listen on %s: %s. Choose another Address under Sign-in proxy in settings.",
-			profile, written, strings.TrimSuffix(httpx.Unaddressed(err).Error(), "."))
+		return fmt.Sprintf("The sign-in proxy for %s could not listen on %s: %s. Choose another address in %s.", profile, written,
+			strings.TrimSuffix(httpx.Unaddressed(err).Error(), "."), proxyconfig.Address)
 	}
 	bound := taken.Addr().String()
 	g := guarding(address)
@@ -356,7 +361,7 @@ func (p *Proxy) open(cfg *config.Config, upstream Upstream) string {
 		owned := p.listening[profile] == opened
 		if owned {
 			delete(p.listening, profile)
-			p.problems[profile] = fmt.Sprintf("The sign-in proxy of %s stopped: %s.", profile,
+			p.problems[profile] = fmt.Sprintf("The sign-in proxy for %s stopped: %s.", profile,
 				strings.TrimSuffix(httpx.Unaddressed(err).Error(), "."))
 		}
 		p.mu.Unlock()
@@ -390,7 +395,7 @@ func (p *Proxy) router(cfg *config.Config, upstream Upstream) func(ctx context.C
 	return func(ctx context.Context) (provider.Route, error) {
 		route, ok := p.credentials.KindAuth(ctx, p.providers, cfg, upstream.Provider, upstream.Auth)
 		if !ok {
-			return provider.Route{}, fmt.Errorf("No %s sign-in is ready. Sign in to %s in /providers.", upstream.Title, p.label(upstream))
+			return provider.Route{}, fmt.Errorf("No %s sign-in is ready. %s", upstream.Title, SignIn(p.label(upstream)))
 		}
 		return route, nil
 	}

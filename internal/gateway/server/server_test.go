@@ -505,8 +505,10 @@ func TestTurnRefusesUnreadyPlatform(t *testing.T) {
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("Turn(on) err = %v, want CodeFailedPrecondition", err)
 	}
-	if !strings.Contains(err.Error(), "missing required settings") || !strings.Contains(err.Error(), "/settings gateway.kite") {
-		t.Errorf("Turn(on) err = %q, want missing required settings message naming the section", err.Error())
+	// The refusal answers an RPC a view calls, so it says what to do in words that hold in any client.
+	if !strings.Contains(err.Error(), "Kite is missing required settings. Fill them in under its settings before turning it on.") ||
+		strings.Contains(err.Error(), "/settings") {
+		t.Errorf("Turn(on) err = %q, want the missing required settings sentence without a slash command", err.Error())
 	}
 	if cfg.GetBool(gatewayconfig.Enabled("kite")) {
 		t.Error("Turn(on) changed Enabled despite Ready returning false")

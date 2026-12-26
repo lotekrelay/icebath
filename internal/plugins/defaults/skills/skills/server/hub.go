@@ -19,7 +19,7 @@ func line(l hub.Line) *skillsv1.Line {
 
 func hubSkill(m hub.Meta, installed map[string]bool) *skillsv1.HubSkill {
 	return &skillsv1.HubSkill{Name: m.Name, Description: m.Description, Source: m.Source, Identifier: m.Identifier, Trust: m.Trust, Label: m.Label(),
-		Tags: m.Tags, Details: hub.Details(m.Extra), Installed: installed[m.Identifier], Category: m.Category()}
+		Tags: m.Tags, Details: hub.Details(m.Extra), Installed: installed[m.Identifier], Category: m.Category(), Repo: m.Repo}
 }
 
 // Streams operation output lines to the client, recording the first send error.

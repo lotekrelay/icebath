@@ -31,12 +31,11 @@ func (r report) Sections(ctx context.Context, ask status.Ask) []status.Section {
 		if ask.Depth == status.Brief {
 			return nil
 		}
-		row.Notes = []string{"No other server is saved, so the clients of " + profile + " on this computer connect to this server. " +
-			"/server connect saves one."}
+		row.Notes = []string{"No other server is saved, so the clients of " + profile + " on this computer connect to this server."}
 	default:
 		row.Value = "Another server at " + remote.Address(saved)
-		row.Notes = []string{"The clients of " + profile + " on this computer send their work there. /server disconnect brings them back " +
-			"to this server."}
+		row.Notes = []string{"The clients of " + profile + " on this computer send their work there. Clearing the saved server brings " +
+			"them back to this server."}
 		if password, ok := remote.Password(saved); ok {
 			row.Rows = append(row.Rows, status.Row{Label: "Password", Secret: password})
 		}

@@ -4203,7 +4203,7 @@ type WakeEngine struct {
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
 	// Description
 	About string `protobuf:"bytes,3,opt,name=about,proto3" json:"about,omitempty"`
-	// Status label, such as "Ready", "Not installed", "Needs an access key" or "Needs a model file".
+	// Status label, such as "In use", "Ready", "Not installed", "Needs an access key" or "Needs a model file".
 	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
 	// Short clause saying why it cannot run, empty when it can
 	Cause string `protobuf:"bytes,5,opt,name=cause,proto3" json:"cause,omitempty"`
@@ -4229,7 +4229,8 @@ type WakeEngine struct {
 	Fetches bool `protobuf:"varint,15,opt,name=fetches,proto3" json:"fetches,omitempty"`
 	// Python package set InstallEngine installs for it, empty for a built-in engine
 	Extra string `protobuf:"bytes,16,opt,name=extra,proto3" json:"extra,omitempty"`
-	// The profile's wake word uses it
+	// The profile's wake word is on and listens with it: it is the engine the wake word picks and it can run. An engine the wake word
+	// picks that cannot run says why in state, cause and fix, and is never in use
 	InUse bool `protobuf:"varint,17,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"`
 	// It listens for any phrase without a trained model
 	Open bool `protobuf:"varint,18,opt,name=open,proto3" json:"open,omitempty"`
@@ -4444,7 +4445,8 @@ type Service struct {
 	State string `protobuf:"bytes,9,opt,name=state,proto3" json:"state,omitempty"`
 	// Active hindrance blocking execution, if any.
 	Hindrance *Hindrance `protobuf:"bytes,10,opt,name=hindrance,proto3" json:"hindrance,omitempty"`
-	// True if currently used by the profile.
+	// True when the profile uses the service now: it is the one the profile picks and it can run. A pick that cannot run says why in
+	// state and hindrance, and is never in use.
 	InUse bool `protobuf:"varint,11,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"`
 	// True for custom user programs. Editable config entries are populated in fields.
 	Program bool `protobuf:"varint,12,opt,name=program,proto3" json:"program,omitempty"`

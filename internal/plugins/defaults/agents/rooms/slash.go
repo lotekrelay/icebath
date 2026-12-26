@@ -24,7 +24,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			// sent through RoomsService.Command.
 			Who: []slash.Who{{Verbs: []string{"approve", "deny"}, Grant: coreserver.CanApprove,
 				Because: "answers a room member's approval prompt"}},
-			Run: c.rooms},
+			Run: c.rooms, Shows: c.verbs.Reading()},
 	}
 }
 

@@ -28,7 +28,8 @@ const impeccableSkill = packs.Impeccable + ":impeccable"
 func (c commands) Commands(cfg *config.Config) []slash.Command {
 	out := []slash.Command{
 		{Name: server.Command, UiAction: slash.OpenView(server.Command), Usage: "[status | on <pack> | off <pack> | engine [install]]",
-			Help: "Show and turn on or off the design skill packs", Run: c.run(server.Command)},
+			Help: "Show and turn on or off the design skill packs", Run: c.run(server.Command), Shows: []string{"status", "engine"},
+			ShowsNot: []string{"engine install ..."}},
 		{Name: server.Install, Usage: "[--dry-run] [--force] [--remove]", Help: "Enable Hallmark after validating themes and references",
 			Run: c.run(server.Install)},
 		{Name: server.InstallHook, Usage: "[--global] [--print] [--remove]", Help: "Lint agent-written files against Hallmark rules",

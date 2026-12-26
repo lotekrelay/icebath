@@ -706,7 +706,10 @@ type HubSkill struct {
 	// True if already installed from the hub in this profile.
 	Installed bool `protobuf:"varint,9,opt,name=installed,proto3" json:"installed,omitempty"`
 	// Registry category, or empty if uncategorized.
-	Category      string `protobuf:"bytes,10,opt,name=category,proto3" json:"category,omitempty"`
+	Category string `protobuf:"bytes,10,opt,name=category,proto3" json:"category,omitempty"`
+	// GitHub repository the skill comes from, as owner/name, or empty when the registry works without repositories. It distinguishes skills with
+	// the same name in one registry, such as pdf from anthropics/skills and pdf from openai/skills.
+	Repo          string `protobuf:"bytes,11,opt,name=repo,proto3" json:"repo,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -807,6 +810,13 @@ func (x *HubSkill) GetInstalled() bool {
 func (x *HubSkill) GetCategory() string {
 	if x != nil {
 		return x.Category
+	}
+	return ""
+}
+
+func (x *HubSkill) GetRepo() string {
+	if x != nil {
+		return x.Repo
 	}
 	return ""
 }
@@ -1078,7 +1088,8 @@ type BrowsePage struct {
 	Pages int32 `protobuf:"varint,3,opt,name=pages,proto3" json:"pages,omitempty"`
 	// Total matching skills across all pages.
 	Total int32 `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`
-	// 1-based offset of the first item on this page.
+	// 1-based position of the first skill on this page in the whole list, so a page shows skills start to start+len(skills)-1 out of
+	// total. 0 when the page is empty.
 	Start int32 `protobuf:"varint,5,opt,name=start,proto3" json:"start,omitempty"`
 	// Per-registry result counts in response order.
 	Counts []*SourceCount `protobuf:"bytes,6,rep,name=counts,proto3" json:"counts,omitempty"`
@@ -6457,7 +6468,7 @@ const file_icebath_plugins_skills_v1_skills_proto_rawDesc = "" +
 	"\x05write\x18\x01 \x01(\v2\".icebath.plugins.skills.v1.WaitingR\x05write\"O\n" +
 	"\x04Line\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x123\n" +
-	"\x04tone\x18\x02 \x01(\x0e2\x1f.icebath.plugins.skills.v1.ToneR\x04tone\"\x8c\x02\n" +
+	"\x04tone\x18\x02 \x01(\x0e2\x1f.icebath.plugins.skills.v1.ToneR\x04tone\"\xa0\x02\n" +
 	"\bHubSkill\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12\x16\n" +
@@ -6471,7 +6482,8 @@ const file_icebath_plugins_skills_v1_skills_proto_rawDesc = "" +
 	"\adetails\x18\b \x03(\tR\adetails\x12\x1c\n" +
 	"\tinstalled\x18\t \x01(\bR\tinstalled\x12\x1a\n" +
 	"\bcategory\x18\n" +
-	" \x01(\tR\bcategory\"\x8b\x01\n" +
+	" \x01(\tR\bcategory\x12\x12\n" +
+	"\x04repo\x18\v \x01(\tR\x04repo\"\x8b\x01\n" +
 	"\rSearchRequest\x126\n" +
 	"\x05scope\x18\x01 \x01(\v2 .icebath.plugins.skills.v1.ScopeR\x05scope\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12\x16\n" +

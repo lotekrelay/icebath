@@ -43,7 +43,7 @@ type commands struct {
 func Register(registry *slash.Registry, verbs *verifyserver.Verbs) {
 	c := commands{verbs: verbs}
 	registry.Register(slash.Commands{{Name: "verify", Usage: usage, Help: "Build, test and start the project in this folder",
-		LocalOnly: true, Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("verify"), Run: c.run}})
+		LocalOnly: true, Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("verify"), Shows: []string{"status"}, Run: c.run}})
 }
 
 // run answers /verify: it verifies the project of a folder, or tells what the last check of a folder found.

@@ -404,7 +404,7 @@ func (s *Service) listen() {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		s.say(listenerStatus{Address: address, Written: written, Problem: fmt.Sprintf("Could not listen on %s: %v. Choose another address "+
-			"under Webhooks in /settings.", written, httpx.Unaddressed(err))})
+			"in %s.", written, httpx.Unaddressed(err), webhooksconfig.Address)})
 		release()
 		return
 	}

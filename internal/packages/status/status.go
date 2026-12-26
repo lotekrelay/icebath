@@ -38,7 +38,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 	for _, program := range programs {
 		item := status.Row{Label: program.Title, Value: program.Version}
 		switch program.Standing {
-		case packages.Absent, packages.Unsupported:
+		case packages.Absent, packages.Unsupported, packages.FromSystem:
 			continue
 		case packages.Outdated:
 			behind++
@@ -47,7 +47,7 @@ func (r report) Sections(_ context.Context, ask status.Ask) []status.Section {
 		case packages.Broken:
 			broken++
 			item.Mark, item.Value = status.Bad, "Broken"
-			item.Notes = []string{"Files are missing or broken. /programs check " + program.Name + " reinstalls it."}
+			item.Notes = []string{"Files are missing or broken. Run /programs check or repair it in the Programs view."}
 		}
 		installed++
 		if program.Python {

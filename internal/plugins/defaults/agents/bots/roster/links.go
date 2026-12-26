@@ -135,7 +135,8 @@ func (r *Roster) taken(cfg *config.Config) (map[string]bool, error) {
 // linkBot converts a relayed roster row into a roster entry addressed by form.
 func linkBot(link mail.Link, form string) Bot {
 	return Bot{Link: link.Connection, LinkLabel: strs.Filled(link.Label, link.Connection), There: link.Handle, Handle: form,
-		Name: strs.Filled(link.Title, link.Handle), Title: link.Title, Role: Role(link.Title), Description: link.Description, Online: link.Online}
+		Name: strs.Filled(link.Title, link.Handle), Title: link.Title, Role: Role(link.Description, link.Title, link.Handle),
+		Description: link.Description, Online: link.Online}
 }
 
 // linkIDs returns the lowercase routing IDs of a relayed bot: its handle and profile name.

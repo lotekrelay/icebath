@@ -1620,9 +1620,9 @@ type CreateResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Repository root path.
 	Repo string `protobuf:"bytes,1,opt,name=repo,proto3" json:"repo,omitempty"`
-	// Created worktree, or unset if creation failed.
+	// Created worktree.
 	Tree *Tree `protobuf:"bytes,2,opt,name=tree,proto3" json:"tree,omitempty"`
-	// What happened, one sentence a line: where the worktree is, its branch, and what it branched from, or why it was not made.
+	// What happened, one sentence a line: where the worktree is, its branch, and what it branched from.
 	Lines         []string `protobuf:"bytes,3,rep,name=lines,proto3" json:"lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

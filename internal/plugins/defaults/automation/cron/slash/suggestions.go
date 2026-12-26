@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/server"
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/slash"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -34,7 +36,11 @@ func (c commands) suggestions(ctx context.Context, call *slash.Call) (string, er
 		lines := []string{"Suggested automations. Schedule one with /suggestions accept <number>, or dismiss it with /suggestions " +
 			"dismiss <number>:", ""}
 		for i, g := range listed {
-			lines = append(lines, fmt.Sprintf("%d. %s [%s] (%s)", i+1, g.Title, g.Schedule, g.Source))
+			from := "suggested by the agent"
+			if g.Source == "catalog" {
+				from = "a catalog starter"
+			}
+			lines = append(lines, fmt.Sprintf("%d. %s (%s): %s", i+1, g.Title, from, server.SuggestionMeaning(lang.Of(ctx), cfg, g)))
 			if d := strings.TrimSpace(g.Description); d != "" {
 				lines = append(lines, "   "+d)
 			}

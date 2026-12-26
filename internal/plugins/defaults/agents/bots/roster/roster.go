@@ -56,8 +56,9 @@ type Bot struct {
 	Name string
 	// Configured bot title
 	Title string
-	// Single-line summary combining profile display name, title, and description
-	Role        string
+	// What the bot does on one line, the opening sentence of its description, which never only repeats its name or title
+	Role string
+	// What the bot is good at: its profile description
 	Description string
 	// Whether this is the peer's own profile bot, addressable by peer name without a handle
 	Own bool
@@ -111,17 +112,25 @@ func (r *Roster) Here(name string) (Bot, bool) {
 		return Bot{}, false
 	}
 	handle := mail.HandleOf(name)
-	display := meta.DisplayName
-	if strings.EqualFold(display, name) || strings.EqualFold(display, meta.BotTitle) {
-		display = ""
-	}
-	return Bot{Profile: name, Handle: handle, Name: strs.Filled(meta.BotTitle, meta.DisplayName, handle), Title: meta.BotTitle,
-		Role:     Role(display, meta.BotTitle),
-		Teammate: r.config.In(name).GetBool(botsconfig.Teammates)}, true
+	shown := strs.Filled(meta.BotTitle, meta.DisplayName, handle)
+	return Bot{Profile: name, Handle: handle, Name: shown, Title: meta.BotTitle,
+		Role:        Role(meta.Description, shown, meta.BotTitle, meta.DisplayName, handle),
+		Description: strings.TrimSpace(meta.Description), Teammate: r.config.In(name).GetBool(botsconfig.Teammates)}, true
 }
 
-// Role formats non-empty bot metadata parts into a single-line summary.
-func Role(parts ...string) string {
+// Role returns the opening sentence of description, or "" when empty or identical to any of the bot's display names or handles.
+func Role(description string, names ...string) string {
+	said := strs.Opening(description)
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" && strings.EqualFold(strings.TrimRight(said, ".!?"), name) {
+			return ""
+		}
+	}
+	return said
+}
+
+// joined formats the non-empty parts of a bot entry into a single-line summary.
+func joined(parts ...string) string {
 	var kept []string
 	for _, part := range parts {
 		if part = strings.TrimSpace(part); part != "" {
@@ -240,8 +249,9 @@ func (r *Roster) ask(ctx context.Context, cfg *config.Config, name string) telli
 					continue
 				}
 				fresh.bots = append(fresh.bots, Bot{Peer: name, There: bot.Handle, Handle: name + "/" + bot.Handle,
-					Name: strs.Filled(bot.Name, bot.Handle), Title: bot.Title, Role: Role(bot.Role), Description: bot.Description,
-					Own: bot.Own})
+					Name: strs.Filled(bot.Name, bot.Handle), Title: bot.Title,
+					Role:        Role(strs.Filled(bot.Role, bot.Description), bot.Name, bot.Title, bot.Handle),
+					Description: bot.Description, Own: bot.Own})
 			}
 			if r.store != nil && roll.Icebath != "" {
 				if err := r.store.Kin(ctx, cfg.Profile(), name, roll.Icebath); err != nil {

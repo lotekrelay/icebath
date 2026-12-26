@@ -7,9 +7,6 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/status"
 )
 
-// setup is the note on a row for an item that setting up the shell path can change.
-const setup = "/path setup configures your shells."
-
 type report struct {
 	shells *shellpath.ShellPath
 }
@@ -32,8 +29,8 @@ func (r report) Sections(ctx context.Context, ask status.Ask) []status.Section {
 			if it.State != shellpath.Good {
 				row.Notes = append(row.Notes, it.Detail)
 			}
-			if it.Repairs {
-				row.Notes = append(row.Notes, setup)
+			if it.Fix != "" {
+				row.Notes = append(row.Notes, it.Fix)
 			}
 			continue
 		case it.Group == shellpath.GroupIcebath && it.Key == "embedded":
@@ -45,8 +42,8 @@ func (r report) Sections(ctx context.Context, ask status.Ask) []status.Section {
 		child := status.Row{Label: it.Title, Value: it.Value, Mark: mark(it.State)}
 		if it.State == shellpath.Warn || it.State == shellpath.Bad {
 			child.Notes = []string{it.Detail}
-			if it.Repairs {
-				child.Notes = append(child.Notes, setup)
+			if it.Fix != "" {
+				child.Notes = append(child.Notes, it.Fix)
 			}
 		}
 		under = append(under, child)

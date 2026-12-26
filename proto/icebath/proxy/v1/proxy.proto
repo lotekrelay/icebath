@@ -62,7 +62,7 @@ message Offer {
   google.protobuf.Timestamp expires = 3;
   // Display name of the upstream's provider.
   string label = 4;
-  // What to do to make the upstream ready, empty when it is.
+  // What to do to make the upstream ready, in words that hold in any client, empty when it is.
   string remedy = 5;
 }
 
@@ -92,7 +92,7 @@ message StatusResponse {
   repeated Offer offers = 12;
   // The provider terms notice the user confirms before the proxy turns on.
   string notice = 13;
-  // The status in sentences, as /signin-proxy status answers.
+  // The status in sentences, in words that hold in any client, each upstream in its own sentence.
   repeated string lines = 14;
 }
 
@@ -119,7 +119,7 @@ message ChooseRequest {
 
 // What a change did.
 message ChangeResponse {
-  // The outcome in sentences, as /signin-proxy answers it.
+  // The outcome in sentences, in words that hold in any client.
   repeated string lines = 1;
   // The proxy after the change, without the access key.
   StatusResponse status = 2;

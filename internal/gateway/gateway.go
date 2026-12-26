@@ -26,6 +26,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/logx"
 	"github.com/lotekrelay/icebath/v2/pkg/memlock"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 // Platform describes a chat app integration supported by icebath.
@@ -77,6 +78,12 @@ type Platform struct {
 	Access access.Shape
 	// Reports whether cfg has all required settings (such as a bot token) to connect.
 	Ready func(cfg *config.Config) bool
+	// Says in a sentence what cfg's profile still lacks before the app holds every credential it connects with, and how it gets it,
+	// or returns "" when it lacks nothing. An app that links an account once it is turned on, such as by a QR code to scan on a
+	// phone, keeps Ready true while it lacks one. Nil names the empty Requires settings instead.
+	Lacks func(cfg *config.Config) string
+	// Setting keys the app needs set before it connects, which Missing names by their titles while they are empty
+	Requires []string
 	// Establishes the platform connection for link and dispatches incoming messages until closed.
 	Connect func(ctx context.Context, link *Link) (Connection, error)
 	// Returns the configured OAuth/app sign-in credentials for sharing with other features, or false if none.
@@ -351,13 +358,12 @@ type Event struct {
 	// Quiet marks, on a Busy event, a turn whose chat shows only its final reply, such as a scheduled heartbeat: no typing, progress,
 	// drafts, reasoning, live speech or activity notices. Approvals, questions and notices still show.
 	Quiet bool
-	// Turn marks the start of one reply of a busy stretch, told by an agent that runs a session's waiting messages back to back
-	// with no idle moment between their replies. Such an agent tells every reply, after the Busy event of its stretch and before
-	// anything the reply shows, and tells the reply in progress to a follower that begins in the middle of it. Next is set for a
-	// reply that begins right behind another one of the stretch, which ends that one in the chat. Answers is the chat app's ID of
-	// the message the reply answers, empty when the message has none or came from elsewhere. Unasked marks a reply nobody's message
-	// started, such as one to a finished background command, a delegation result, a wakeup or the next step of a goal. Quiet is as
-	// on a Busy event.
+	// Turn marks the start of a reply within a busy stretch, sent by an agent that runs a session's waiting messages back to back
+	// with no idle moment between replies. Such an agent signals every reply after the stretch's Busy event and before anything the
+	// reply shows, and signals the active reply to a follower joining mid-turn. Next is set when a reply starts right after another in
+	// the stretch, ending the previous one in chat. Answers holds the chat app's message ID for the message being answered, empty when
+	// there is none or the message came from elsewhere. Unasked marks a reply started without a user message, such as a finished
+	// background command, delegation result, wakeup, or next goal step. Quiet matches the Busy event.
 	Turn, Next, Unasked bool
 	Answers             string
 }
@@ -697,6 +703,31 @@ func Wanted(cfg *config.Config, platform Platform) bool {
 	return cfg.GetBool(gatewayconfig.Enabled(platform.Name)) && (platform.Ready == nil || platform.Ready(cfg))
 }
 
+// Missing says in a sentence what platform still lacks in cfg's profile before it holds every credential it connects with, and how to
+// get it, in words that hold in any client, or returns "" when it lacks nothing. Links reports whether platform gets what it lacks
+// itself once it is turned on, such as by a QR code to scan.
+func Missing(cfg *config.Config, platform Platform) (missing string, links bool) {
+	ready := platform.Ready == nil || platform.Ready(cfg)
+	if platform.Lacks != nil {
+		if lacks := platform.Lacks(cfg); lacks != "" {
+			return lacks, ready
+		}
+	}
+	if !ready {
+		var empty []string
+		for _, key := range platform.Requires {
+			if _, setting, known := cfg.Setting(key); known && strings.TrimSpace(cfg.GetString(key)) == "" {
+				empty = append(empty, setting.Title)
+			}
+		}
+		if len(empty) > 0 {
+			return platform.Title + " needs " + strs.And(empty) + " filled in under its settings before it can connect.", false
+		}
+		return platform.Title + " is missing required settings. Fill them in under its settings before turning it on.", false
+	}
+	return "", false
+}
+
 // Chosen reports whether the user explicitly enabled platform in cfg.
 func Chosen(cfg *config.Config, platform Platform) bool {
 	key := gatewayconfig.Enabled(platform.Name)
@@ -710,6 +741,11 @@ func Unready(cfg *config.Config, platform Platform) string {
 	case !cfg.GetBool(gatewayconfig.Enabled(platform.Name)):
 		return platform.Title + " is turned off. Turn it on with /chatapps on " + platform.Name + " first."
 	case platform.Ready != nil && !platform.Ready(cfg):
+		if platform.Lacks != nil {
+			if lacks := platform.Lacks(cfg); lacks != "" {
+				return lacks
+			}
+		}
 		return platform.Title + " is missing required settings. Fill them in with /settings " + gatewayconfig.Platform(platform.Name) +
 			", and it connects."
 	}

@@ -11,6 +11,9 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/lotekrelay/icebath/v2/internal/config"
+	"github.com/lotekrelay/icebath/v2/internal/credentials"
+	"github.com/lotekrelay/icebath/v2/internal/provider"
+	"github.com/lotekrelay/icebath/v2/internal/proxy"
 	proxyconfig "github.com/lotekrelay/icebath/v2/internal/proxy/config"
 	"github.com/lotekrelay/icebath/v2/internal/server"
 	proxyv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/proxy/v1"
@@ -26,6 +29,49 @@ func TestSharingTheSignInIsGuarded(t *testing.T) {
 	}
 	if got := (&service{}).Guards(); !maps.Equal(got, want) {
 		t.Fatalf("Guards() = %v, want %v", got, want)
+	}
+}
+
+// TestTheStatusTellsWhatToDoInAnyClient verifies that the lines SignInProxyService.Status answers with say what starts the proxy and
+// where to sign in to an upstream in words that hold in any client, each upstream in its own sentence, while /signin-proxy gives its
+// slash commands and lists the upstreams.
+func TestTheStatusTellsWhatToDoInAnyClient(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv(config.ManagedDirEnv, filepath.Join(dir, "managed"))
+	t.Setenv(config.ManagedSystemEnv, "")
+	cfg := config.New(dir)
+	px := proxy.New(cfg, &provider.Registry{}, &credentials.Registry{}, nil)
+	if err := cfg.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.ProfileDir("default"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Use("default"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cfg.Close() })
+	verbs := &Verbs{proxy: px}
+	plain := strings.Join(verbs.Status(cfg.In("default"), false).GetLines(), "\n")
+	if !strings.Contains(plain, "The sign-in proxy is off. Start it to let apps use your provider sign-in.") ||
+		strings.Contains(plain, "/"+proxyconfig.Name) {
+		t.Errorf("Status lines = %q, want how to start it without a slash command", plain)
+	}
+	if slashed := strings.Join(verbs.Lines(cfg.In("default"), false, Slashed), "\n"); !strings.Contains(slashed,
+		"Start it with /"+proxyconfig.Name+" start.") {
+		t.Errorf("/%s status = %q, want its start command", proxyconfig.Name, slashed)
+	}
+	offer := proxy.Offer{Upstream: proxy.Upstream{Name: "acme", Title: "Acme"}, Label: "Acme Cloud"}
+	if got, want := Plain.offer(offer, true), "Acme (acme) needs a sign-in. Sign in to Acme Cloud in this profile's providers. The proxy "+
+		"forwards with it."; got != want {
+		t.Errorf("the plain line of an upstream without a sign-in = %q, want %q", got, want)
+	}
+	if got, want := Slashed.offer(offer, true), "- acme: Acme, needs a sign-in to Acme Cloud in /providers (in use)"; got != want {
+		t.Errorf("the /%s line of an upstream without a sign-in = %q, want %q", proxyconfig.Name, got, want)
+	}
+	if got := remedy(offer); got != "Sign in to Acme Cloud in this profile's providers." {
+		t.Errorf("Offer.remedy = %q, want the sign-in in words that hold in any client", got)
 	}
 }
 

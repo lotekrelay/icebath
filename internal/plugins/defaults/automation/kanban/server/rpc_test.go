@@ -351,6 +351,28 @@ func TestMovesSayWhatTheyTakeAndRefuseTheRest(t *testing.T) {
 	}
 }
 
+// TestEveryMoveIsNamedForAPerson verifies that Workflow gives every move a display title, titles request-review as "Request review", and
+// titles the block move "Set block reason" for a blocked task without a block kind.
+func TestEveryMoveIsNamedForAPerson(t *testing.T) {
+	s := served(t)
+	flow, err := s.Workflow(t.Context(), &kanbanv1.WorkflowRequest{Profile: "default"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, move := range flow.GetMoves() {
+		if move.GetTitle() == "" {
+			t.Errorf("the %s move has no title", move.GetVerb())
+		}
+	}
+	if got := moveNamed(t, flow.GetMoves(), "request-review").GetTitle(); got != "Request review" {
+		t.Errorf("request-review is titled %q, want Request review", got)
+	}
+	held := made(t, s, &kanbanv1.SaveRequest{Title: proto.String("Held"), Assignee: "default", Blocked: true})
+	if got := moveNamed(t, held.GetMoves(), "block").GetTitle(); got != "Set block reason" {
+		t.Errorf("an unclassified blocked task's block move is titled %q, want Set block reason", got)
+	}
+}
+
 // TestSaveTakesEveryCreateOption verifies that Save creates a task with every option /kanban create takes, keeps an idempotency key,
 // refuses edit fields on create and creation fields on edit, and says what it saved.
 func TestSaveTakesEveryCreateOption(t *testing.T) {

@@ -31,7 +31,8 @@ func Register(registry *slash.Slash, sh *shellpath.ShellPath) {
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "path", Usage: usage, Help: "See and set up how shells on the server's computer find icebath",
-		Run: c.run, Sessionless: true, ReadOnly: true,
+		Run: c.run, Sessionless: true, ReadOnly: true, UiAction: slash.OpenView("path"), Shows: []string{"setup"},
+		ShowsNot: []string{"setup ... --yes ..."},
 		// The startup files belong to every profile: a connection held to one profile is refused as ShellPathService refuses it, and a
 		// chat or an automated run never writes them.
 		Who: []slash.Who{{Verbs: []string{"setup"}, Callers: slash.Clients, Host: true,

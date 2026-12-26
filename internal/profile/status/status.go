@@ -71,15 +71,11 @@ func (r report) Sections(ctx context.Context, ask status.Ask) []status.Section {
 		return []status.Section{{Name: status.Profiles, Rows: rows}}
 	}
 	own := status.Row{Label: "Profile folder", Value: info.Path}
-	marks := []string{}
 	if info.Default {
-		marks = append(marks, "the default profile")
+		own.Notes = append(own.Notes, "This is the built-in default profile.")
 	}
 	if info.Sticky {
-		marks = append(marks, "default")
-	}
-	if len(marks) > 0 {
-		own.Notes = []string{strs.Full(name + " is " + strs.And(marks))}
+		own.Notes = append(own.Notes, "The server starts on this profile, and a call without a profile goes to it.")
 	}
 	env := status.Row{Label: ".env", Value: filepath.Join(info.Path, ".env"), Mark: status.Good}
 	if !info.HasEnv {
@@ -112,8 +108,11 @@ func (r report) Sections(ctx context.Context, ask status.Ask) []status.Section {
 				if info.Model != "" && info.Provider != "" {
 					row.Value = info.Model + " on " + info.Provider
 				}
-				if info.Sticky {
-					row.Value += ", startup default"
+				switch {
+				case info.Sticky && row.Value == "":
+					row.Value = "Start profile"
+				case info.Sticky:
+					row.Value += ", start profile"
 				}
 			}
 			others.Rows = append(others.Rows, row)

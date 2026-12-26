@@ -836,7 +836,7 @@ message WakeEngine {
   string title = 2;
   // Description
   string about = 3;
-  // Status label, such as "Ready", "Not installed", "Needs an access key" or "Needs a model file".
+  // Status label, such as "In use", "Ready", "Not installed", "Needs an access key" or "Needs a model file".
   string state = 4;
   // Short clause saying why it cannot run, empty when it can
   string cause = 5;
@@ -862,7 +862,8 @@ message WakeEngine {
   bool fetches = 15;
   // Python package set InstallEngine installs for it, empty for a built-in engine
   string extra = 16;
-  // The profile's wake word uses it
+  // The profile's wake word is on and listens with it: it is the engine the wake word picks and it can run. An engine the wake word
+  // picks that cannot run says why in state, cause and fix, and is never in use
   bool in_use = 17;
   // It listens for any phrase without a trained model
   bool open = 18;
@@ -897,7 +898,8 @@ message Service {
   string state = 9;
   // Active hindrance blocking execution, if any.
   Hindrance hindrance = 10;
-  // True if currently used by the profile.
+  // True when the profile uses the service now: it is the one the profile picks and it can run. A pick that cannot run says why in
+  // state and hindrance, and is never in use.
   bool in_use = 11;
   // True for custom user programs. Editable config entries are populated in fields.
   bool program = 12;

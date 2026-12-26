@@ -36,7 +36,8 @@ type commands struct {
 // answers with.
 func Register(registry *slash.Registry, verbs *remoteserver.Verbs, su *status.Status) {
 	c := commands{verbs: verbs, status: su}
-	registry.Register(slash.Commands{views.Of("server", usage, "Manage local and remote server connections", c.said)})
+	registry.Register(slash.Commands{views.Of("server", usage, "Manage local and remote server connections", c.said, "connect ...",
+		"disconnect ...")})
 }
 
 // said answers /server for cfg's profile: bare, with this server and the link another computer connects with, and after a verb, with

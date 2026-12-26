@@ -212,8 +212,7 @@ func (p *Peers) Check(ctx context.Context, cfg *config.Config, spec string) (Hea
 		health.Reached = failure.Status != 0
 		health.Problem = failure.Error()
 		if failure.Status == http.StatusUnauthorized {
-			health.Problem = fmt.Sprintf("Peer %s rejected the stored API key. Update it with /peers set %s --key <key> in your icebath "+
-				"client, or in the profile's .env file as %s.", target, target.Peer.Name, KeyVariable(target.Peer.Name))
+			health.Problem = fmt.Sprintf("Peer %s rejected the stored API key. %s", target, KeyHint(target.cfg, target.Peer.Name))
 		}
 		return health, nil
 	}

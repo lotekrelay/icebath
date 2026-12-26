@@ -50,17 +50,18 @@ func hint(markdown bool) string {
 
 func Register(registry *gateway.Registry) {
 	registry.Register(gateway.Platform{
-		Name:    ntfyconfig.Name,
-		IDFree:  true,
-		Title:   "ntfy",
-		About:   "An ntfy server topic",
-		Limit:   messageLimit,
-		Measure: markup.Bytes,
-		Hint:    hint(true),
-		HintOf:  func(cfg *config.Config) string { return hint(cfg.GetBool(ntfyconfig.Markdown)) },
-		Access:  ntfyconfig.Shape,
-		Ready:   func(cfg *config.Config) bool { return strings.TrimSpace(cfg.GetString(ntfyconfig.Topic)) != "" },
-		Connect: connect,
+		Name:     ntfyconfig.Name,
+		IDFree:   true,
+		Title:    "ntfy",
+		About:    "An ntfy server topic",
+		Limit:    messageLimit,
+		Measure:  markup.Bytes,
+		Hint:     hint(true),
+		HintOf:   func(cfg *config.Config) string { return hint(cfg.GetBool(ntfyconfig.Markdown)) },
+		Access:   ntfyconfig.Shape,
+		Ready:    func(cfg *config.Config) bool { return strings.TrimSpace(cfg.GetString(ntfyconfig.Topic)) != "" },
+		Requires: []string{ntfyconfig.Topic},
+		Connect:  connect,
 	})
 }
 

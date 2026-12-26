@@ -478,10 +478,16 @@ type Sketch struct {
 	Size int64 `json:"size"`
 }
 
+// sketchOf builds a Sketch from a joined GGUF header and total file size in bytes. Weight bytes are floored to the file tensor payload
+// so an incomplete header never makes a model appear to fit in insufficient memory.
 func sketchOf(h *gguf.Header, size int64) Sketch {
 	facts := h.Facts()
 	facts.Template = ""
-	return Sketch{Head: headOf(h), Profile: ProfileOf(h), Facts: facts, Vocab: h.VocabDigest(), NextN: h.NextN(), Repos: h.Repos(), Size: size}
+	profile := ProfileOf(h)
+	if data := size - h.HeaderBytes - profile.Lazy; h.HeaderBytes > 0 && data > profile.Weights {
+		profile.Weights = data
+	}
+	return Sketch{Head: headOf(h), Profile: profile, Facts: facts, Vocab: h.VocabDigest(), NextN: h.NextN(), Repos: h.Repos(), Size: size}
 }
 
 // headerCache stores remote GGUF header metadata indexed by SHA-256 in the profile cache directory.
@@ -672,14 +678,12 @@ func (e *Engine) sketch(ctx context.Context, cfg *config.Config, f remoteFile) (
 	if held, ok := readHeaders(cfg).Sketches[f.key()]; ok {
 		return held, nil
 	}
+	// Every part holds tensors of its own, so a sketch missing one would size the build too small and is never kept.
 	parts := make([]*gguf.Header, 0, len(f.Paths))
-	for i, p := range f.Paths {
+	for _, p := range f.Paths {
 		h, err := remoteHeader(ctx, cfg, f.Repo, f.Revision, p, false)
 		if err != nil {
-			if i == 0 {
-				return Sketch{}, err
-			}
-			continue
+			return Sketch{}, err
 		}
 		parts = append(parts, h)
 	}

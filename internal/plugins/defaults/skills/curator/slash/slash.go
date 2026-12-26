@@ -41,7 +41,8 @@ func Register(registry *slash.Registry, curator *server.Curator) {
 }
 
 func (c commands) Commands(*config.Config) []slash.Command {
-	return []slash.Command{{Name: "curator", UiAction: slash.OpenView("curator"), Usage: usage, Help: "Maintain agent-created skills", Run: c.curate}}
+	return []slash.Command{{Name: "curator", UiAction: slash.OpenView("curator"), Usage: usage, Help: "Maintain agent-created skills", Run: c.curate,
+		Shows: []string{"status", "skills", "preview", "runs", "changes", "snapshots", "compare"}}}
 }
 
 // curate handles the /curator slash command.

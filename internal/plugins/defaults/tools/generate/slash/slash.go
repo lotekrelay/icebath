@@ -36,13 +36,13 @@ func Register(registry *slash.Registry, services *generation.Generation, verbs *
 	// service by its name is held where the verb finds the service (verb), since a word names one only when a service has that name.
 	images := slash.Command{Name: "images", Aliases: []string{"imagegen"}, Usage: imagesUsage,
 		Help: "Choose which service makes images for the agent, and its model", LocalOnly: true, Sessionless: true, ReadOnly: true,
-		UiAction: slash.OpenView("images"), Run: c.kind(generation.Image), Who: []slash.Who{
+		UiAction: slash.OpenView("images"), Shows: []string{"status", "models"}, Run: c.kind(generation.Image), Who: []slash.Who{
 			{Verbs: []string{"auto"}, Except: []string{"auto * ..."}, Grant: server.CanLower,
 				Because: "chooses the service the agent's image prompts go to"},
 			{Verbs: []string{"model"}, Grant: server.CanLower, Because: "changes the model the agent makes images with"}}}
 	videos := slash.Command{Name: "videos", Aliases: []string{"videogen"}, Usage: videosUsage,
 		Help: "Turn video generation on or off, and choose which service makes videos for the agent", LocalOnly: true, Sessionless: true,
-		ReadOnly: true, UiAction: slash.OpenView("videos"), Run: c.kind(generation.Video), Who: []slash.Who{
+		ReadOnly: true, UiAction: slash.OpenView("videos"), Shows: []string{"status", "models"}, Run: c.kind(generation.Video), Who: []slash.Who{
 			{Verbs: []string{"auto"}, Except: []string{"auto * ..."}, Grant: server.CanLower,
 				Because: "chooses the service the agent's video prompts go to"},
 			{Verbs: []string{"on", "off"}, Except: []string{"on * ...", "off * ..."}, Grant: server.CanLower,
@@ -77,12 +77,13 @@ func (c commands) kind(kind generation.Kind) func(ctx context.Context, call *sla
 		if len(args) > 0 && slash.Helping(args[0]) {
 			return guide(kind), nil
 		}
-		return slash.Answered(c.verb(ctx, cfg, kind, name, usage, args))
+		return slash.Answered(c.verb(ctx, call, cfg, kind, name, usage, args))
 	}
 }
 
-// verb does what the words given to the command of kind say.
-func (c commands) verb(ctx context.Context, cfg *config.Config, kind generation.Kind, name, usage string, args []string) (string, error) {
+// verb does what the words given to the command of kind say, as call asked.
+func (c commands) verb(ctx context.Context, call *slash.Call, cfg *config.Config, kind generation.Kind, name, usage string,
+	args []string) (string, error) {
 	verb := ""
 	if len(args) > 0 {
 		verb = strings.ToLower(args[0])
@@ -117,6 +118,8 @@ func (c commands) verb(ctx context.Context, cfg *config.Config, kind generation.
 		}
 		return c.verbs.Choose(cfg, kind, service.Name)
 	}
+	// Words that name no verb and no service search the services, which only shows them.
+	call.Open(slash.OpenView(name).WithArgument(strings.TrimSpace(call.Argument)))
 	return c.matching(cfg, kind, strings.Join(args, " ")), nil
 }
 

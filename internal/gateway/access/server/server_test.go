@@ -87,13 +87,13 @@ func TestAccessService(t *testing.T) {
 		origins, users = append(origins, person.GetOrigin()), append(users, person.GetPlatform()+":"+person.GetUser())
 	}
 	if len(users) != 3 || users[0] != "telegram:3" || users[1] != "telegram:@ann" || users[2] != ":555" ||
-		origins[0] != accessv1.Origin_ORIGIN_APPROVED || origins[1] != accessv1.Origin_ORIGIN_LISTED || origins[2] != accessv1.Origin_ORIGIN_SHARED {
+		origins[0] != accessv1.Origin_ORIGIN_ADDED || origins[1] != accessv1.Origin_ORIGIN_LISTED || origins[2] != accessv1.Origin_ORIGIN_SHARED {
 		t.Fatalf("approved %v %v", users, origins)
 	}
 	// Approve by ID, deny with block, and verify validation errors map to InvalidArgument.
 	first, second := listed.GetPending()[0], listed.GetPending()[1]
 	approved, err := s.Approve(ctx, &accessv1.ApproveRequest{Platform: first.GetPlatform(), Id: first.GetId()})
-	if err != nil || approved.GetPerson().GetUser() != "1" {
+	if err != nil || approved.GetPerson().GetUser() != "1" || approved.GetPerson().GetOrigin() != accessv1.Origin_ORIGIN_APPROVED {
 		t.Fatalf("approved %+v, %v", approved, err)
 	}
 	if _, err := s.Approve(ctx, &accessv1.ApproveRequest{Code: "ZZZZ9999"}); connect.CodeOf(err) != connect.CodeInvalidArgument {
@@ -103,7 +103,7 @@ func TestAccessService(t *testing.T) {
 		t.Fatal(err)
 	}
 	revoked, err := s.Revoke(ctx, &accessv1.PersonRequest{Platform: "telegram", User: "@ann"})
-	if err != nil || len(revoked.GetSettings()) != 1 || revoked.GetStill() != "" {
+	if err != nil || len(revoked.GetSettings()) != 1 || revoked.GetStill() != "" || revoked.GetPerson().GetOrigin() != accessv1.Origin_ORIGIN_LISTED {
 		t.Fatalf("revoked %+v, %v", revoked, err)
 	}
 	if _, err := s.Unblock(ctx, &accessv1.PersonRequest{Platform: "telegram", User: "2"}); err != nil {

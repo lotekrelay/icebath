@@ -52,19 +52,31 @@ func Root(base string) string {
 	return root
 }
 
-// ProbeServer detects whether an unclaimed local endpoint implements LM Studio's API.
+// native returns the models array of an LM Studio /api/v1/models answer, and false for any other answer. A server that answers the
+// same path in another shape, such as OpenAI's list under "data", is not LM Studio.
+func native(body []byte) ([]any, bool) {
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil {
+		return nil, false
+	}
+	items, ok := payload["models"].([]any)
+	return items, ok
+}
+
+// ProbeServer detects whether an unclaimed local endpoint implements LM Studio's API: its /api/v1/models answers with a models array.
 func (listing) ProbeServer(ctx context.Context, cfg *config.Config, base string, headers map[string]string) (string, bool, bool) {
-	status, _, _, err := models.ProbeGet(ctx, cfg, Root(base)+"/api/v1/models", headers, 2*time.Second, false)
+	status, body, _, err := models.ProbeGet(ctx, cfg, Root(base)+"/api/v1/models", headers, 2*time.Second, false)
 	if err != nil {
 		return "", false, models.ConnectTimeout(err)
 	}
-	if status == http.StatusOK {
+	if _, ok := native(body); status == http.StatusOK && ok {
 		return "lm-studio", true, false
 	}
 	return "", false, false
 }
 
-// ListEndpoint lists models from an LM Studio endpoint using its native /api/v1/models response.
+// ListEndpoint lists models from an LM Studio endpoint using its native /api/v1/models response. An answer without the models array
+// is left to the OpenAI-compatible listing.
 func (listing) ListEndpoint(ctx context.Context, cfg *config.Config, normalized string, headers map[string]string, serverKind string) ([]provider.Facts, bool, error) {
 	if serverKind != "lm-studio" {
 		return nil, false, nil
@@ -77,11 +89,10 @@ func (listing) ListEndpoint(ctx context.Context, cfg *config.Config, normalized 
 	if !ok {
 		return nil, true, &models.StatusError{Status: status, URL: target}
 	}
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, true, err
+	items, ok := native(body)
+	if !ok {
+		return nil, false, nil
 	}
-	items, _ := payload["models"].([]any)
 	return models.Rows(items, Read), true, nil
 }
 

@@ -150,8 +150,8 @@ func (s *service) managed(setting config.Setting) config.Setting {
 	return setting
 }
 
-// index reads what the registered features own: the first picker of each kind and the domain of each setting one of them manages for
-// another. It runs on the first question, after every feature has registered.
+// index caches the first picker registered for each kind and each managed setting domain across features. It runs on the first lookup,
+// after all features have registered.
 func (s *service) index() {
 	s.kinds, s.besides = map[string]config.Picker{}, map[string]config.Picker{}
 	if s.host == nil {
@@ -418,8 +418,8 @@ func (s *service) Get(ctx context.Context, request *configv1.GetRequest) (*confi
 	return &configv1.GetResponse{Setting: setting, Mask: masked}, nil
 }
 
-// read builds the message of the setting, or of the declared field of a table entry, that key names, as Get answers with it, in
-// language l. Set, SetAll and Rename read back what they wrote with it.
+// read builds the protobuf Setting for key (either a top-level setting or a declared table entry field) in language l. Get, Set,
+// SetAll, and Rename use it to format their responses.
 func (s *service) read(l *lang.Language, cfg *config.Config, key string) (*configv1.Setting, error) {
 	// Resolve dynamic sections once per request for non-fixed keys.
 	if !cfg.Fixed(key) {
@@ -598,6 +598,10 @@ func (s *service) valued(values *config.Config, section config.Section, setting 
 	} else {
 		message.Shown = security.Said(shaped.said, shown)
 	}
+	// A client shows a setting with no value in the no-value words that its copy declares (Setting.NoValue), never as a blank.
+	if strings.TrimSpace(message.Shown) == "" {
+		message.Shown = setting.NoValue()
+	}
 	message.From, message.Invalid = tag, values.Invalid(setting)
 	// DefaultShown is the absolute path for an InProfile or InSettings default, the program's own text, as Say says it.
 	if setting.Path != nil && (setting.Path.InProfile || setting.Path.InSettings) && !setting.Empty && setting.Follows == "" && !setting.Secret {
@@ -711,6 +715,7 @@ func (m *shapes) shape(setting config.Setting, place string, options bool) (*for
 		Least:        k.least,
 		Most:         k.most,
 		DefaultValue: k.defaultValue,
+		Zero:         setting.NoValue(),
 	}
 	if options && said.Options != nil {
 		message.Options = listed(said.Options())
@@ -728,6 +733,10 @@ func (m *shapes) shape(setting config.Setting, place string, options bool) (*for
 		if !k.shown {
 			message.DefaultShown = said.Say(said.DefaultValue())
 		}
+	}
+	// A default without a value takes the no-value words, the same words that shown takes.
+	if !setting.Secret && setting.Follows == "" && strings.TrimSpace(message.DefaultShown) == "" {
+		message.DefaultShown = setting.NoValue()
 	}
 	shaped := &form{message: message, said: said, kept: k}
 	if entry := setting.Entry; entry != nil {
@@ -806,6 +815,7 @@ func copyOf(template *configv1.Setting) *configv1.Setting {
 		Most:         template.Most,
 		Bounds:       template.Bounds,
 		DefaultShown: template.DefaultShown,
+		Zero:         template.Zero,
 		Entry:        template.Entry,
 		Skill:        template.Skill,
 		Need:         template.Need,

@@ -135,3 +135,19 @@ func TestDiscardSlashCommandHonorsWriteGuard(t *testing.T) {
 		}
 	})
 }
+
+// Verify that the commands that read and change only the profile and its session store run without a session, while /discard and
+// /recap need a session to act on.
+func TestProfileCommandsRunWithoutASession(t *testing.T) {
+	want := map[string]bool{"autoprune": true, "insights": true, "repair": true, "discard": false, "recap": false}
+	for _, command := range (commands{}).Commands(nil) {
+		sessionless, ok := want[command.Name]
+		if !ok {
+			t.Errorf("/%s has no expectation in this test", command.Name)
+			continue
+		}
+		if command.Sessionless != sessionless {
+			t.Errorf("/%s Sessionless = %v, want %v", command.Name, command.Sessionless, sessionless)
+		}
+	}
+}

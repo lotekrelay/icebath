@@ -17,6 +17,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/clocks"
 	cronconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/automation/cron/config"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/proc"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
@@ -199,9 +200,9 @@ type Standing struct {
 // start a run a few minutes late.
 const OverdueSlack = 15 * time.Minute
 
-// Status reports whether cfg's jobs are being scheduled.
+// Status reports whether cfg's jobs are being scheduled. Its lines say each time in the language of ctx.
 func (s *Scheduler) Status(ctx context.Context, cfg *config.Config) (Standing, error) {
-	now := time.Now()
+	now, said := time.Now(), lang.Of(ctx)
 	store := storeOf(cfg)
 	var out Standing
 	// The store is probed before jobs are read: reading can fail on a store that cannot be written.
@@ -234,7 +235,7 @@ func (s *Scheduler) Status(ctx context.Context, cfg *config.Config) (Standing, e
 		out.Served = true
 		fallthrough
 	case out.Served:
-		out.Lines = append(out.Lines, s.tickerLines(out, every, now)...)
+		out.Lines = append(out.Lines, s.tickerLines(said, out, every, now)...)
 	default:
 		line := "No icebath is scheduling this profile, so its jobs will not run. Start icebath, or use the profile from your icebath " +
 			"client."
@@ -269,7 +270,7 @@ func (s *Scheduler) Status(ctx context.Context, cfg *config.Config) (Standing, e
 		}
 		out.Lines = append(out.Lines, line+".")
 		if out.Next != nil {
-			when := "Next run: " + out.Next.Title() + " at " + out.Next.NextRunAt.Local().Format(time.DateTime)
+			when := "Next run: " + out.Next.Title() + " at " + said.When(out.Next.NextRunAt.Local())
 			if late := now.Sub(out.Next.NextRunAt); late > OverdueSlack {
 				when += ", overdue by " + strs.Span(late.Round(time.Minute))
 			}
@@ -283,7 +284,7 @@ func (s *Scheduler) Status(ctx context.Context, cfg *config.Config) (Standing, e
 }
 
 // tickerLines judges the heartbeat of a profile that a process holds: never written, stalled, failing, or healthy.
-func (s *Scheduler) tickerLines(out Standing, every time.Duration, now time.Time) []string {
+func (s *Scheduler) tickerLines(said *lang.Language, out Standing, every time.Duration, now time.Time) []string {
 	t := out.Ticker
 	switch {
 	case t == nil:
@@ -294,11 +295,11 @@ func (s *Scheduler) tickerLines(out Standing, every time.Duration, now time.Time
 			"not be running, so restart icebath."}
 	case !out.Fresh:
 		return []string{"The scheduler looks stalled: its last check was " + strs.Span(now.Sub(t.Beat).Round(time.Second)) + " ago, and " +
-			"it planned the next one for " + t.Next.Local().Format(time.DateTime) + ". Jobs may not be running, so restart icebath."}
+			"it planned the next one for " + said.When(t.Next.Local()) + ". Jobs may not be running, so restart icebath."}
 	case t.Error != "":
 		since := "since it started"
 		if !t.Good.IsZero() {
-			since = "since " + t.Good.Local().Format(time.DateTime)
+			since = "since " + said.When(t.Good.Local())
 		}
 		return []string{"The scheduler is running, but its checks have failed " + since + ". Last error: " + t.Error, out.Fix}
 	}

@@ -1,6 +1,9 @@
 package server
 
 import (
+	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,5 +97,77 @@ func TestProfileHaltRewindsClaimedWakeups(t *testing.T) {
 	}
 	if got.Heartbeat == nil || got.Heartbeat.Count != 1 || got.Heartbeat.Awaiting || !got.Heartbeat.Last.Equal(prior) {
 		t.Fatalf("heartbeat after profile halt = %+v, want Count=1, Awaiting=false, Last=%v", got.Heartbeat, prior)
+	}
+}
+
+// Verify that stopping a heartbeat marks it ended with actionable resume/remove commands, removing it deletes it, and every change
+// (including removal) advances the timestamp reported by session controls.
+func TestStopKeepsAndRemoveDeletesWhileTheChangeTimeMoves(t *testing.T) {
+	loops, cfg, session := loopsAt(t)
+	ctx := t.Context()
+	controls := Automating(loops)
+	changedAt := func() time.Time {
+		t.Helper()
+		_, at, err := controls.Automations(ctx, cfg, session)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	backdate := func(by time.Duration) time.Time {
+		t.Helper()
+		store := loops.storeOf(cfg)
+		sets, err := store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets[session].Changed = sets[session].Changed.Add(-by)
+		data, err := json.MarshalIndent(sets, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(store.path(), append(data, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store.files.forget(store.path())
+		return changedAt()
+	}
+	if _, err := loops.SetHeartbeat(ctx, cfg, session, time.Hour, "check in", nil); err != nil {
+		t.Fatal(err)
+	}
+	set := changedAt()
+	if set.IsZero() {
+		t.Fatal("the controls report no change time after a heartbeat was set")
+	}
+	set = backdate(time.Second)
+	said, err := loops.Control(ctx, cfg, session, KindHeartbeat, verbStop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beat := stored(t, loops, cfg, session).Heartbeat; beat == nil || beat.Status != done || beat.Reason != "Stopped by user." ||
+		!strings.Contains(said, "/heartbeat resume") || !strings.Contains(said, "/heartbeat remove") {
+		t.Fatalf("after stop: heartbeat=%+v, said=%q, want done with /heartbeat resume and /heartbeat remove guidance", beat, said)
+	}
+	stopped := changedAt()
+	if !stopped.After(set) {
+		t.Fatalf("change time after the stop = %v, want later than %v", stopped, set)
+	}
+	if _, err := loops.Control(ctx, cfg, session, KindHeartbeat, verbResume); err != nil {
+		t.Fatal(err)
+	}
+	if beat := stored(t, loops, cfg, session).Heartbeat; beat == nil || beat.Status != active {
+		t.Fatalf("after a resume the heartbeat is %+v, want it active again", beat)
+	}
+	stopped = backdate(time.Second)
+	said, err = loops.Control(ctx, cfg, session, KindHeartbeat, verbRemove)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if beat := stored(t, loops, cfg, session).Heartbeat; beat != nil || !strings.Contains(said, "Heartbeat removed:") {
+		t.Fatalf("after removal: heartbeat=%+v, said=%q, want nil heartbeat and removal confirmation", beat, said)
+	}
+	kept, removed, err := controls.Automations(ctx, cfg, session)
+	if err != nil || len(kept) != 0 || !removed.After(stopped) {
+		t.Fatalf("controls after the removal = %v, changed %v, %v, want none, changed later than %v", kept, removed, err, stopped)
 	}
 }

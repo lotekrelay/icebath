@@ -81,14 +81,44 @@ func claim(ctx context.Context, repo, name, namespace string) (string, string, e
 		} else if listed {
 			continue
 		}
-		switch err := os.Mkdir(path, 0o777); {
+		switch err := mkdirIn(path); {
 		case err == nil:
 			return path, branch, nil
 		case !errors.Is(err, fs.ErrExist):
-			return "", "", err
+			return "", "", errors.New(strs.Capital(unmadeFolder(path, err)))
 		}
 	}
-	return "", "", errors.New("No free worktree name like " + name + " was found. Remove unused worktrees in /worktree and try again.")
+	return "", "", errors.New("No free worktree name like " + name + " was found. Remove unused worktrees, then try again.")
+}
+
+// mkdirIn makes path, a new empty folder in a repository's .worktrees folder. A create that fails removes the .worktrees folder it made
+// when the folder is left empty, so .worktrees is made again for path when it went away meanwhile.
+func mkdirIn(path string) error {
+	err := os.Mkdir(path, 0o777)
+	for range 3 {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
+			return err
+		}
+		err = os.Mkdir(path, 0o777)
+	}
+	return err
+}
+
+// unmade says that a worktree failed because creating the folder at path failed, and why.
+func unmade(path string, err error) string {
+	return "✗ Failed to create worktree: " + unmadeFolder(path, err)
+}
+
+// unmadeFolder says in a sentence that the folder at path could not be created, and why.
+func unmadeFolder(path string, err error) string {
+	why := err.Error()
+	if failure, ok := errors.AsType[*fs.PathError](err); ok {
+		why = failure.Err.Error()
+	}
+	return "could not create folder " + path + ": " + strs.Sentence(why)
 }
 
 // base determines the freshest base ref (upstream, origin HEAD, or local HEAD), fetching if needed. Remote bases use full
@@ -198,6 +228,24 @@ func base(repo string, env map[string]string, fetchTimeout, fresh time.Duration)
 	return "HEAD", unreachable
 }
 
+// unborn says why a new tree cannot start from repo's HEAD while HEAD is not a commit, and what to do: the repository has no commit yet,
+// or the checked-out branch has no commit yet. It returns "" while HEAD is a commit, and when git could not tell.
+func unborn(ctx context.Context, repo string) (string, string) {
+	if _, born, err := output(ctx, repo, 20*time.Second, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err != nil || born {
+		return "", ""
+	}
+	if commit, ok, err := output(ctx, repo, 20*time.Second, "rev-list", "--max-count=1", "--all"); err == nil && ok && commit == "" {
+		return "The repository " + repo + " has no commit yet, so a worktree has nothing to start from.",
+			"Make a first commit in it, then try again."
+	}
+	if branch := currentBranch(ctx, repo, 20*time.Second); branch != "" {
+		return "The branch " + branch + " checked out in " + repo + " has no commit yet, so a worktree has nothing to start from.",
+			"Make a commit on it, or check out a branch that has commits, then try again."
+	}
+	return "The commit checked out in " + repo + " cannot be read, so a worktree has nothing to start from.",
+		"Check out a branch that has commits, then try again."
+}
+
 // ignoreTrees appends .worktrees/ to repo's .gitignore if not already present.
 func ignoreTrees(repo string) {
 	path := filepath.Join(repo, ".gitignore")
@@ -253,13 +301,13 @@ func add(repo, path, branch, ref, label string, say func(string)) (string, strin
 	exists, err := branchExists(ctx, repo, branch)
 	if err != nil {
 		os.Remove(path)
-		say("✗ Failed to create worktree: " + err.Error())
+		say("✗ Failed to create worktree: " + strs.Sentence(err.Error()))
 		return "", "", false
 	}
 	if exists {
 		if failed := failure(run(ctx, repo, env, 2*time.Minute, slices.Concat(fast, []string{"worktree", "add", "--", path, branch})...)); failed != "" {
 			cleanupFailedAdd(repo, path, "", "")
-			say("✗ Failed to create worktree on the existing branch " + branch + ": " + failed)
+			say("✗ Failed to create worktree on the existing branch " + branch + ": " + strs.Sentence(failed))
 			return "", "", false
 		}
 		return "refs/heads/" + branch, "Branch " + branch + ", kept from an earlier worktree", true
@@ -279,17 +327,23 @@ func add(repo, path, branch, ref, label string, say func(string)) (string, strin
 	}
 	failed := create(ref, fast)
 	if failed != "" && ref != "HEAD" {
+		// Local HEAD is the second start, and a HEAD without a commit cannot be it.
+		if why, next := unborn(ctx, repo); why != "" {
+			say("✗ Failed to create worktree from " + strings.TrimPrefix(ref, "refs/remotes/") + ": " + strs.Sentence(failed))
+			say("  " + why + " " + next)
+			return "", "", false
+		}
 		log.Warn().Str("error", failed).Msg("worktree add from " + ref + " failed, retrying from local HEAD")
 		// The cleanup removed the folder, so it is claimed again before the second attempt.
-		if err := os.Mkdir(path, 0o777); err != nil {
-			say("✗ Failed to create worktree: " + err.Error())
+		if err := mkdirIn(path); err != nil {
+			say(unmade(path, err))
 			return "", "", false
 		}
 		ref, label = "HEAD", "Your local HEAD, because creating the worktree from the remote base failed"
 		failed = create(ref, nil)
 	}
 	if failed != "" {
-		say("✗ Failed to create worktree: " + failed)
+		say("✗ Failed to create worktree: " + strs.Sentence(failed))
 		return "", "", false
 	}
 	return ref, label, true
@@ -311,21 +365,23 @@ type Request struct {
 // Create creates an isolated worktree under .worktrees on icebath/<name>, copies .worktreeinclude entries, and locks it for its owner:
 // the conversation the request names, which then owns the tree in cfg's profile's record, or this server process. A named tree
 // continues on icebath/<name> when an earlier worktree with that name left the branch behind. What the tree branched from is kept in
-// the returned tree's Base, and its description is said.
+// the returned tree's Base, and say gets its description. A tree that cannot be made leaves nothing behind in the repository (no
+// .worktrees folder this call made, no .gitignore line), and say gets the reason.
 func (w *Worktrees) Create(ctx context.Context, cfg *config.Config, repo string, request Request, sync bool, say func(string)) *Tree {
-	made := w.create(ctx, cfg, repo, request, sync, say)
+	made, _ := w.create(ctx, cfg, repo, request, sync, say)
 	if made == nil {
 		return nil
 	}
 	return &made.Tree
 }
 
-// create is Create returning the tree with how it was made: its owner, whether a session starts in it, and what it branched from.
-func (w *Worktrees) create(ctx context.Context, cfg *config.Config, repo string, request Request, sync bool, say func(string)) *Owned {
+// create is Create returning the tree with how it was made (its owner, whether a session starts in it, and what it branched from) and
+// whether creation failed specifically because HEAD is unborn (no commits yet).
+func (w *Worktrees) create(ctx context.Context, cfg *config.Config, repo string, request Request, sync bool, say func(string)) (*Owned, bool) {
 	if repo == "" {
 		say("✗ The folder is not inside a git repository, and a worktree needs one.")
 		say("  Choose a folder inside a git repository, or make it one with git init.")
-		return nil
+		return nil, false
 	}
 	name := ""
 	if request.Name != "" {
@@ -333,50 +389,85 @@ func (w *Worktrees) create(ctx context.Context, cfg *config.Config, repo string,
 		name = strs.Head(strings.Trim(unsafeName().ReplaceAllString(request.Name, "-"), "-._"), 250)
 	}
 	dir := filepath.Join(repo, ".worktrees")
+	// already says that a named tree's folder is taken.
+	already := func(path string) {
+		say("✗ Worktree " + path + " already exists.")
+		say("  Choose another name, or remove it with `git worktree remove " + path + "`.")
+	}
+	// A named tree continues on the branch that an earlier worktree with that name left behind, and starts from that branch instead of a
+	// base.
+	kept := false
+	if name != "" {
+		if path := filepath.Join(dir, name); fsx.Lexists(path) {
+			already(path)
+			return nil, false
+		}
+		kept, _ = branchExists(ctx, repo, "icebath/"+name)
+	}
+	ref, label := "HEAD", "Your local HEAD, because Fetch upstream (tools.worktrees.sync) is off"
+	if sync && !kept {
+		ref, label = base(repo, w.remote(context.Background(), cfg), 5*time.Second, 5*time.Minute)
+	}
+	// A new branch that starts from HEAD needs a commit there, and nothing is made in a repository without a commit at HEAD.
+	if !kept && ref == "HEAD" {
+		if why, next := unborn(ctx, repo); why != "" {
+			say("✗ " + why)
+			say("  " + next)
+			return nil, true
+		}
+	}
+	fresh := !fsx.Lexists(dir)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
-		say("✗ Failed to create worktree: " + err.Error())
-		return nil
+		say(unmade(dir, err))
+		return nil, false
+	}
+	// left removes the .worktrees folder again when this call made it and no tree went into it. os.Remove leaves a folder that is not
+	// empty, so a tree that another call made in it meanwhile stays.
+	left := func() {
+		if fresh {
+			_ = os.Remove(dir)
+		}
 	}
 	// The tree's folder is made here, empty, so the checkout and any cleanup after a failed one only ever touch a folder this call made.
 	var path, branch string
 	if name == "" {
 		var err error
 		if path, branch, err = claim(ctx, repo, "icebath-"+strings.ReplaceAll(uuid.NewString(), "-", "")[:8], "icebath/"); err != nil {
-			say("✗ Failed to create worktree: " + err.Error())
-			return nil
+			left()
+			say("✗ Failed to create worktree. " + strs.Full(err.Error()))
+			return nil, false
 		}
 	} else {
 		path, branch = filepath.Join(dir, name), "icebath/"+name
 		_, listed, err := registration(repo, path)
-		if err == nil && listed && !fsx.Lexists(path) {
+		if err != nil {
+			left()
+			say("✗ Failed to create worktree. " + strs.Full(err.Error()))
+			return nil, false
+		}
+		if listed && !fsx.Lexists(path) {
 			// git still lists a tree here although its folder is gone. The stale entry is cleared the way a rebuild clears it, and the
 			// new tree continues on the branch the old tree left.
 			quiet(repo, plain(), 15*time.Second, "", "worktree", "unlock", path)
 			quiet(repo, plain(), 15*time.Second, "", "worktree", "prune")
 		}
-		if err == nil {
-			err = os.Mkdir(path, 0o777)
-		}
-		switch {
+		switch err := mkdirIn(path); {
 		case errors.Is(err, fs.ErrExist):
-			say("✗ Worktree " + path + " already exists.")
-			say("  Choose another name, or remove it with `git worktree remove " + path + "`.")
-			return nil
+			left()
+			already(path)
+			return nil, false
 		case err != nil:
-			say("✗ Failed to create worktree: " + err.Error())
-			return nil
+			left()
+			say(unmade(path, err))
+			return nil, false
 		}
-	}
-	ignoreTrees(repo)
-	ref, label := "HEAD", "Your local HEAD, because Fetch upstream is off in /settings under Tools › Worktrees"
-	// A tree that continues on a branch an earlier worktree left has no base to fetch.
-	if kept, err := branchExists(ctx, repo, branch); sync && (err != nil || !kept) {
-		ref, label = base(repo, w.remote(context.Background(), cfg), 5*time.Second, 5*time.Minute)
 	}
 	ref, label, ok := add(repo, path, branch, ref, label, say)
 	if !ok {
-		return nil
+		left()
+		return nil, false
 	}
+	ignoreTrees(repo)
 	copyIncludes(repo, path)
 	reason := w.processLock(request.Started)
 	if request.Session != "" {
@@ -401,5 +492,5 @@ func (w *Worktrees) create(ctx context.Context, cfg *config.Config, repo string,
 	say("✓ Created worktree " + path + ".")
 	say("  Branch: " + branch)
 	say("  Base:   " + label)
-	return made
+	return made, false
 }

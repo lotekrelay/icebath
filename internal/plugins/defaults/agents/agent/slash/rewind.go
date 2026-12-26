@@ -2,28 +2,38 @@ package slash
 
 import (
 	"context"
+	"strings"
 
 	"github.com/lotekrelay/icebath/v2/internal/slash"
 )
 
-// Handles /rewind: lists the messages, says what one holds, takes it back with everything after it and sends new text in its place, or
-// starts a branch of the session before it and asks the caller's client to open the branch.
+// Handles /rewind: lists user messages, inspects a specific message, rewinds and replaces a message, or branches the session before
+// a message and opens the branch in the client. Inspecting a numbered message is read-only and opens the history view at that message.
 func (c commands) rewind(ctx context.Context, call *slash.Call) (string, error) {
 	said, branch, err := c.agent.Rewind(ctx, call.SessionID, call.Argument)
-	if err == nil && branch != "" {
+	switch argument := strings.TrimSpace(call.Argument); {
+	case err != nil:
+	case branch != "":
 		call.Open(slash.OpenView("resume").WithArgument(branch))
+	case numbered(argument):
+		call.Open(slash.OpenView("history").WithArgument(argument))
 	}
 	return said, err
 }
 
-// Handles /history: lists the messages the person sent in the session.
+// Handles /history: lists the user messages sent in the session.
 func (c commands) history(ctx context.Context, call *slash.Call) (string, error) {
 	return c.agent.History(ctx, call.SessionID)
 }
 
-// Handles /replay: shows, lists or loads saved subagent fan-outs.
+// Handles /replay: shows, lists or loads saved subagent fan-outs. Every form only reads, so each asks for the subagents view on the
+// saved fan-outs, narrowed to what /replay was given after the word replay.
 func (c commands) replay(ctx context.Context, call *slash.Call) (string, error) {
-	return c.agent.Replay(ctx, call.SessionID, call.Argument)
+	said, err := c.agent.Replay(ctx, call.SessionID, call.Argument)
+	if err == nil {
+		call.Open(slash.OpenView("agents").WithArgument(strings.TrimSpace("replay " + strings.TrimSpace(call.Argument))))
+	}
+	return said, err
 }
 
 // Handles /replay-diff: compares the subagents of two replies.

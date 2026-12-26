@@ -17,9 +17,10 @@ func registerSlash(registry *slash.Registry, verbs *server.Verbs) {
 }
 
 func (c commands) Commands(*config.Config) []slash.Command {
+	reading, changing := c.verbs.Reading()
 	return []slash.Command{
 		{Name: "kanban", UiAction: slash.OpenView("kanban"), Usage: "[help|list|show|create|comment|complete|block|unblock|assign|boards ...]",
-			Help: "Manage the shared task board", Run: c.kanban},
+			Help: "Manage the shared task board", Run: c.kanban, Shows: reading, ShowsNot: changing},
 	}
 }
 

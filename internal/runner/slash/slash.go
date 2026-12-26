@@ -45,7 +45,7 @@ func Register(host *slash.Slash, cfg *config.Config, rn *runner.Runner, srv *ser
 
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "services", UiAction: slash.OpenView("services"), Usage: strings.TrimPrefix(usage, "/services "),
-		Help: "View icebath health and background services, and start, stop, or restart them", Run: c.run,
+		Help: "View icebath health and background services, and start, stop, or restart them", Run: c.run, Shows: []string{"list", "wait"},
 		// Services are the whole server's, so a connection whose ticket reaches one profile only lists them and waits on them.
 		Who: []slash.Who{{Verbs: []string{runner.VerbUp, runner.VerbDown, runner.VerbOnce, runner.VerbRestart}, Host: true,
 			Because: "starts and stops the services every profile shares"}}}}

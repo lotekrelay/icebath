@@ -16,6 +16,8 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/config"
 	"github.com/lotekrelay/icebath/v2/internal/hooks"
 	shellconfig "github.com/lotekrelay/icebath/v2/internal/plugins/defaults/hooks/shellhooks/config"
+	"github.com/lotekrelay/icebath/v2/internal/web"
+	webconfig "github.com/lotekrelay/icebath/v2/internal/web/config"
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
@@ -114,7 +116,10 @@ func (r *Registrant) Stored(cfg *config.Config, event, command string) string {
 	return command
 }
 
-// entry converts h into a config map, omitting fields that equal their default values, a matcher of every tool included.
+// WaitApproval is appended to AddHook summaries when a newly added hook awaits user approval.
+const WaitApproval = "It runs once you approve it."
+
+// entry converts h into a config map, omitting fields that equal their default values (including a wildcard matcher).
 func (h Hook) entry() map[string]any {
 	entry := map[string]any{shellconfig.Command: strings.TrimSpace(h.Command)}
 	if matcher := strings.TrimSpace(h.Matcher); !shellconfig.Every(matcher) {
@@ -150,7 +155,7 @@ func (r *Registrant) AddHook(cfg *config.Config, h Hook, allow bool) (string, er
 			said += " " + Unsaved(cfg, h.Command)
 		}
 	case !cfg.GetBool(shellconfig.AutoAccept):
-		said += " It will run once you approve it with " + Slash("allow", h.Event, h.Command) + "."
+		said += " " + WaitApproval
 	}
 	return said, nil
 }
@@ -532,7 +537,7 @@ func items(value any) []any {
 	return nil
 }
 
-// Webhook is a webhook to add: its address and events, and its optional fields as written, an empty one left to its default.
+// Webhook specifies an outbound webhook to add. Empty optional fields use their defaults.
 type Webhook struct {
 	URL       string
 	Events    []string
@@ -543,7 +548,7 @@ type Webhook struct {
 	SecretEnv string
 }
 
-// entry converts w into a config map, omitting fields that equal their default values, a matcher of every tool included.
+// entry converts w into a config map, omitting fields that equal their default values (including a wildcard matcher).
 func (w Webhook) entry() map[string]any {
 	entry := map[string]any{shellconfig.URL: strings.TrimSpace(w.URL), shellconfig.Posted: items(w.Events)}
 	for field, value := range map[string]string{shellconfig.Name: w.Name, shellconfig.Secret: w.Secret, shellconfig.SecretEnv: w.SecretEnv} {
@@ -560,10 +565,64 @@ func (w Webhook) entry() map[string]any {
 	return entry
 }
 
-// AddWebhook validates and stores a new outbound webhook with all of its fields, returning its generated key and status message.
+// unpostable says why the web settings of cfg's profile refuse posts to the webhook address written, which expands to address, in a
+// sentence that says which addresses work, or returns empty when posts go out. It judges the address the way a post judges it before it
+// connects. A host name that does not resolve yet passes, since it may resolve when an event is posted, and so does a host that still
+// holds a ${NAME} reference with nothing set.
+func unpostable(cfg *config.Config, written, address string) string {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" || strings.Contains(parsed.Host, "${") {
+		return ""
+	}
+	site := parsed.Scheme + "://" + parsed.Host + "/"
+	if block := web.Blocked(cfg, site); block != nil {
+		where := block.Source
+		if where == "config" {
+			where = webconfig.BlocklistDomains
+		}
+		return "The website blocklist refuses " + written + " because of its rule " + block.Rule + ". Give an address the blocklist lets " +
+			"through, or take the rule out of " + where + "."
+	}
+	refusal := web.Judge(cfg, site, web.WebPolicy(cfg))
+	switch {
+	case refusal == nil, refusal.Reason == web.ReasonUnresolved:
+		return ""
+	case refusal.Reason == web.ReasonMetadata, refusal.Reason == web.ReasonMetadataHost:
+		return "Webhooks never post to a cloud metadata address, and " + written + " is one. Give the receiving service's own address " +
+			"instead."
+	case refusal.Reason == web.ReasonPrivate:
+		return "Webhooks post only to public addresses while " + webconfig.PrivateURLs + " is off, and " + written + " is a local or " +
+			"private address. Give a public address, or turn " + webconfig.PrivateURLs + " on to post to local and private addresses too."
+	}
+	return strs.Full(refusal.Message) + " Give the receiving service's own address instead."
+}
+
+// readdressed refuses value, a raw webhook entry to write for the webhook name, when its address differs from the address stored for
+// name and the web settings in cfg's profile refuse to post to the new address (unpostable).
+func readdressed(cfg *config.Config, name string, value any) error {
+	entry, _ := value.(map[string]any)
+	written, _ := entry[shellconfig.URL].(string)
+	written = strings.TrimSpace(written)
+	if held := webhookEntry(cfg, name); held != nil {
+		if was, _ := held[shellconfig.URL].(string); strings.TrimSpace(was) == written {
+			return nil
+		}
+	}
+	address, _ := cfg.Expanded(written).(string)
+	if why := unpostable(cfg, written, strings.TrimSpace(address)); why != "" {
+		return &Refusal{Message: why}
+	}
+	return nil
+}
+
+// AddWebhook validates and stores a new outbound webhook with all of its fields, returning its generated key and status message. It
+// refuses, before anything is saved, an address where the web settings refuse to post.
 func (r *Registrant) AddWebhook(cfg *config.Config, w Webhook) (string, string, error) {
 	entry := w.entry()
 	if err := checkWebhook(cfg, entry); err != nil {
+		return "", "", err
+	}
+	if err := readdressed(cfg, "", entry); err != nil {
 		return "", "", err
 	}
 	address, _ := entry[shellconfig.URL].(string)
@@ -599,7 +658,8 @@ func (r *Registrant) WebhookKey(cfg *config.Config, ref string) (string, error) 
 				strs.And(keys) + ". Name one by its key."}
 		}
 	}
-	return "", &Refusal{Message: "No webhook has the key, name or address " + ref + ". List the webhooks with " + Slash("list") + "."}
+	return "", &Refusal{Message: "No webhook has the key, name or address " + ref + ". Check the spelling, or run /hooks list to see " +
+		"configured webhooks."}
 }
 
 // Webhook returns the valid configured webhook ref names by key, name or address as written.
@@ -664,6 +724,9 @@ func (r *Registrant) EditWebhookFields(cfg *config.Config, key string, fields ma
 		return "No changes made to webhook for " + address + ".", nil
 	}
 	if err := checkWebhook(cfg, entry); err != nil {
+		return "", err
+	}
+	if err := readdressed(cfg, key, entry); err != nil {
 		return "", err
 	}
 	// Use SetNamed because user-defined webhook keys may contain dots.
@@ -735,6 +798,10 @@ func (r *Registrant) TestWebhook(ctx context.Context, cfg *config.Config, ref, e
 	if target.Missing {
 		return Tried{Paused: true, Said: "Webhook " + target.Label() + " is paused because " + target.PausedBy() + ", so nothing was sent. Set " +
 			target.Variable + " in the profile .env to post events."}, nil
+	}
+	// The answer for an address the web settings refuse says which addresses work, rather than relaying how the connection was refused.
+	if why := unpostable(cfg, target.Address, target.URL); why != "" {
+		return Tried{Said: "Nothing was sent. " + why}, nil
 	}
 	id := strs.Random(16)
 	text, err := postBody(ctx, cfg, event, Sample(event, ""), id)
@@ -817,12 +884,18 @@ func (r *Registrant) checkOutbound(cfg *config.Config, key string, value any) er
 		} else {
 			entry[field] = value
 		}
-		return checkWebhook(cfg, entry)
+		if err := checkWebhook(cfg, entry); err != nil {
+			return err
+		}
+		return readdressed(cfg, name, entry)
 	case name != "":
 		if value == nil {
 			return nil
 		}
-		return checkWebhook(cfg, value)
+		if err := checkWebhook(cfg, value); err != nil {
+			return err
+		}
+		return readdressed(cfg, name, value)
 	case value == nil:
 		return nil
 	}
@@ -830,8 +903,11 @@ func (r *Registrant) checkOutbound(cfg *config.Config, key string, value any) er
 	if !ok {
 		return &Refusal{Message: "Webhooks must be a map of names to webhook configurations."}
 	}
-	for _, entry := range table {
+	for each, entry := range table {
 		if err := checkWebhook(cfg, entry); err != nil {
+			return err
+		}
+		if err := readdressed(cfg, each, entry); err != nil {
 			return err
 		}
 	}

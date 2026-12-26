@@ -208,7 +208,7 @@ func (s *service) Index(ctx context.Context, request *petv1.IndexRequest) (*petv
 	}
 	response := &petv1.IndexResponse{Index: store.IndexOf(cfg)}
 	query := strings.ToLower(strings.TrimSpace(request.GetQuery()))
-	for _, e := range entries {
+	for _, e := range pet.Listed(entries) {
 		if query != "" && !strings.Contains(strings.ToLower(e.Name), query) && !strings.Contains(strings.ToLower(e.Title), query) {
 			continue
 		}

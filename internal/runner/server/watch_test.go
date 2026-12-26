@@ -3,12 +3,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lotekrelay/icebath/v2/internal/client"
@@ -207,6 +209,67 @@ func TestRunsSayWhatResendAndDropAccept(t *testing.T) {
 		if got := (flags{sent.GetResendable(), sent.GetDroppable(), sent.GetShown()}); got != want[sent.GetId()] {
 			t.Errorf("delivery %s = %+v, want %+v", sent.GetId(), got, want[sent.GetId()])
 		}
+	}
+}
+
+// TestARunListsTheAddressesItsSourceDeliversTo verifies that List gives a run that its source delivers itself, such as a scheduled job's
+// run, the addresses that source promised, labelled, after the addresses the runner delivers to, each address once.
+func TestARunListsTheAddressesItsSourceDeliversTo(t *testing.T) {
+	cfg, _, rpc := composed(t, places)
+	at := time.Now().Add(-time.Minute)
+	ended(t, cfg, runner.Record{ID: "r1", Source: "test", Title: "Digest", State: runner.Done, Promised: "telegram",
+		Started: at.Add(-time.Minute), Ended: at})
+	ended(t, cfg, runner.Record{ID: "r2", Source: "test", Title: "Report", State: runner.Done, Deliver: "room:5",
+		Promised: "room:5,telegram", Started: at.Add(-2 * time.Minute), Ended: at.Add(-time.Second)})
+	answer, err := rpc.List(t.Context(), &runnerv1.ListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(answer.GetRecent()) != 2 {
+		t.Fatalf("List recent = %v, want the two runs", answer.GetRecent())
+	}
+	want := map[string][2]string{"r1": {"telegram", "Telegram"}, "r2": {"room:5,telegram", "Room 5, Telegram"}}
+	for _, run := range answer.GetRecent() {
+		if got := [2]string{run.GetDeliver(), run.GetDeliverShown()}; got != want[run.GetId()] {
+			t.Errorf("run %s delivers to %q shown as %q, want %q shown as %q", run.GetId(), got[0], got[1], want[run.GetId()][0],
+				want[run.GetId()][1])
+		}
+	}
+}
+
+// TestDeliveriesListEveryStateUnlessAskedForSome verifies that Deliveries lists every queued delivery, including deliveries that arrived,
+// when the request leaves the states empty, lists only the states it asks for otherwise, and refuses a word that is not a delivery state.
+func TestDeliveriesListEveryStateUnlessAskedForSome(t *testing.T) {
+	sent := offering{
+		{Kind: "inbox", Title: "Inbox", Deliver: func(context.Context, *config.Config, string, runner.Delivery) error { return nil }},
+		{Kind: "outbox", Title: "Outbox", Deliver: func(context.Context, *config.Config, string, runner.Delivery) error {
+			return runner.Permanent(errors.New("The outbox is closed."))
+		}},
+	}
+	cfg, rn, rpc := composed(t, sent)
+	rn.Deliver(nil, cfg.In(profile.Default), "inbox,outbox", runner.Delivery{Title: "Digest", Text: "The news.", Source: "test"}, nil)
+	listed := func(states ...string) []string {
+		t.Helper()
+		answer, err := rpc.Deliveries(t.Context(), &runnerv1.DeliveriesRequest{States: states})
+		if err != nil {
+			t.Fatalf("Deliveries(%v): %v", states, err)
+		}
+		var out []string
+		for _, queued := range answer.GetDeliveries() {
+			out = append(out, queued.GetAddress()+" "+queued.GetState())
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := listed(), []string{"inbox " + runner.DeliveryDelivered, "outbox " + runner.DeliveryFailed}; !slices.Equal(got, want) {
+		t.Errorf("Deliveries in no particular state = %v, want %v", got, want)
+	}
+	if got, want := listed(runner.DeliveryFailed), []string{"outbox " + runner.DeliveryFailed}; !slices.Equal(got, want) {
+		t.Errorf("Deliveries that failed = %v, want %v", got, want)
+	}
+	_, err := rpc.Deliveries(t.Context(), &runnerv1.DeliveriesRequest{States: []string{"abandoned"}})
+	if connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Errorf("Deliveries in the state abandoned = %v, want InvalidArgument", err)
 	}
 }
 

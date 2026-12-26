@@ -123,7 +123,8 @@ scope() {
 		tail='))(?&core)(?![^<>"\n]*+(?:"[^<>"\n]*+"[^<>"\n]*+)*+>)[^<>\n]*+'
 		;;
 	locale)
-		globs='/internal/languages/locales/**/*.yaml'
+		globs='/internal/languages/locales/**/*.yaml
+/cmd/icebath/internal/core/locales/**/*.yaml'
 		gap='[ ]'
 		head='(?m)(?(DEFINE)(?<ss>(?:(?<=^")|(?<=[.!?:][ ])|(?<=\x{27E9}[ ]))(?=[A-Z]))(?<se>(?=[.!?]?":)|(?=[.!?][ ]))(?<te>(?=":|[ ]\x{27E8}))(?<core>'
 		tail='))^"(?:[^"\\\n]|\\.)*?\K(?&core)(?=(?:[^"\\\n]|\\.)*+":)[^\n]*+'
@@ -134,6 +135,7 @@ scope() {
 *.json
 *.jsonc
 !/internal/languages/locales/**
+!/cmd/icebath/internal/core/locales/**
 !lock.json
 !extras.json
 !runtimes.json'

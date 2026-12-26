@@ -43,6 +43,7 @@ func Register(registry *slash.Slash, apps *gatewaysetup.Apps, verbs *gatewayserv
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "chatapps", UiAction: slash.OpenView("chatapps"), Usage: usage,
 		Help: "Show chat apps, turn them on or off, reconnect or fix them, and add new ones", Run: c.run, Values: c.values,
+		Shows: []string{"list", "status", "catalog", "add", "off", "fix"}, ShowsNot: []string{"off ... confirm ...", "fix ... confirm ..."},
 		// An installed extension runs with the person's own authority, so the install is held to what /extensions install and
 		// ChatAppsService.Install allow.
 		Who: []slash.Who{{Verbs: []string{"install"}, Callers: slash.Clients, Grant: server.CanLower,

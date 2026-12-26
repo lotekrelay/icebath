@@ -33,6 +33,6 @@ func (c checks) cleartext(_ context.Context, cfg *config.Config) ([]security.Fin
 	return []security.Finding{{Severity: security.High, Title: "Profile connects to a remote server over plain HTTP",
 		About: "The clients of profile " + cfg.Profile() + " on this computer connect to " + remote.Address(saved) + " without encryption, " +
 			"which exposes the server password and all traffic in plain text.",
-		Fix: "Reach that server through an SSH tunnel to 127.0.0.1 or through an HTTPS reverse proxy, and save that address with " +
-			"/server connect."}}, nil
+		Fix: "Reach that server through an SSH tunnel to 127.0.0.1 or through an HTTPS reverse proxy, and save that address as the " +
+			"profile's server."}}, nil
 }

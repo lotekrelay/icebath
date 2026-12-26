@@ -43,6 +43,34 @@ func profiled(t *testing.T) *config.Config {
 	return cfg
 }
 
+// TestAnAddressOutsideCannotReachNamesTheSetting verifies that Address says which setting makes a webhook reachable from outside, by its
+// key: the listener setting while the listener is off, and the public address setting while it is not set or not https, and that an
+// https public address gives the URL with no warning.
+func TestAnAddressOutsideCannotReachNamesTheSetting(t *testing.T) {
+	cfg, _, s := testService(t)
+	for _, c := range []struct {
+		enabled bool
+		public  string
+		want    string
+	}{{false, "", webhooksconfig.Enabled}, {true, "", webhooksconfig.Public}, {true, "http://tunnel.example.test", webhooksconfig.Public}} {
+		if err := cfg.Set(webhooksconfig.Enabled, c.enabled); err != nil {
+			t.Fatal(err)
+		}
+		if err := cfg.Set(webhooksconfig.Public, c.public); err != nil {
+			t.Fatal(err)
+		}
+		if _, why := s.Address(cfg, "github"); !strings.Contains(why, c.want) || strings.Contains(why, "/settings") {
+			t.Errorf("Address with the listener on %t and public address %q warns %q, want it to name %s", c.enabled, c.public, why, c.want)
+		}
+	}
+	if err := cfg.Set(webhooksconfig.Public, "https://tunnel.example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if address, why := s.Address(cfg, "github"); why != "" || address != "https://tunnel.example.test/p/default/webhooks/github" {
+		t.Errorf("Address with an https public address = %q, %q, want the public URL and no warning", address, why)
+	}
+}
+
 // heard captures a single HTTP request received by a test server.
 type heard struct {
 	method, path string

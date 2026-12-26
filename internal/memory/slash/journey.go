@@ -32,6 +32,8 @@ const recent = 8
 func (c commands) journeyCommand() slash.Command {
 	return slash.Command{Name: "journey", UiAction: slash.OpenView("journey"), Aliases: []string{"learning", "memory-graph"}, Usage: journeyUsage,
 		Help: "Show what the agent has learned over time", Run: c.journey,
+		Shows:    []string{"list", "skills", "notes", "find", "show", "delete", "remove", "rm"},
+		ShowsNot: []string{"delete ... confirm ...", "remove ... confirm ...", "rm ... confirm ..."},
 		Who: []slash.Who{{Verbs: []string{"edit", "delete ... confirm", "remove ... confirm", "rm ... confirm"}, Callers: slash.Clients,
 			Because: "rewrites what the agent learned"}}}
 }

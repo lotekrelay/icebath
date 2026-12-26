@@ -111,6 +111,8 @@ type Header struct {
 	TensorBytes, EmbeddingBytes, ExpertBytes, LazyTensorBytes int64
 	FFN                                                       map[int]int64
 	Recurrent                                                 map[int]bool
+	// Length of the header up to the aligned start of the tensor data, summed across parts by Join, and 0 for a header Peek read
+	HeaderBytes int64
 }
 
 // newHeader allocates an empty Header for name.
@@ -118,20 +120,18 @@ func newHeader(name string) *Header {
 	return &Header{Path: name, Metadata: map[string]any{}, Digests: map[string]string{}, FFN: map[int]int64{}, Recurrent: map[int]bool{}}
 }
 
-// Read parses a GGUF header from disk, combining tensor totals across all readable split parts.
+// Read parses a GGUF header from disk, combining tensor totals across split parts. Any unreadable part fails the entire read so partial
+// totals never understate the model size.
 func Read(file string) (*Header, error) {
 	parts := Parts(file)
 	if parts == nil {
 		return readPart(file)
 	}
 	var headers []*Header
-	for i, part := range parts {
+	for _, part := range parts {
 		h, err := readPart(part)
 		if err != nil {
-			if i == 0 {
-				return nil, err
-			}
-			continue
+			return nil, err
 		}
 		headers = append(headers, h)
 	}
@@ -154,6 +154,7 @@ func Join(parts []*Header) *Header {
 		out.EmbeddingBytes = satAdd(out.EmbeddingBytes, h.EmbeddingBytes)
 		out.ExpertBytes = satAdd(out.ExpertBytes, h.ExpertBytes)
 		out.LazyTensorBytes = satAdd(out.LazyTensorBytes, h.LazyTensorBytes)
+		out.HeaderBytes = satAdd(out.HeaderBytes, h.HeaderBytes)
 		for block, n := range h.FFN {
 			out.FFN[block] = satAdd(out.FFN[block], n)
 		}
@@ -216,6 +217,8 @@ type reader struct {
 	r    *bufio.Reader
 	path string
 	tee  hash.Hash
+	// Bytes read so far, so the header length is known once the tensor table ends
+	at int64
 }
 
 func (g *reader) exact(n int64) ([]byte, error) {
@@ -226,6 +229,7 @@ func (g *reader) exact(n int64) ([]byte, error) {
 	if _, err := io.ReadFull(g.r, b); err != nil {
 		return nil, fmt.Errorf("%s: %w: truncated header", filepath.Base(g.path), ErrNotModel)
 	}
+	g.at += n
 	if g.tee != nil {
 		g.tee.Write(b)
 	}
@@ -356,7 +360,9 @@ func (g *reader) skip(kind uint32) error {
 			_, err := g.exact(int64(min(n, math.MaxInt32)))
 			return err
 		}
-		if _, err := g.r.Discard(int(min(n, math.MaxInt32))); err != nil {
+		skipped, err := g.r.Discard(int(min(n, math.MaxInt32)))
+		g.at += int64(skipped)
+		if err != nil {
 			return fmt.Errorf("%s: %w: truncated header", filepath.Base(g.path), ErrNotModel)
 		}
 		return nil
@@ -505,6 +511,13 @@ func decode(src io.Reader, name string, peek bool) (*Header, error) {
 			h.Recurrent[blockOf(ssm.FindStringSubmatch(name)[1])] = true
 		}
 	}
+	// Tensor data starts at the next multiple of general.alignment, defaulting to 32 bytes when omitted or invalid.
+	const maxAlignment = 1 << 20
+	align := whole(h.Metadata["general.alignment"])
+	if align < 1 || align > maxAlignment || align&(align-1) != 0 {
+		align = 32
+	}
+	h.HeaderBytes = satAdd(g.at, align-1) / align * align
 	return h, nil
 }
 

@@ -19,8 +19,9 @@ import (
 type Said func(ctx context.Context, cfg *config.Config, call *slash.Call, rest string) (string, error)
 
 // Of returns the command named name that opens the view of the same name and answers with what said returns. An "@profile" prefix of
-// the argument names the profile the answer is about, when the connection may reach it. The whole argument goes to the client's view.
-func Of(name, usage, help string, said Said) slash.Command {
+// the argument names the profile the answer is about, when the connection may reach it. The whole argument goes to the client's view,
+// except for the forms changing lists, which change something and answer with what they did (slash.View).
+func Of(name, usage, help string, said Said, changing ...string) slash.Command {
 	return slash.View(name, usage, help, func(ctx context.Context, call *slash.Call) (string, error) {
 		cfg, rest := call.Config, strings.TrimSpace(call.Argument)
 		if named, after := profile.Split(call.Argument); named != "" {
@@ -31,7 +32,7 @@ func Of(name, usage, help string, said Said) slash.Command {
 			cfg, rest = reached, strings.TrimSpace(after)
 		}
 		return said(ctx, cfg, call, rest)
-	})
+	}, changing...)
 }
 
 // Profile returns the configuration of the profile an "@profile" prefix names, the way an RPC resolves a profile it is asked about:

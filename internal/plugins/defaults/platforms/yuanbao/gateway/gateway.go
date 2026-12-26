@@ -89,7 +89,8 @@ func Register(registry *gateway.Registry) {
 		Ready: func(cfg *config.Config) bool {
 			return strings.TrimSpace(cfg.GetString(yuanbaoconfig.AppID)) != "" && strings.TrimSpace(cfg.GetString(yuanbaoconfig.AppSecret)) != ""
 		},
-		Connect: connect,
+		Requires: []string{yuanbaoconfig.AppID, yuanbaoconfig.AppSecret},
+		Connect:  connect,
 	})
 }
 

@@ -405,15 +405,15 @@ func happened(event room.Event, seated cast) (string, bool) {
 		for i, id := range said.Members {
 			names[i] = seated.name(id)
 		}
-		return fmt.Sprintf("Created room %s with members %s.", said.Name, strs.And(names)), true
+		return fmt.Sprintf("%s room %s with members %s.", acted(actorName(event.Actor), "created"), said.Name, strs.And(names)), true
 	case room.Renaming:
-		return "Renamed to " + said.Name + ".", true
+		return acted(actorName(event.Actor), "renamed the room to "+said.Name) + ".", true
 	case room.Disbanding:
-		return "The room was disbanded.", true
+		return acted(actorName(event.Actor), "disbanded the room") + ".", true
 	case room.Settings:
-		return configured(seated, said), true
+		return configured(seated, said, actorName(event.Actor)), true
 	case room.Membership:
-		return reseated(said), true
+		return reseated(said, actorName(event.Actor)), true
 	case room.Halt:
 		return "Stopped room work.", true
 	case room.Activity:
@@ -487,8 +487,27 @@ func toolsUsed(said room.Tools) string {
 	return strs.And(calls)
 }
 
-// configured formats a room settings event line.
-func configured(seated cast, said room.Settings) string {
+// actorName returns the subject for a room-change log line: "You" for the local user, the user's name for anyone else, or "" for non-user events.
+func actorName(actor room.Actor) string {
+	switch {
+	case actor.Kind != room.ActorUser:
+		return ""
+	case actor.ID == "local":
+		return "You"
+	}
+	return strs.Filled(strs.Line(actor.Name), actor.Profile, actor.ID)
+}
+
+// acted builds an active-voice clause prefix from who and a lowercase past-tense verb phrase.
+func acted(who, verb string) string {
+	if who == "" {
+		return strs.Capital(verb)
+	}
+	return who + " " + verb
+}
+
+// configured formats a room settings event line with who as the active subject when non-empty.
+func configured(seated cast, said room.Settings, who string) string {
 	routing := "all members reply to each message"
 	switch said.Routing {
 	case room.RoutingLead:
@@ -500,15 +519,15 @@ func configured(seated cast, said room.Settings) string {
 	if text := clause(said.Purpose); text != "" {
 		purpose = "purpose is \"" + text + "\""
 	}
-	line := "Updated room settings: " + strs.And([]string{routing, purpose}) + "."
+	line := acted(who, "updated room settings") + ": " + strs.And([]string{routing, purpose}) + "."
 	if notes := strings.TrimSpace(said.Notes); notes != "" {
 		return line + " Notes:\n    " + strings.ReplaceAll(notes, "\n", "\n    ")
 	}
 	return line + " No notes are set."
 }
 
-// reseated formats a membership change event line.
-func reseated(said room.Membership) string {
+// reseated formats a membership change event line with who as the active subject when non-empty.
+func reseated(said room.Membership, who string) string {
 	before, after := map[string]bool{}, map[string]bool{}
 	for _, member := range said.Previous {
 		before[member.ID] = true
@@ -537,7 +556,7 @@ func reseated(said room.Membership) string {
 		for i, member := range said.Members {
 			seats[i] = named(member)
 		}
-		return "Reordered members: " + strs.And(seats) + "."
+		return acted(who, "reordered members") + ": " + strs.And(seats) + "."
 	}
-	return "Updated members: " + strs.And(changes) + "."
+	return acted(who, "updated members") + ": " + strs.And(changes) + "."
 }

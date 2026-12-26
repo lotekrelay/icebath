@@ -59,7 +59,7 @@ func testCutRead(t *testing.T, v *Verbs, id string) {
 	if !strings.Contains(said, "Events after #") || !strings.Contains(said, "did not fit in one response") {
 		t.Fatalf("reading room log: expected truncated output, got %d bytes without notice", len(said))
 	}
-	if !strings.Contains(said, "  Created room Release with members maple and Helen.\n") {
+	if !strings.Contains(said, "  You created room Release with members maple and Helen.\n") {
 		t.Errorf("reading room log: expected creation with maple and Helen, got %q", firstLines(said))
 	}
 	if strings.Contains(said, "with members maple and helper") || strings.Contains(said, "Rita") {
@@ -111,10 +111,8 @@ func TestLoggedCutRoomCopy(t *testing.T) {
 		Revision: 1})
 	events := make([]room.Event, len(payloads))
 	for i, payload := range payloads {
-		actor := room.Actor{Kind: room.ActorSystem, ID: "room-control"}
-		if _, said := payload.(room.Message); said {
-			actor = room.Actor{Kind: room.ActorUser, ID: "local", Name: "Nick"}
-		}
+		// Messages and room changes alike are written by the user who made them.
+		actor := room.Actor{Kind: room.ActorUser, ID: "local", Name: "Nick"}
 		events[i] = room.Event{Room: "copy", Seq: int64(i + 1), ID: fmt.Sprintf("e%d", i+1), Actor: actor, Epoch: 1, Payload: payload,
 			At: testAt}
 	}
@@ -246,7 +244,7 @@ func TestApproveAndDenyReplicaRoom(t *testing.T) {
 	testFine(t, "marshaling host status", err)
 	_, err = v.store.Ingest(ctx, room.Pushed{
 		Room: "copy", Name: "Release", Members: []room.Member{maple, helper}, Authority: "install:home", Epoch: 1, Latest: 1,
-		Events: []room.Event{{Room: "copy", Seq: 1, ID: "system:room-created", Actor: room.Actor{Kind: room.ActorSystem, ID: "room-control"},
+		Events: []room.Event{{Room: "copy", Seq: 1, ID: "system:room-created", Actor: room.Actor{Kind: room.ActorUser, ID: "local"},
 			Epoch: 1, Payload: room.Creation{Name: "Release", Members: []string{maple.ID, helper.ID}}, At: testAt}},
 		Home: "home", Label: "Home", Profile: "default", Status: string(status),
 	})

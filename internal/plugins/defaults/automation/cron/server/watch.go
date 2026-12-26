@@ -15,20 +15,19 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/fsx"
 	cronv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/cron/v1"
 	"github.com/lotekrelay/icebath/v2/pkg/gen/icebath/plugins/cron/v1/cronv1connect"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 )
 
 // watchEvery is how often a watch reads the List answer again while its file watches cannot be trusted to hear every change.
 const watchEvery = 10 * time.Second
 
-// Files returns the file cfg's jobs are kept in, whose changes move the jobs another feature lists by name and schedule, so a watch there
-// hears a job made, renamed or removed in another process.
+// Files returns the job store path for cfg so watchers in other features detect jobs created, renamed, or removed across processes.
 func (s *Scheduler) Files(cfg *config.Config) []string {
 	return []string{storeOf(cfg).path()}
 }
 
-// watched returns the files of cfg's job store whose changes move the List answer: the jobs, their incidents, the provider delays, the
-// suggestions and the scheduler heartbeat. Every check of the jobs rewrites the heartbeat, so a run that ends in another process, which
-// only releases its run lock there, is heard at the check that follows it.
+// watched returns the job store files that affect List output: jobs, incidents, provider delays, suggestions, and the scheduler heartbeat.
+// Because every scheduler check rewrites the heartbeat, runs that finish in another process are picked up on the following check.
 func (s *Scheduler) watched(cfg *config.Config) []string {
 	store := storeOf(cfg)
 	return []string{store.path(), store.incidentsPath(), store.holdsPath(), store.suggestions(), store.tickerPath()}
@@ -70,7 +69,7 @@ func (s *service) Watch(ctx context.Context, request *cronv1.ListRequest, stream
 	var last *cronv1.ListResponse
 	for {
 		shifted := s.scheduler.host.Shifted()
-		response, err := s.list(cfg, health.report)
+		response, err := s.list(lang.Of(ctx), cfg, health.report)
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	approvalsconfig "github.com/lotekrelay/icebath/v2/internal/approvals/config"
@@ -44,6 +45,30 @@ func TestSessionModeOverridesAndYolo(t *testing.T) {
 	}
 	if _, err := a.Skip(cfg, "", true); err == nil || err.Error() != approvalsconfig.NoSession {
 		t.Fatalf("Skip(\"\", true) err = %v, want %q", err, approvalsconfig.NoSession)
+	}
+}
+
+// TestSkipNotesSayWhatTheSessionDoes verifies that turning approval prompts off and on for a session, and the standing of a session
+// without them, say in plain words what the session does from then on, never naming the switch itself.
+func TestSkipNotesSayWhatTheSessionDoes(t *testing.T) {
+	t.Setenv("ICEBATH_YOLO_MODE", "")
+	a, cfg, _ := approving(t, "approvals:\n  mode: manual\n")
+	if said, err := a.Skip(cfg, "s", true); err != nil || said != "This session now runs every command without asking for approval." {
+		t.Fatalf("Skip(s, true) = %q, %v, want what the session does now", said, err)
+	}
+	if said := a.Standing(cfg, "s"); !strings.HasSuffix(said, " This session runs every command without asking for approval.") {
+		t.Errorf("Standing with approvals skipped = %q, want what the session does", said)
+	}
+	if said := ModeKept(cfg, approvalsconfig.Off); said != "This session still runs every command without asking for approval." {
+		t.Errorf("ModeKept(off) = %q, want what the session still does", said)
+	}
+	if said, err := a.Skip(cfg, "s", false); err != nil || said != "This session asks for approval again before risky commands." {
+		t.Errorf("Skip(s, false) = %q, %v, want what the session does again", said, err)
+	}
+	for _, said := range []string{SkipNote(true), SkipNote(false), SkipKept()} {
+		if strings.Contains(said, "Skip") || strings.Contains(said, " On") || strings.Contains(said, " Off") {
+			t.Errorf("note %q names the switch instead of saying what the session does", said)
+		}
 	}
 }
 

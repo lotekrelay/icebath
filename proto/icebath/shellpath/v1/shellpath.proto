@@ -32,7 +32,8 @@ message Item {
   string group = 1;
   // The thing checked, such as "On PATH", a shell's name or a launcher's name.
   string title = 2;
-  // The finding in a few words: a file or folder path, a path and the program it leads to, or a short state.
+  // The finding in a few words: a file or folder path, a short state, or a path followed by " → " and the program it leads to when
+  // the path is a link or a script that starts another file.
   string value = 3;
   // The outcome: "good", "warn", "bad" or "note".
   string state = 4;

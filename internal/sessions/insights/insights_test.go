@@ -397,3 +397,21 @@ func TestLedgerSpendCountsOnlyWithinTheWindow(t *testing.T) {
 			r.Sessions, r.Usage)
 	}
 }
+
+func TestSegmentOnlyDayCountsAsActiveAndKeepsCostBucketsConsistent(t *testing.T) {
+	day1 := ran("tip-1", "cli", "model-a", 2*day, time.Minute, 100, 50)
+	day1.Conversation, day1.Messages, day1.Status, day1.Usage.Cost = "conv-1", 2, Estimated, 0.01
+	day2Seg := ran("seg-2", "cli", "model-b", day, time.Minute, 200, 80)
+	day2Seg.Conversation, day2Seg.Messages, day2Seg.Status = "conv-1", 4, Unpriced
+	day3 := ran("tip-3", "cli", "model-a", time.Hour, time.Minute, 150, 50)
+	day3.Conversation, day3.Messages, day3.Status, day3.Usage.Cost = "conv-3", 2, Estimated, 0.02
+	in := stretch(7, "", []Session{day1, day3}, nil, nil)
+	in.Segments = []Session{day2Seg}
+	r := Aggregate(in)
+	if r.Sessions != 2 || r.ActiveDays != 3 || r.Streak != 3 {
+		t.Fatalf("sessions=%d activeDays=%d streak=%d, want 2 sessions, 3 active days, streak 3", r.Sessions, r.ActiveDays, r.Streak)
+	}
+	if r.Usage.Unpriced != 1 || r.UnpricedSessions != 1 {
+		t.Fatalf("unpriced=%d unpricedSessions=%d, want 1 and 1", r.Usage.Unpriced, r.UnpricedSessions)
+	}
+}

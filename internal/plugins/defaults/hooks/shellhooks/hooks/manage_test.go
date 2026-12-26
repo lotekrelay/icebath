@@ -944,8 +944,7 @@ func TestEveryToolIsNoMatcher(t *testing.T) {
 	}
 }
 
-// TestRevokeTakesBackWhatItNames verifies that Revoke takes back the approval of one event or of every event, the approvals held in
-// memory with those in the allowlist.
+// TestRevokeTakesBackWhatItNames verifies that Revoke removes approvals for one event or all events from both memory and the allowlist.
 func TestRevokeTakesBackWhatItNames(t *testing.T) {
 	r, cfg, _ := managed(t, settings)
 	for _, event := range []string{hooks.PreToolCall, hooks.SessionEnd} {
@@ -1158,5 +1157,20 @@ func TestASessionOpeningAsksAboutWhatWaits(t *testing.T) {
 	}
 	if asks() {
 		t.Fatal("a session opening asks while automatic approval is on")
+	}
+}
+
+// TestAHookCommandExpandsTheHomeOfEveryWord verifies that hook commands expand a leading ~ in every argument, including script paths,
+// while leaving internal ~ characters unchanged.
+func TestAHookCommandExpandsTheHomeOfEveryWord(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	argv, err := argvOf("~/hooks/run.sh --config ~/hooks/check.toml --name=~x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{home + "/hooks/run.sh", "--config", home + "/hooks/check.toml", "--name=~x"}; !slices.Equal(argv, want) {
+		t.Errorf("argvOf() = %q, want %q", argv, want)
 	}
 }

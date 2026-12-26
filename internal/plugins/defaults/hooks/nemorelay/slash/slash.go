@@ -42,7 +42,7 @@ func Register(registry *slash.Registry, cfg *config.Config, rt *runtimes.Runtime
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: nemorelayconfig.Name, UiAction: slash.OpenView(nemorelayconfig.Name), Usage: strings.TrimPrefix(usage, "/nemorelay "),
 		Help: "Show NeMo Relay status, turn it on or off, disable or enable plugins, restart or reinstall it, or read its log", Run: c.run,
-		Values: c.values}}
+		Values: c.values, Shows: []string{"status", "plugins", "log"}}}
 }
 
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {

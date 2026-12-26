@@ -20,7 +20,7 @@ func Register(registry *slash.Slash, verbs *server.Verbs) {
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: "logs", UiAction: slash.OpenView("logs"), Usage: "[list | <log>] [<lines>] [--level <level>] [--component <part>] [--session <id>] [--since <time>] ...",
-			Help: "Read masked icebath logs", Run: c.logs},
+			Help: "Read masked icebath logs", Run: c.logs, Shows: []string{"*"}},
 	}
 }
 

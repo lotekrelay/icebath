@@ -438,6 +438,8 @@ func (r *run) close(h *handover, built install.Build) {
 		}
 	case h.self.Purpose == install.Server:
 		r.say("Updated icebath to " + built.Shown() + ". Restart this server to run the new version.")
+	case install.Standalone():
+		r.say("Updated icebath to " + built.Shown() + ". Close and reopen icebath to run the new version.")
 	default:
 		r.say("Updated icebath to " + built.Shown() + ". This program runs an embedded icebath server, which keeps running until whoever " +
 			"runs the program restarts it.")

@@ -169,7 +169,7 @@ type Offer struct {
 	Expires *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=expires,proto3" json:"expires,omitempty"`
 	// Display name of the upstream's provider.
 	Label string `protobuf:"bytes,4,opt,name=label,proto3" json:"label,omitempty"`
-	// What to do to make the upstream ready, empty when it is.
+	// What to do to make the upstream ready, in words that hold in any client, empty when it is.
 	Remedy        string `protobuf:"bytes,5,opt,name=remedy,proto3" json:"remedy,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -267,7 +267,7 @@ type StatusResponse struct {
 	Offers []*Offer `protobuf:"bytes,12,rep,name=offers,proto3" json:"offers,omitempty"`
 	// The provider terms notice the user confirms before the proxy turns on.
 	Notice string `protobuf:"bytes,13,opt,name=notice,proto3" json:"notice,omitempty"`
-	// The status in sentences, as /signin-proxy status answers.
+	// The status in sentences, in words that hold in any client, each upstream in its own sentence.
 	Lines         []string `protobuf:"bytes,14,rep,name=lines,proto3" json:"lines,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -566,7 +566,7 @@ func (x *ChooseRequest) GetUpstream() string {
 // What a change did.
 type ChangeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The outcome in sentences, as /signin-proxy answers it.
+	// The outcome in sentences, in words that hold in any client.
 	Lines []string `protobuf:"bytes,1,rep,name=lines,proto3" json:"lines,omitempty"`
 	// The proxy after the change, without the access key.
 	Status        *StatusResponse `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`

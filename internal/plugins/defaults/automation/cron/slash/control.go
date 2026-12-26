@@ -18,6 +18,7 @@ import (
 	"github.com/lotekrelay/icebath/v2/internal/runner"
 	"github.com/lotekrelay/icebath/v2/internal/slash"
 	"github.com/lotekrelay/icebath/v2/internal/tools"
+	"github.com/lotekrelay/icebath/v2/pkg/lang"
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
@@ -36,15 +37,23 @@ func (c commands) control(ctx context.Context, call *slash.Call, cfg *config.Con
 	case "status":
 		out, err = c.status(ctx, cfg)
 	case "doctor":
-		out, err = c.doctor(cfg)
+		out, err = c.doctor(lang.Of(ctx), cfg)
 	case "run":
 		out, err = c.runNow(ctx, call, cfg, rest)
 	case "remove", "rm", "delete":
 		if rest == "" {
 			return "", true, errors.New("Usage: /cron remove <job>. Run /cron list to see job IDs.")
 		}
-		var job *server.Job
-		if job, err = c.scheduler.Remove(ctx, cfg, rest); err == nil {
+		var found, job *server.Job
+		var after string
+		if found, after, err = c.named(cfg, rest); err != nil {
+			return "", true, err
+		}
+		if after != "" {
+			return "", true, fmt.Errorf("/cron remove takes one job, and %q after %s is not part of its name. Remove those extra words and try again.",
+				strs.Line(after), found.Title())
+		}
+		if job, err = c.scheduler.Remove(ctx, cfg, found.ID); err == nil {
 			out = "Removed " + job.Title() + " (" + job.ID + ")."
 		}
 	case "notepad", "notes":
@@ -63,6 +72,55 @@ func (c commands) control(ctx context.Context, call *slash.Call, cfg *config.Con
 		return "", false, nil
 	}
 	return out, true, err
+}
+
+// named resolves the job a /cron verb names at the start of rest, by its ID or by its name with any spaces in it, quoted or not, and
+// returns it with the remaining text after the name.
+func (c commands) named(cfg *config.Config, rest string) (*server.Job, string, error) {
+	job, after, _, err := c.namedList(cfg, rest)
+	return job, after, err
+}
+
+// namedList resolves the leading job reference in rest like named and also returns the loaded job list so callers avoid listing twice.
+func (c commands) namedList(cfg *config.Config, rest string) (*server.Job, string, []*server.Job, error) {
+	jobs, err := c.scheduler.List(cfg)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	job, after, err := server.Leading(jobs, rest)
+	if server.Missing(err) {
+		return nil, "", nil, fmt.Errorf("No job has the ID or name %q. Run /cron list to see available jobs.", missingRef(rest))
+	}
+	return job, after, jobs, err
+}
+
+// missingRef extracts the job token from rest for missing-job errors without including quoted follow-up tokens, key=value options, or
+// trailing until/at clauses.
+func missingRef(rest string) string {
+	words, err := strs.Chat(rest)
+	if err != nil || len(words) == 0 {
+		return strs.Line(rest)
+	}
+	if first := rest[words[0].Start]; first == '"' || first == '\'' {
+		return words[0].Text
+	}
+	var parts []string
+	for i, word := range words {
+		if i > 0 {
+			if rest[word.Start] == '"' || rest[word.Start] == '\'' {
+				break
+			}
+			if key, _, hasEq := strings.Cut(word.Text, "="); hasEq && !strings.ContainsAny(key, " \t") {
+				break
+			}
+			lower := strings.ToLower(word.Text)
+			if (lower == "until" || lower == "at") && i+1 < len(words) {
+				break
+			}
+		}
+		parts = append(parts, word.Text)
+	}
+	return strs.Line(strings.Join(parts, " "))
 }
 
 // chatter returns the chat user who sent the command and their chat app's tool surface, or nil for the local user or a client: a job
@@ -85,8 +143,8 @@ func (c commands) status(ctx context.Context, cfg *config.Config) (string, error
 }
 
 // doctor lists the health problems of the profile's jobs.
-func (c commands) doctor(cfg *config.Config) (string, error) {
-	found, checked, err := c.scheduler.Diagnose(cfg)
+func (c commands) doctor(said *lang.Language, cfg *config.Config) (string, error) {
+	found, checked, err := c.scheduler.Diagnose(said, cfg)
 	if err != nil {
 		return "", err
 	}
@@ -122,25 +180,24 @@ func (c commands) doctor(cfg *config.Config) (string, error) {
 	return strings.Join(append(lines, "", "Fix the problems above, then run /cron doctor again."), "\n"), nil
 }
 
-// runNow starts a run of a job now, with optional one-time context after the job reference.
+// runNow starts a job at once, with optional one-time context after the job's ID or name.
 func (c commands) runNow(ctx context.Context, call *slash.Call, cfg *config.Config, rest string) (string, error) {
-	ref, extra, _ := strings.Cut(rest, " ")
-	if ref == "" {
+	if strings.TrimSpace(rest) == "" {
 		return "", errors.New("Usage: /cron run <job> [context for this run]. Run /cron list to see job IDs.")
 	}
-	job, err := c.scheduler.Job(ctx, cfg, ref)
+	job, extra, err := c.named(cfg, rest)
 	if err != nil {
 		return "", err
 	}
 	author, place := chatter(ctx, call)
-	err = c.scheduler.FireReporting(ctx, cfg, job.ID, strings.TrimSpace(extra), call.SessionID, author, place, call.SessionID)
+	err = c.scheduler.FireReporting(ctx, cfg, job.ID, extra, call.SessionID, author, place, call.SessionID)
 	switch {
 	case errors.Is(err, server.Queued):
-		return job.Name + " is already running, so this run is queued and starts as soon as the current run ends.", nil
+		return job.Title() + " is already running, so this run is queued and starts as soon as the current run ends.", nil
 	case err != nil:
 		return "", err
 	}
-	said := "Started a run of " + job.Name + ". Its result goes to its delivery target"
+	said := "Started " + job.Title() + " now. Its result goes to its delivery target"
 	if call.SessionID != "" {
 		said += ", and a short report of how it went is added to this chat when it finishes"
 	}
@@ -150,52 +207,56 @@ func (c commands) runNow(ctx context.Context, call *slash.Call, cfg *config.Conf
 // notepad lists, reads, sets or deletes entries of a job's notepad, which persists across its runs.
 func (c commands) notepad(ctx context.Context, cfg *config.Config, rest string) (string, error) {
 	const usage = "Usage: /cron notepad <job> [list | get <key> | set <key> <value> | delete <key> | rename <key> <new key>]."
-	words := strings.Fields(rest)
-	if len(words) == 0 {
+	if strings.TrimSpace(rest) == "" {
 		return "", errors.New(usage)
 	}
-	job, err := c.scheduler.Job(ctx, cfg, words[0])
+	job, after, err := c.named(cfg, rest)
 	if err != nil {
 		return "", err
 	}
+	name := job.Title()
+	words := strings.Fields(after)
 	action := "list"
-	if len(words) > 1 {
-		action = strings.ToLower(words[1])
+	if len(words) > 0 {
+		action = strings.ToLower(words[0])
 	}
 	switch action {
 	case "list":
+		if len(words) > 1 {
+			return "", errors.New(usage)
+		}
 		entries, err := c.scheduler.Entries(ctx, cfg, job.ID)
 		if err != nil {
 			return "", err
 		}
 		if len(entries) == 0 {
-			return "The notepad of " + job.Name + " is empty.", nil
+			return "The notepad for " + name + " is empty.", nil
 		}
-		lines := []string{"Notepad of " + job.Name + ":"}
+		lines := []string{"Notepad for " + name + ":"}
 		for _, key := range slices.Sorted(maps.Keys(entries)) {
 			line := "  " + key + " = " + entries[key].Value
 			if !entries[key].Updated.IsZero() {
-				line += "  (updated " + entries[key].Updated.Local().Format(time.DateTime) + ")"
+				line += "  (updated " + lang.Of(ctx).When(entries[key].Updated.Local()) + ")"
 			}
 			lines = append(lines, line)
 		}
 		return strings.Join(lines, "\n"), nil
 	case "get", "set", "delete":
-		if len(words) < 3 || action == "set" && len(words) < 4 {
+		if len(words) < 2 || action == "set" && len(words) < 3 {
 			return "", errors.New(usage)
 		}
 	case "rename":
-		if len(words) != 4 {
+		if len(words) != 3 {
 			return "", errors.New(usage)
 		}
-		if err := c.scheduler.Rename(ctx, cfg, job.ID, words[2], words[3], ""); err != nil {
+		if err := c.scheduler.Rename(ctx, cfg, job.ID, words[1], words[2], ""); err != nil {
 			return "", err
 		}
-		return "Renamed notepad key " + words[2] + " of " + job.Name + " to " + words[3] + ".", nil
+		return "Renamed notepad key " + words[1] + " of " + name + " to " + words[2] + ".", nil
 	default:
 		return "", errors.New(usage)
 	}
-	key := words[2]
+	key := words[1]
 	entries, err := c.scheduler.Entries(ctx, cfg, job.ID)
 	if err != nil {
 		return "", err
@@ -204,24 +265,24 @@ func (c commands) notepad(ctx context.Context, cfg *config.Config, rest string) 
 	switch action {
 	case "get":
 		if !found {
-			return "The notepad of " + job.Name + " has no key " + key + ".", nil
+			return "The notepad for " + name + " has no key " + key + ".", nil
 		}
 		return entry.Value, nil
 	case "delete":
 		if !found {
-			return "The notepad of " + job.Name + " has no key " + key + ".", nil
+			return "The notepad for " + name + " has no key " + key + ".", nil
 		}
 		if err := c.scheduler.Note(ctx, cfg, job.ID, key, ""); err != nil {
 			return "", err
 		}
-		return "Deleted notepad key " + key + " of " + job.Name + ".", nil
+		return "Deleted notepad key " + key + " of " + name + ".", nil
 	}
-	// The value is everything after the third token (<job> set <key>), spaces kept.
-	value := strings.TrimSpace(afterTokens(rest, 3))
+	// The value is everything after the second token after the job (set <key>), spaces kept.
+	value := strings.TrimSpace(afterTokens(after, 2))
 	if err := c.scheduler.Note(ctx, cfg, job.ID, key, value); err != nil {
 		return "", err
 	}
-	return "Set notepad key " + key + " of " + job.Name + ".", nil
+	return "Set notepad key " + key + " of " + name + ".", nil
 }
 
 // afterTokens returns text after skipping n whitespace-delimited tokens matching strings.Fields boundaries.
@@ -251,36 +312,40 @@ const historyMost = 100
 
 // history lists a job's recent runs and deliveries from the run ledger, newest first.
 func (c commands) history(ctx context.Context, cfg *config.Config, rest string) (string, error) {
-	words := strings.Fields(rest)
-	if len(words) == 0 {
-		return "", errors.New("Usage: /cron runs <job> [count]. Run /cron list to see job IDs.")
+	const usage = "Usage: /cron runs <job> [count]. Run /cron list to see job IDs."
+	if strings.TrimSpace(rest) == "" {
+		return "", errors.New(usage)
 	}
-	job, err := c.scheduler.Job(ctx, cfg, words[0])
+	job, after, err := c.named(cfg, rest)
 	if err != nil {
 		return "", err
 	}
 	limit := 20
-	if len(words) > 1 {
-		if limit, err = strconv.Atoi(words[1]); err != nil || limit < 1 {
+	switch words := strings.Fields(after); len(words) {
+	case 0:
+	case 1:
+		if limit, err = strconv.Atoi(words[0]); err != nil || limit < 1 {
 			return "", errors.New("The count must be a whole number of runs, such as 20.")
 		}
+	default:
+		return "", errors.New(usage)
 	}
 	attempts, err := c.scheduler.History(cfg, job.ID, min(limit, historyMost))
 	if err != nil {
 		return "", err
 	}
 	if len(attempts) == 0 {
-		return job.Name + " has no recorded runs yet.", nil
+		return job.Title() + " has no recorded runs yet.", nil
 	}
-	lines := []string{"Recent runs of " + job.Name + ", newest first:"}
+	lines := []string{"Recent runs for " + job.Title() + ", newest first:"}
 	for _, a := range attempts {
-		at := a.Started.Local().Format(time.DateTime)
+		at := lang.Of(ctx).When(a.Started.Local())
 		if a.Started.IsZero() {
-			at = a.Claimed.Local().Format(time.DateTime)
+			at = lang.Of(ctx).When(a.Claimed.Local())
 		}
 		line := "  " + at + "  " + attemptWords(a)
 		if !a.Scheduled.IsZero() && a.Kind == runner.KindRun {
-			line += ", scheduled for " + a.Scheduled.Local().Format(time.DateTime)
+			line += ", scheduled for " + lang.Of(ctx).When(a.Scheduled.Local())
 		}
 		if a.Error != "" {
 			line += ": " + strs.Line(a.Error)
@@ -299,38 +364,41 @@ const (
 // outputs lists a job's saved run outputs, newest first, or shows the one at a 1-based position of that list.
 func (c commands) outputs(ctx context.Context, cfg *config.Config, rest string) (string, error) {
 	const usage = "Usage: /cron outputs <job> [number]. Run /cron list to see job IDs."
-	words := strings.Fields(rest)
-	if len(words) == 0 || len(words) > 2 {
+	if strings.TrimSpace(rest) == "" {
 		return "", errors.New(usage)
 	}
-	job, err := c.scheduler.Job(ctx, cfg, words[0])
+	job, after, err := c.named(cfg, rest)
 	if err != nil {
 		return "", err
+	}
+	words := strings.Fields(after)
+	if len(words) > 1 {
+		return "", errors.New(usage)
 	}
 	saved, err := c.scheduler.Outputs(cfg, job.ID)
 	if err != nil {
 		return "", err
 	}
 	if len(saved) == 0 {
-		return job.Name + " has no saved output yet.", nil
+		return job.Title() + " has no saved output yet.", nil
 	}
-	if len(words) == 1 {
-		lines := []string{"Saved outputs of " + job.Name + ", newest first:"}
+	if len(words) == 0 {
+		lines := []string{"Saved outputs for " + job.Title() + ", newest first:"}
 		for i, output := range saved[:min(len(saved), outputsShown)] {
-			lines = append(lines, fmt.Sprintf("  %d. %s, %s", i+1, output.At.Local().Format(time.DateTime), strs.Bytes(output.Size)))
+			lines = append(lines, fmt.Sprintf("  %d. %s, %s", i+1, lang.Of(ctx).When(output.At.Local()), strs.Bytes(output.Size)))
 		}
 		if more := len(saved) - outputsShown; more > 0 {
 			lines = append(lines, "  and "+strs.Count(more, "older output"))
 		}
 		return strings.Join(append(lines, "", "/cron outputs "+job.ID+" <number> shows one."), "\n"), nil
 	}
-	n, err := strconv.Atoi(words[1])
+	n, err := strconv.Atoi(words[0])
 	if err != nil || n < 1 || n > len(saved) {
 		return "", fmt.Errorf("The number must be from 1 to %d, the way /cron outputs %s lists them.", len(saved), job.ID)
 	}
 	data, err := os.ReadFile(saved[n-1].Path)
 	if err != nil {
-		return "", fmt.Errorf("Output %d of %s could not be read. %s", n, job.Name, strs.Full(err.Error()))
+		return "", fmt.Errorf("Output %d of %s could not be read. %s", n, job.Title(), strs.Full(err.Error()))
 	}
 	text := strings.TrimSpace(strings.ToValidUTF8(string(data), "�"))
 	if utf8.RuneCountInString(text) > outputShown {
@@ -395,7 +463,7 @@ func (c commands) inbox(ctx context.Context, cfg *config.Config, rest string) (s
 		if item.Failure {
 			state += ", a failure notice"
 		}
-		lines = append(lines, "  "+item.Delivered.Local().Format(time.DateTime)+"  "+strs.Filled(item.JobName, item.Job, item.Session)+" ("+
+		lines = append(lines, "  "+lang.Of(ctx).When(item.Delivered.Local())+"  "+strs.Filled(item.JobName, item.Job, item.Session)+" ("+
 			state+"), session "+item.Session+": "+item.Preview)
 	}
 	return strings.Join(append(lines, "", "/cron inbox read <session> marks a result read."), "\n"), nil
@@ -472,7 +540,7 @@ func (c commands) create(ctx context.Context, call *slash.Call, cfg *config.Conf
 	}
 	lines := []string{"Created " + job.Title() + " (" + job.ID + "): " + job.Schedule.Display + "."}
 	if job.Enabled && !job.NextRunAt.IsZero() {
-		lines = append(lines, "Next run: "+job.NextRunAt.Local().Format(time.DateTime)+".")
+		lines = append(lines, "Next run: "+lang.Of(ctx).When(job.NextRunAt.Local())+".")
 	}
 	asked := ""
 	if options["deliver"] != nil {
@@ -486,24 +554,23 @@ const editUsage = "Usage: /cron edit <job> key=value ..., with keys schedule, pr
 	"+skill, -skill, script, interpreter, workdir, timezone, model, provider, effort, speed, pinned, grace, limit, catch_up, wrap, " +
 	"mirror, monitor, continuity, reads, no_agent, attach, paused, paused_reason, toolsets, writable, triage, triage_threshold and " +
 	"triage_format. An empty value clears a key, such as skills=. toolsets takes names, none for no toolsets, or default. reads takes " +
-	"the jobs whose latest answers each run reads, by ID or name."
+	"job IDs or names to pass their latest answers into each run."
 
 // edit changes a job's settings from key=value options.
 func (c commands) edit(ctx context.Context, call *slash.Call, cfg *config.Config, rest string) (string, error) {
-	positional, options, err := split(rest)
-	if err != nil {
-		return "", err
-	}
-	if len(positional) != 1 || len(options) == 0 {
+	if strings.TrimSpace(rest) == "" {
 		return "", errors.New(editUsage)
 	}
-	jobs, err := c.scheduler.List(cfg)
+	found, after, jobs, err := c.namedList(cfg, rest)
 	if err != nil {
 		return "", err
 	}
-	found, err := server.Find(jobs, positional[0])
+	positional, options, err := split(after)
 	if err != nil {
 		return "", err
+	}
+	if len(positional) != 0 || len(options) == 0 {
+		return "", errors.New(editUsage)
 	}
 	var spec server.Spec
 	if err := fill(&spec, options, found, jobs); err != nil {
@@ -668,8 +735,7 @@ func fill(spec *server.Spec, options map[string]*string, job *server.Job, jobs [
 	return skills(spec, options, job)
 }
 
-// reading applies the reads and continuity options: reads replaces the jobs whose latest answers each run reads, resolved to their IDs
-// (empty clears them), and continuity whether each run also reads the job's own previous answer.
+// reading applies the reads and continuity options, resolving referenced job names to IDs and setting self-continuity.
 func reading(spec *server.Spec, options map[string]*string, job *server.Job, jobs []*server.Job) error {
 	reads, continuity := options["reads"], options["continuity"]
 	if reads == nil && continuity == nil {

@@ -505,9 +505,9 @@ type Kind struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Kind value as an allowlist entry names it.
 	Value string `protobuf:"bytes,1,opt,name=value,proto3" json:"value,omitempty"`
-	// What actions of this kind do.
+	// Which tools request approval for actions of this kind, such as "Approval requested by Shell".
 	About string `protobuf:"bytes,2,opt,name=about,proto3" json:"about,omitempty"`
-	// Title of the kind.
+	// Title of the kind, which says what its actions do, such as "Recursive delete".
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// True when the allowlist allows this kind as a whole.
 	Allowed       bool `protobuf:"varint,4,opt,name=allowed,proto3" json:"allowed,omitempty"`
@@ -584,7 +584,7 @@ type Entry struct {
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
 	// Concise summary of what the entry permits.
 	Through string `protobuf:"bytes,4,opt,name=through,proto3" json:"through,omitempty"`
-	// What actions of the kind do, for a kind entry the allowlist names directly, empty otherwise.
+	// Which tools request approval for actions of this kind, for a kind entry named directly in the allowlist, empty otherwise.
 	About string `protobuf:"bytes,5,opt,name=about,proto3" json:"about,omitempty"`
 	// True when the entry refers to environment variables or stored values with ${NAME}.
 	Referencing bool `protobuf:"varint,6,opt,name=referencing,proto3" json:"referencing,omitempty"`
@@ -1365,7 +1365,7 @@ func (x *SkipRequest) GetMode() string {
 
 type SkipResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Status summary of the session's mode.
+	// What the session does from now on, in a sentence, such as "This session now runs every command without asking for approval."
 	Note          string `protobuf:"bytes,1,opt,name=note,proto3" json:"note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

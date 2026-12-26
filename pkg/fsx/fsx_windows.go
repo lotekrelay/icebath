@@ -186,8 +186,8 @@ func Executable(path string) bool {
 	return !info.IsDir() && info.Mode()&fs.ModeIrregular != 0 && appExecTarget(path)
 }
 
-// Disk returns available user bytes and total volume size for path, or false if unavailable.
-func Disk(path string) (free, total int64, ok bool) {
+// disk returns available user bytes and total volume size for path, which exists, or false if unavailable.
+func disk(path string) (free, total int64, ok bool) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, 0, false

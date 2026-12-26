@@ -236,7 +236,7 @@ func (v *Verbs) Standing(ctx context.Context, cfg *config.Config) (Standing, err
 		}
 	}
 	if s.AutoCount > 0 {
-		s.Question = "Delete " + strs.Count(s.AutoCount, "due path") + ", freeing " + cleanup.Size(s.AutoSize) + "?"
+		s.Question = "Delete " + strs.Count(s.AutoCount, "due path") + ", freeing " + strs.Bytes(s.AutoSize) + "?"
 	}
 	s.Said = s.said(cfg)
 	return s, nil
@@ -251,16 +251,16 @@ func (s Standing) said(cfg *config.Config) string {
 	if len(s.Items) == 0 {
 		parts = append(parts, "Nothing is tracked.")
 	} else {
-		parts = append(parts, "Tracking "+strs.Count(len(s.Items), "path")+", "+cleanup.Size(s.Total)+" in all.")
+		parts = append(parts, "Tracking "+strs.Count(len(s.Items), "path")+", "+strs.Bytes(s.Total)+" in all.")
 		if s.AutoCount > 0 {
-			parts = append(parts, "The next run deletes "+strs.Count(s.AutoCount, "path")+" and frees "+cleanup.Size(s.AutoSize)+".")
+			parts = append(parts, "The next run deletes "+strs.Count(s.AutoCount, "path")+" and frees "+strs.Bytes(s.AutoSize)+".")
 		} else {
 			parts = append(parts, "Nothing is due now.")
 		}
 	}
 	if s.AskCount > 0 {
 		parts = append(parts, strs.Count(s.AskCount, "path")+" "+verbFor(s.AskCount, "requires", "require")+" confirmation, "+
-			cleanup.Size(s.AskSize)+" in all. /disk-cleanup delete <path> deletes a path that waits.")
+			strs.Bytes(s.AskSize)+" in all. /disk-cleanup delete <path> deletes a path that waits.")
 	}
 	if s.DueNow {
 		parts = append(parts, "A scheduled run is due now.")
@@ -289,7 +289,7 @@ func question(item cleanup.Item) string {
 	if !cleanup.Deletable(item.Due) {
 		return ""
 	}
-	return "Delete " + shown(item.Path) + ", " + cleanup.Size(item.Size) + "?"
+	return "Delete " + shown(item.Path) + ", " + strs.Bytes(item.Size) + "?"
 }
 
 // note is the sentence about why item is never deleted or is missing on disk. It is empty when item is deletable.
@@ -303,9 +303,13 @@ func note(item cleanup.Item) string {
 	return ""
 }
 
-// about is the size and age of item in words, such as "1.2 MB, 3 days old".
+// about is the size and age of item in words, such as "1.2 MB, 3 days old", or "8 bytes, less than a day old" for a path tracked within
+// the last day.
 func about(item cleanup.Item) string {
-	return cleanup.Size(item.Size) + ", " + strs.Count(item.Days, "day") + " old"
+	if item.Days < 1 {
+		return strs.Bytes(item.Size) + ", less than a day old"
+	}
+	return strs.Bytes(item.Size) + ", " + strs.Count(item.Days, "day") + " old"
 }
 
 // summary is the sentence about a finished run, naming log as the file with the reasons of failed deletions.
@@ -318,7 +322,7 @@ func summary(run cleanup.Run, log string) string {
 		return said
 	}
 	said := fmt.Sprintf("Deleted %s and %s, freed %s.", strs.Count(run.Deleted, "path"), strs.Count(run.Folders, "empty folder"),
-		cleanup.Size(run.Freed))
+		strs.Bytes(run.Freed))
 	if failed := len(run.Errors); failed > 0 {
 		said += " " + strs.Count(failed, "deletion") + " failed. " + log + " has the reasons."
 	}
@@ -346,7 +350,7 @@ func (v *Verbs) Delete(ctx context.Context, cfg *config.Config, path, cwd string
 	}
 	switch {
 	case run.Deleted > 0:
-		return run, "Deleted " + shown(resolved) + ", freed " + cleanup.Size(run.Freed) + ".", nil
+		return run, "Deleted " + shown(resolved) + ", freed " + strs.Bytes(run.Freed) + ".", nil
 	case len(run.Errors) > 0:
 		return run, "", errors.New("Could not delete " + resolved + ": " + strs.Sentence(strings.TrimPrefix(run.Errors[0], resolved+": ")) +
 			" " + cleanup.LogPath(cfg) + " has the details.")
@@ -408,7 +412,7 @@ func (v *Verbs) status(c *call) (string, error) {
 	}
 	lines = append(lines, fmt.Sprintf("%-20s %6s  %10s", "Category", "Files", "Size"), strings.Repeat("-", 40))
 	for _, t := range s.Categories {
-		lines = append(lines, fmt.Sprintf("%-20s %6d  %10s", t.Category, t.Count, cleanup.Size(t.Size)))
+		lines = append(lines, fmt.Sprintf("%-20s %6d  %10s", t.Category, t.Count, strs.Bytes(t.Size)))
 	}
 	if len(s.Categories) == 0 {
 		lines = append(lines, "Nothing is tracked yet.")
@@ -418,9 +422,9 @@ func (v *Verbs) status(c *call) (string, error) {
 		lines = append(lines, "  None.")
 	}
 	for rank, e := range s.Largest {
-		lines = append(lines, fmt.Sprintf("  %2d. %8s  [%s]  %s", rank+1, cleanup.Size(e.Size), e.Category, e.Path))
+		lines = append(lines, fmt.Sprintf("  %2d. %8s  [%s]  %s", rank+1, strs.Bytes(e.Size), e.Category, e.Path))
 	}
-	lines = append(lines, "", fmt.Sprintf("Freed so far: %s in %s.", cleanup.Size(s.Freed), strs.Count(s.Deleted, "deletion")))
+	lines = append(lines, "", fmt.Sprintf("Freed so far: %s in %s.", strs.Bytes(s.Freed), strs.Count(s.Deleted, "deletion")))
 	if s.Last != nil {
 		lines = append(lines, fmt.Sprintf("Last run: %s, %s. %s", s.Last.At.Local().Format(time.DateTime),
 			cmp.Or(triggers()[s.Last.Why], s.Last.Why), summary(*s.Last, cleanup.LogPath(c.cfg))))
@@ -436,7 +440,7 @@ func (v *Verbs) status(c *call) (string, error) {
 
 // block formats a titled list of cleanup items.
 func block(header string, items []cleanup.Item, indent string) []string {
-	header = strings.NewReplacer("{n}", fmt.Sprint(len(items)), "{size}", cleanup.Size(cleanup.Bytes(items))).Replace(header)
+	header = strings.NewReplacer("{n}", fmt.Sprint(len(items)), "{size}", strs.Bytes(cleanup.Bytes(items))).Replace(header)
 	lines := []string{header}
 	for _, item := range items {
 		lines = append(lines, fmt.Sprintf("%s[%s] %s", indent, item.Category, item.Path))
@@ -464,7 +468,7 @@ func (v *Verbs) dryRun(c *call) (string, error) {
 			lines = append(lines, "    "+item.Path+": "+item.Why)
 		}
 	}
-	lines = append(lines, "", "  Total potential: "+cleanup.Size(cleanup.Bytes(auto)+cleanup.Bytes(ask)))
+	lines = append(lines, "", "  Total potential: "+strs.Bytes(cleanup.Bytes(auto)+cleanup.Bytes(ask)))
 	return strings.Join(lines, "\n"), nil
 }
 
@@ -549,7 +553,7 @@ func (v *Verbs) Values(ctx context.Context, ask slash.Ask) []slash.Value {
 		}
 		out := make([]slash.Value, 0, len(record.Entries))
 		for _, entry := range record.Entries {
-			out = append(out, slash.Value{Text: strs.Quote(entry.Path), About: entry.Category + ", " + cleanup.Size(entry.Size)})
+			out = append(out, slash.Value{Text: strs.Quote(entry.Path), About: entry.Category + ", " + strs.Bytes(entry.Size)})
 		}
 		return out
 	}

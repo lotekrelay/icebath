@@ -80,12 +80,14 @@ message Pairing {
 // Source of a user's access approval.
 enum Origin {
   ORIGIN_UNSPECIFIED = 0;
-  // Approved via pairing code or added manually.
+  // Approved from a pairing request, by its ID or by the code the sender got.
   ORIGIN_APPROVED = 1;
   // Listed in the platform's configured allowlist.
   ORIGIN_LISTED = 2;
   // Listed in the shared cross-platform allowlist.
   ORIGIN_SHARED = 3;
+  // Added by the owner directly with Add, by platform user ID and without a pairing code.
+  ORIGIN_ADDED = 4;
 }
 
 // Approved or blocked user on a messaging platform.

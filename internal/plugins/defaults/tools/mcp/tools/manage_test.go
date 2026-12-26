@@ -140,12 +140,15 @@ func TestFieldWritesChangeThatField(t *testing.T) {
 	if got, want := file(t, path), strings.Replace(before, "        tools:\n          include:\n            - read\n", "", 1); got != want {
 		t.Fatalf("after filter removal:\n%s\nwant:\n%s", got, want)
 	}
-	// Slice args are normalized into a shell-quoted string.
-	if err := cfg.Change("tools.mcp.servers.one.args", []any{"--flag", "two words"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.Stored("tools.mcp.servers.one.args"); got != "--flag 'two words'" {
-		t.Fatalf("stored args = %v", got)
+	// Args are kept as a list, one item per argument, so an argument with spaces stays one argument, and a line of text is split the way
+	// a shell splits it.
+	for _, written := range []any{[]any{"--flag", "two words"}, "--flag 'two words'"} {
+		if err := cfg.Change("tools.mcp.servers.one.args", written); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Stored("tools.mcp.servers.one.args"); !reflect.DeepEqual(got, []any{"--flag", "two words"}) {
+			t.Fatalf("stored args after writing %#v = %#v, want the two arguments as a list", written, got)
+		}
 	}
 }
 
@@ -223,7 +226,7 @@ func TestSaveWholeKeepsWhatIsWritten(t *testing.T) {
 	if got := file(t, path); !inOrder(before, got) || !strings.Contains(got, "      three:\n") {
 		t.Fatalf("new server altered existing entries:\n%s", got)
 	}
-	if got := cfg.Stored("tools.mcp.servers.three"); !reflect.DeepEqual(got, map[string]any{"command": "new", "args": "a 'b c'",
+	if got := cfg.Stored("tools.mcp.servers.three"); !reflect.DeepEqual(got, map[string]any{"command": "new", "args": []any{"a", "b c"},
 		"env": map[string]any{"X": "${X_TOKEN}"}}) {
 		t.Fatalf("stored server three = %v", got)
 	}
@@ -277,6 +280,57 @@ func TestShippedServersAreKeptWholeOnceChanged(t *testing.T) {
 	if got := m.base(cfg, "shipped"); got["command"] != "ship" || got["enabled"] != false || len(envOf(got["env"])) != 1 ||
 		envOf(got["env"])["A"] != "b" {
 		t.Fatalf("modified bundled server = %v", got)
+	}
+}
+
+// TestAnArgumentWithSpacesStaysOneArgument verifies that a server saved with an argument that contains spaces keeps it as one argument:
+// the settings file holds the arguments as a list, a line of text saved instead is split the way a shell splits it, and both read back
+// as the same words.
+func TestAnArgumentWithSpacesStaysOneArgument(t *testing.T) {
+	m, cfg, path := managed(t, "")
+	want := []string{"-I", "/tmp/my dir/server.py"}
+	for name, args := range map[string]any{"listed": anyList(want), "typed": "-I '/tmp/my dir/server.py'"} {
+		if issues, err := m.Save(cfg, name, map[string]any{"command": "run", "args": args}); err != nil || len(issues) > 0 {
+			t.Fatalf("saving %s: %v %v", name, issues, err)
+		}
+		stored := m.Stored(cfg, name)[mcpconfig.Args]
+		if _, list := stored.([]any); !list || !reflect.DeepEqual(Args(stored), want) {
+			t.Errorf("%s args stored as %#v, want the list %q", name, stored, want)
+		}
+	}
+	if text := file(t, path); strings.Contains(text, "args: -I") {
+		t.Errorf("the settings file holds the arguments as one line:\n%s", text)
+	}
+}
+
+// TestAValueIsKeptInTheKeysFile verifies that SetValue keeps a value out of the settings file, like a secret setting: the value goes
+// into the profile's keys file, the MCP values keep a reference to it that reads back as the value, and clearing it takes both away.
+func TestAValueIsKeptInTheKeysFile(t *testing.T) {
+	m, cfg, path := managed(t, "")
+	own := cfg.In("default")
+	if err := m.SetValue(cfg, "QA_TOKEN", "abc-123"); err != nil {
+		t.Fatal(err)
+	}
+	reference, _ := own.Stored(mcpconfig.Values + ".QA_TOKEN").(string)
+	if !config.Reference(reference) {
+		t.Fatalf("the MCP values keep %q for QA_TOKEN, want a reference to the keys file", reference)
+	}
+	if text := file(t, path); strings.Contains(text, "abc-123") {
+		t.Errorf("the settings file contains the value:\n%s", text)
+	}
+	variable := reference[2 : len(reference)-1]
+	if got := own.Dotenv()[variable]; got != "abc-123" {
+		t.Errorf("the keys file keeps %q under %s, want the value", got, variable)
+	}
+	if got := m.Value(cfg, "QA_TOKEN"); got != "abc-123" {
+		t.Errorf("Value(QA_TOKEN) = %q, want abc-123", got)
+	}
+	if err := m.SetValue(cfg, "QA_TOKEN", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, kept := own.Dotenv()[variable]; kept || m.Value(cfg, "QA_TOKEN") != "" || own.Stored(mcpconfig.Values+".QA_TOKEN") != nil {
+		t.Errorf("after clearing QA_TOKEN the keys file keeps it %t, it reads %q, and the MCP values keep %v, want it gone",
+			kept, m.Value(cfg, "QA_TOKEN"), own.Stored(mcpconfig.Values+".QA_TOKEN"))
 	}
 }
 

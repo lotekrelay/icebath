@@ -49,7 +49,7 @@ func (s *service) Report(ctx context.Context, _ *installv1.ReportRequest) (*inst
 		ManagedBy: report.Managed, Working: report.Working,
 		Runtime: &installv1.Runtime{State: seen.State, Instance: seen.Instance, Pid: int64(seen.PID), Version: seen.Version,
 			Commit: seen.Commit, Address: seen.Address, Supervisor: seen.Supervisor, Profiles: seen.Profiles,
-			Protocol: int32(seen.Protocol), UpdatePaused: report.UpdatePaused}}
+			Protocol: int32(seen.Protocol), UpdatePaused: report.UpdatePaused, Embedded: s.host.Embedded()}}
 	if !seen.Since.IsZero() {
 		response.Runtime.Since = timestamppb.New(seen.Since)
 	}

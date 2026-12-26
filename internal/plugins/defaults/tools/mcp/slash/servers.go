@@ -411,7 +411,8 @@ func (c commands) value(cfg *config.Config, args []string, clear bool) (string, 
 		if err := c.manager.SetValue(cfg, args[0], args[1]); err != nil {
 			return "", err
 		}
-		return "Saved " + args[0] + ". A server's settings reference it as ${" + args[0] + "}.", nil
+		return "Saved " + args[0] + " in the profile's keys file, so the settings file keeps only a reference to it. A server's settings " +
+			"reference it as ${" + args[0] + "}.", nil
 	case c.manager.Value(cfg, args[0]) != "":
 		return args[0] + " is set.", nil
 	}
@@ -675,7 +676,8 @@ func deref(n *int) int {
 	return *n
 }
 
-// targetOf returns what a server contacts or runs, with secrets masked.
+// targetOf returns what a server contacts or runs, with secrets masked and with each argument quoted where a shell needs it, so an
+// argument with spaces shows as one argument.
 func targetOf(raw map[string]any) string {
 	if link, ok := raw["url"].(string); ok && link != "" {
 		return mcp.Redact(link)
@@ -684,7 +686,7 @@ func targetOf(raw map[string]any) string {
 	if command == "" {
 		return ""
 	}
-	return mcp.Redact(strings.Join(append([]string{command}, mcptools.Args(raw["args"])...), " "))
+	return mcp.Redact(strings.TrimSpace(command + " " + strs.Quote(mcptools.Args(raw["args"])...)))
 }
 
 // filterLine describes a server's tool filter.

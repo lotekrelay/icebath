@@ -11,9 +11,6 @@ import (
 	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
-// fix is the way to fix a finding that setting up the shell path repairs.
-const fix = "Run /path setup --yes, or repair this finding."
-
 type checks struct {
 	shells *shellpath.ShellPath
 }
@@ -53,7 +50,6 @@ func (c checks) command(ctx context.Context, _ *config.Config) ([]doctor.Finding
 		finding := doctor.Finding{Status: doctor.Warn, Text: text, Detail: it.Value, Fix: it.Fix, Key: it.Key}
 		if it.Repairs && len(it.Files) > 0 {
 			files := it.Files
-			finding.Fix = fix
 			finding.Repair = func(ctx context.Context) (string, error) { return c.repair(ctx, files) }
 		}
 		out = append(out, finding)

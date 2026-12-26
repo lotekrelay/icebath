@@ -268,8 +268,33 @@ func (r *registrant) Starting(ctx context.Context, call *tools.Call) {
 		if strings.TrimSpace(path) == "" || namespaced(path) {
 			continue
 		}
-		r.take(ctx, call.SessionID, store, store.Project(r.resolve(call, path)), "before "+call.Name)
+		resolved := r.resolve(call, path)
+		project := store.Project(resolved)
+		r.take(ctx, call.SessionID, store, project, reason(def, within(project, resolved)))
 	}
+}
+
+// Longest target, in runes, that a checkpoint reason quotes.
+const reasonTarget = 120
+
+// reason says what a checkpoint is taken before, in words for people: the title of the tool about to run and what it acts on, such as
+// "Before Write: src/main.go" or "Before Terminal: npm install".
+func reason(def tools.Def, target string) string {
+	if target = strs.Clip(strs.Line(target), reasonTarget); target == "" {
+		return "Before " + def.Label()
+	}
+	return "Before " + def.Label() + ": " + target
+}
+
+// within returns path relative to project, the folder that its checkpoint covers, or path with the home folder written as ~ when it
+// lies outside.
+func within(project, path string) string {
+	if project != "" {
+		if rel, err := filepath.Rel(project, path); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return fsx.Tilde(path)
 }
 
 // running snapshots and marks the target project right before a local program executes. text describes the command and folder is the
@@ -283,7 +308,7 @@ func (r *registrant) running(ctx context.Context, call *tools.Call, def tools.De
 	// Saves a rollback snapshot for non-shell runners or potentially destructive shell commands.
 	// Always use a separate Mark as the diff baseline because pruning can drop snapshots while the program runs.
 	if def.Runs != tools.RunsCommands || changes(text) {
-		r.take(ctx, call.SessionID, store, project, "before "+call.Name+": "+strs.Line(text))
+		r.take(ctx, call.SessionID, store, project, reason(def, text))
 	}
 	if baseline := store.Mark(ctx, project); baseline.Tree != "" {
 		r.mu.Lock()

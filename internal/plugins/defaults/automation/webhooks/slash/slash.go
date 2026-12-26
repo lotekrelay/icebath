@@ -28,11 +28,11 @@ func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{{Name: "webhooks", UiAction: slash.OpenView("webhooks"), Usage: server.VerbsUsage, Sessionless: true,
 		ReadOnly: true, Help: "List, add, change, test, sign, rotate, renew and remove the webhooks that run the agent when a service posts " +
 			"an event, and read the events they received",
-		Run: c.run}}
+		Run: c.run, Shows: []string{"list", "show", "events", "sign"}}}
 }
 
-// run answers a bare /webhooks with the feature's status and opens the client's webhooks view, and runs a verb otherwise. A caller whose
-// chat app restricts its commands may only read, and a chat user sees a new secret masked.
+// run answers a bare /webhooks with status and opens the webhooks view, or dispatches a subcommand. Restricted chat callers may only
+// read, and chat callers receive newly generated secrets masked.
 func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 	cfg, rest := call.Config, strings.TrimSpace(call.Argument)
 	if named, after := profile.Split(call.Argument); named != "" {
@@ -43,8 +43,11 @@ func (c commands) run(ctx context.Context, call *slash.Call) (string, error) {
 		cfg, rest = reached, strings.TrimSpace(after)
 	}
 	if rest == "" {
-		call.Open(slash.OpenView("webhooks"))
-		return views.Told("This profile has no webhook. Add one with /webhooks add <name>.", c.told)(ctx, cfg, call, rest)
+		out, err := views.Told("This profile has no webhook. Add one with /webhooks add <name>.", c.told)(ctx, cfg, call, rest)
+		if err == nil {
+			call.Open(slash.OpenView("webhooks").WithArgument(strings.TrimSpace(call.Argument)))
+		}
+		return out, err
 	}
 	return c.hooks.Verbs(ctx, cfg, rest, call.Commands != nil, tools.AuthorOf(ctx).ID == "")
 }

@@ -486,9 +486,10 @@ func (v *Verbs) workflow(c *call) (string, error) {
 			for j, kind := range move.Kinds {
 				kinds[j] = object{{"value", kind.Value}, {"title", kind.Title}, {"about", kind.About}}
 			}
-			moves[i] = object{{"verb", move.Verb}, {"to", move.To}, {"from", move.From}, {"about", move.About}, {"asks", move.Asks},
-				{"reason", strs.Nullable(move.Reason)}, {"reason_required", move.Needs}, {"until", move.Until}, {"kinds", kinds},
-				{"reviewer", move.Reviewer}, {"result", move.Result}, {"metadata", move.Metadata}, {"dry_run", move.DryRun}}
+			moves[i] = object{{"verb", move.Verb}, {"title", move.Title}, {"to", move.To}, {"from", move.From}, {"about", move.About},
+				{"asks", move.Asks}, {"reason", strs.Nullable(move.Reason)}, {"reason_required", move.Needs}, {"until", move.Until},
+				{"kinds", kinds}, {"reviewer", move.Reviewer}, {"result", move.Result}, {"metadata", move.Metadata},
+				{"dry_run", move.DryRun}}
 		}
 		return jsonText(object{{"columns", columns}, {"moves", moves}})
 	}
@@ -498,7 +499,7 @@ func (v *Verbs) workflow(c *call) (string, error) {
 	}
 	lines := []string{"Columns: " + strings.Join(labels, ", "), "Moves:"}
 	for _, move := range board.Moves {
-		lines = append(lines, fmt.Sprintf("  %s: %s to %s", move.Verb, strings.Join(move.From, "/"), move.To))
+		lines = append(lines, fmt.Sprintf("  %s (%s): %s to %s", move.Verb, move.Title, strings.Join(move.From, "/"), move.To))
 	}
 	return strings.Join(lines, "\n"), nil
 }
@@ -596,7 +597,7 @@ func (v *Verbs) orchestration(c *call) (string, error) {
 	return orchestrationText(read), nil
 }
 
-// homes returns the home channels of the chat apps of profile, sorted by app.
+// homes returns the profile's chat-app home channels, sorted by app.
 func (v *Verbs) homes(ctx context.Context, profile string) []gateway.Place {
 	if v.helpers.Places == nil {
 		return nil

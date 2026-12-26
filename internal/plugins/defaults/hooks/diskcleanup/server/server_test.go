@@ -153,7 +153,7 @@ func TestStatusGroupsTrackedPathsAndCarriesWhatAClientShows(t *testing.T) {
 			t.Errorf("item %d = %+v, want %s due %s under %q, deletable %v", i, item, w.path, w.due, w.heading, w.deletable)
 		}
 		switch {
-		case w.deletable && item.GetQuestion() != "Delete "+fsx.Tilde(w.path)+", 14.0 B?":
+		case w.deletable && item.GetQuestion() != "Delete "+fsx.Tilde(w.path)+", 14 bytes?":
 			t.Errorf("item %s asks %q before Delete, want the path and its size", w.path, item.GetQuestion())
 		case !w.deletable && (item.GetQuestion() != "" || item.GetNote() == ""):
 			t.Errorf("item %s asks %q and notes %q, want an empty question and a note", w.path, item.GetQuestion(), item.GetNote())
@@ -162,16 +162,19 @@ func TestStatusGroupsTrackedPathsAndCarriesWhatAClientShows(t *testing.T) {
 	if note := status.GetItems()[3].GetNote(); note != "Never deleted: modified externally since last tracked. The next run stops tracking it." {
 		t.Errorf("the changed file's note = %q", note)
 	}
-	if about := status.GetItems()[0].GetAbout(); about != "14.0 B, 30 days old" {
+	if about := status.GetItems()[0].GetAbout(); about != "14 bytes, 30 days old" {
 		t.Errorf("the due file's about = %q, want its size and age", about)
 	}
+	if about := status.GetItems()[2].GetAbout(); about != "14 bytes, less than a day old" {
+		t.Errorf("the file tracked today has about = %q, want its size and less than a day old", about)
+	}
 	if status.GetAutoCount() != 1 || status.GetAutoSize() != 14 || status.GetAskCount() != 1 || status.GetAskSize() != 14 ||
-		status.GetSize() != 70 || status.GetQuestion() != "Delete 1 due path, freeing 14.0 B?" || status.GetRunning() ||
+		status.GetSize() != 70 || status.GetQuestion() != "Delete 1 due path, freeing 14 bytes?" || status.GetRunning() ||
 		status.GetRecord() != cleanup.Path(c.cfg) || status.GetLog() != cleanup.LogPath(c.cfg) {
 		t.Errorf("Status() totals = %+v, want 1 due, 1 asking, 70 bytes in all and the question", status)
 	}
-	for _, part := range []string{"Tracking 5 paths, 70.0 B in all.", "The next run deletes 1 path and frees 14.0 B.",
-		"1 path requires confirmation, 14.0 B in all."} {
+	for _, part := range []string{"Tracking 5 paths, 70 bytes in all.", "The next run deletes 1 path and frees 14 bytes.",
+		"1 path requires confirmation, 14 bytes in all."} {
 		if !strings.Contains(status.GetSaid(), part) {
 			t.Errorf("Status().said = %q, want %q in it", status.GetSaid(), part)
 		}
@@ -199,7 +202,7 @@ func TestDeleteRefusesWhatIsNeverDeletedAndDeletesWhatAsks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if deleted.GetSaid() != "Deleted "+fsx.Tilde(asked)+", freed 14.0 B." || deleted.GetRun().GetDeleted() != 1 || fsx.Lexists(asked) {
+	if deleted.GetSaid() != "Deleted "+fsx.Tilde(asked)+", freed 14 bytes." || deleted.GetRun().GetDeleted() != 1 || fsx.Lexists(asked) {
 		t.Fatalf("Delete(research.md) = %+v, want it deleted with a sentence about it", deleted)
 	}
 	status, err := c.client().Status(ctx, &diskcleanupv1.StatusRequest{})

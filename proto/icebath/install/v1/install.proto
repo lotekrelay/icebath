@@ -109,6 +109,8 @@ message Runtime {
   int32 protocol = 10;
   // An update of this installation is in progress, which pauses starting anything.
   bool update_paused = 11;
+  // The server runs in-process via Embed, including the icebath client running an embedded server when no background service is running.
+  bool embedded = 12;
 }
 
 // A profile the server of this settings folder does not serve on this computer.
@@ -147,7 +149,9 @@ message ReportResponse {
   bool here = 10;
   // The answering process runs elevated in Windows session 0, where a server it serves refuses the ordinary programs of the account.
   bool windows_service_session = 11;
-  // The answering process is itself the server of the settings folder.
+  // The answering process is itself the server of the settings folder: the icebath program that serves it, or a program that hosts it
+  // with its embedded server. When false, observed says what serves the folder instead: its state is absent when nothing does, hosted
+  // when another program hosts it, and any other state for the folder's own icebath server.
   bool serving = 12;
   // The system that declares the icebath service of this computer, such as NixOS or Home Manager, which icebath leaves installing,
   // changing and removing it to. Empty when icebath manages the service.

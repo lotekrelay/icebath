@@ -714,7 +714,7 @@ func TestDeleteEmptyTakesOnlyEndedEmptySessions(t *testing.T) {
 	if err := st.deleteEmpty(ctx, &sessionsv1.MaintainRequest{DryRun: true}, progress); err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 1 || !strings.Contains(lines[0], "would delete 1 empty ended session") {
+	if len(lines) != 1 || lines[0] != "Dry run: would delete 1 ended session without messages. Run /storage empty apply to delete it." {
 		t.Errorf("dry-run output = %q, want 1 candidate", lines)
 	}
 	if _, err := st.Get(ctx, "empty-plain"); err != nil {
@@ -724,7 +724,7 @@ func TestDeleteEmptyTakesOnlyEndedEmptySessions(t *testing.T) {
 	if err := st.deleteEmpty(ctx, &sessionsv1.MaintainRequest{}, progress); err != nil {
 		t.Fatal(err)
 	}
-	if len(lines) != 1 || !strings.Contains(lines[0], "Deleted 1 empty ended session") {
+	if len(lines) != 1 || lines[0] != "Deleted 1 ended session without messages." {
 		t.Errorf("deleteEmpty output = %q, want 1 deleted", lines)
 	}
 	if _, err := st.Get(ctx, "empty-plain"); !errors.Is(err, sessions.ErrNotFound) {
@@ -735,8 +735,9 @@ func TestDeleteEmptyTakesOnlyEndedEmptySessions(t *testing.T) {
 			t.Errorf("%s error = %v, want retained", id, err)
 		}
 	}
-	if _, unneeded := errors.AsType[*sessions.Unneeded](st.deleteEmpty(ctx, &sessionsv1.MaintainRequest{}, progress)); !unneeded {
-		t.Error("expected *sessions.Unneeded when no empty sessions remain")
+	if unneeded, ok := errors.AsType[*sessions.Unneeded](st.deleteEmpty(ctx, &sessionsv1.MaintainRequest{}, progress)); !ok ||
+		unneeded.Text != "No ended session without messages is left to delete. Archived and pinned sessions are always kept." {
+		t.Errorf("deleteEmpty with no empty sessions left = %v, want *sessions.Unneeded saying nothing is left to delete", unneeded)
 	}
 	if _, unneeded := errors.AsType[*sessions.Unneeded](st.Maintain(ctx, &sessionsv1.MaintainRequest{Task: sessionsv1.Task_TASK_DELETE_EMPTY},
 		progress)); !unneeded {

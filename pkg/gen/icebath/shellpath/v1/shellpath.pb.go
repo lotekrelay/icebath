@@ -66,7 +66,8 @@ type Item struct {
 	Group string `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
 	// The thing checked, such as "On PATH", a shell's name or a launcher's name.
 	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	// The finding in a few words: a file or folder path, a path and the program it leads to, or a short state.
+	// The finding in a few words: a file or folder path, a short state, or a path followed by " → " and the program it leads to when
+	// the path is a link or a script that starts another file.
 	Value string `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
 	// The outcome: "good", "warn", "bad" or "note".
 	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`

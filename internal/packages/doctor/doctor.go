@@ -147,7 +147,7 @@ func (c checks) programs(_ context.Context, cfg *config.Config) ([]doctor.Findin
 		switch program.Standing {
 		case packages.Broken:
 			out = append(out, doctor.Finding{Status: doctor.Fail, Text: title + " is installed but broken", Key: "broken:" + name,
-				Fix: "Reinstall it with /programs check " + name + ", or /doctor fix.", Repair: held})
+				Fix: "Repair this finding to reinstall it.", Repair: held})
 		case packages.Outdated:
 			if program.Pinned != "" && program.Pinned == program.Version {
 				good++
@@ -158,12 +158,19 @@ func (c checks) programs(_ context.Context, cfg *config.Config) ([]doctor.Findin
 				detail += ", build pins " + program.Build
 			}
 			out = append(out, doctor.Finding{Status: doctor.Warn, Text: title + " does not match the pinned version", Detail: detail,
-				Key: "outdated:" + name, Fix: "Install the pinned version with /programs check " + name + ", or /doctor fix.", Repair: held})
+				Key: "outdated:" + name, Fix: "Repair this finding to install the pinned version.", Repair: held})
 		case packages.Unsupported:
 			if program.Unsupported != "" {
 				out = append(out, doctor.Finding{Status: doctor.Warn, Text: title + " is not supported on this platform",
 					Detail: program.Unsupported, Key: "unsupported:" + name})
 			}
+		case packages.FromSystem:
+			if program.System == "" {
+				out = append(out, doctor.Finding{Status: doctor.Warn, Text: "This computer has no " + title, Key: "system:" + name,
+					Detail: "icebath uses the " + name + " installed on this computer and does not install its own copy.", Fix: program.Lacking})
+				continue
+			}
+			good++
 		case packages.Current:
 			good++
 		}
@@ -196,8 +203,8 @@ func (c checks) commands(ctx context.Context, cfg *config.Config) ([]doctor.Find
 		switch {
 		case path != "" && core.command == "git" && runtime.GOOS == "darwin" && path == "/usr/bin/git" && !commandLineTools(ctx):
 			out = append(out, doctor.Finding{Status: doctor.Warn, Text: "git is the macOS placeholder that needs the Command Line Tools",
-				Detail: path, Fix: "Run xcode-select --install, or install git with /programs install " + packages.Git + ".",
-				Key: "commands:git-stub", Repair: c.provide(cfg, program)})
+				Detail: path, Fix: "Install the Command Line Tools with xcode-select --install, which include git.",
+				Key: "commands:git-stub"})
 		case path != "":
 			where := "on PATH"
 			if found.Found == packages.FoundStore {
@@ -212,8 +219,11 @@ func (c checks) commands(ctx context.Context, cfg *config.Config) ([]doctor.Find
 		default:
 			finding := doctor.Finding{Status: doctor.Warn, Text: core.command + " was not found", Detail: "Needed for " + core.purpose + ".",
 				Key: "commands:" + core.command}
-			if program != "" {
-				finding.Fix, finding.Repair = "Install it with /programs install "+program+", or /doctor fix.", c.provide(cfg, program)
+			switch how, own := c.packages.Lacking(core.command); {
+			case own:
+				finding.Fix = how
+			case program != "":
+				finding.Fix, finding.Repair = "Repair this finding to install "+program+".", c.provide(cfg, program)
 			}
 			out = append(out, finding)
 		}

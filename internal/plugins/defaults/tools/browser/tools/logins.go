@@ -52,14 +52,19 @@ var loginFiles = []string{"Login Data", "Login Data For Account"}
 // Logins registers the user's browser profile as a read-only vault login source.
 func (b *Browser) Logins() vault.Registrant {
 	return vault.Backends{{Name: loginsName, Title: "Browser profile", Label: b.r.loginsTitle, Installed: b.r.loginsOn, Missing: b.r.loginsMissing,
-		Open: func(cfg *config.Config) vault.Manager { return &profileLogins{r: b.r, cfg: cfg} }}}
+		Needs: b.r.loginsNeeds, Open: func(cfg *config.Config) vault.Manager { return &profileLogins{r: b.r, cfg: cfg} }}}
 }
 
-// loginsOn reports whether saved browser logins are available for cfg.
+// loginsOn reports whether a supported browser with readable saved logins is installed on this computer.
 func (r *registrant) loginsOn(cfg *config.Config) bool { return r.loginsMissing(cfg) == "" }
 
-// loginsMissing explains why saved browser logins are unavailable, or returns "".
-func (r *registrant) loginsMissing(cfg *config.Config) string {
+// loginsMissing explains why saved browser logins cannot be read on this computer, or returns "".
+func (r *registrant) loginsMissing(*config.Config) string {
+	return unsupported(defaultSeen.get("", defaultChromium))
+}
+
+// loginsNeeds names the setting that keeps saved browser logins from being read in cfg and how to change it, or returns "".
+func (r *registrant) loginsNeeds(cfg *config.Config) string {
 	switch {
 	case !realProfile(cfg):
 		return "Turn on " + browserconfig.UseRealProfile + " to use the sign-ins saved in your own browser."
@@ -67,7 +72,7 @@ func (r *registrant) loginsMissing(cfg *config.Config) string {
 		return realPrefix + "the Engine there is Lightpanda, which cannot open your own browser's profile. Set Engine to Chromium there to use " +
 			"these sign-ins."
 	}
-	return unsupported(defaultSeen.get("", defaultChromium))
+	return ""
 }
 
 // loginsTitle returns the vault source display title for the default Chromium browser.

@@ -111,7 +111,13 @@ func (r *Relay) change(cfg *config.Config, edit func(clients []Client) ([]Client
 	if err != nil {
 		return err
 	}
-	return writeClients(cfg, changed)
+	if err := writeClients(cfg, changed); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.shift()
+	r.mu.Unlock()
+	return nil
 }
 
 // validName reports whether name is 1-40 characters of [A-Za-z0-9._-].

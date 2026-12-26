@@ -93,6 +93,24 @@ func (s Setting) Say(value any) string {
 	return s.named(strings.TrimSpace(cast.ToString(value)))
 }
 
+// NoValue returns the words for the setting's empty value, which a client shows where Say says nothing: Zero when the setting declares
+// it, Unlimited for an Unlimited setting, "No" followed by the plural entry noun for a table or a list of records, "None" for another
+// list, and "Not set" for any other kind.
+func (s Setting) NoValue() string {
+	listing := s.Kind() == Table || s.Kind() == List
+	switch {
+	case s.Zero != "":
+		return s.Zero
+	case s.Unlimited:
+		return unlimitedSaid
+	case listing && s.Entry != nil && s.Entry.Noun != "":
+		return "No " + strs.Plural(s.Entry.Noun)
+	case listing:
+		return "None"
+	}
+	return "Not set"
+}
+
 // Followed returns the effective value and provenance tag.
 // The tag is the top-level section name of the followed setting.
 // Unknown keys and cyclic chains are logged once, falling back to the setting's own value.

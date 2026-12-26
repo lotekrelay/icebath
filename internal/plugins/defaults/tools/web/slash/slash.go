@@ -36,6 +36,7 @@ func (c commands) Commands(*config.Config) []slash.Command {
 			LocalOnly:   true,
 			Sessionless: true,
 			UiAction:    slash.OpenView("web"),
+			Shows:       []string{"status", "list"},
 		},
 	}
 }

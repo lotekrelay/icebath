@@ -19,7 +19,7 @@ func registerSlash(registry *slash.Registry, verbs *server.Verbs) {
 func (c commands) Commands(*config.Config) []slash.Command {
 	return []slash.Command{
 		{Name: server.Command, UiAction: slash.OpenView(server.Command), Usage: server.Usage, Help: "Track and clean up temporary agent-created files",
-			Run: c.run, Values: c.verbs.Values, Sessionless: true},
+			Run: c.run, Values: c.verbs.Values, Sessionless: true, Shows: []string{"status", "dry-run"}},
 	}
 }
 

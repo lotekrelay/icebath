@@ -255,13 +255,25 @@ func fakeRanges(cfg *config.Config) []netip.Prefix {
 	return ranges
 }
 
+// Reasons that Judge gives in Refusal.Reason for a URL that the address guard refuses, so a caller can word each refusal for a person.
+const (
+	// ReasonMetadata is a cloud metadata address, which no setting allows
+	ReasonMetadata = "cloud metadata address"
+	// ReasonMetadataHost is a cloud metadata hostname, which no setting allows
+	ReasonMetadataHost = "metadata_host"
+	// ReasonPrivate is a private or internal address, which webconfig.PrivateURLs allows
+	ReasonPrivate = "private/internal address"
+	// ReasonUnresolved is a hostname that does not resolve here, which may resolve later or through a proxy
+	ReasonUnresolved = "dns_failed"
+)
+
 // refusal returns the block reason for ip, or empty if allowed.
 func refusal(cfg *config.Config, ip netip.Addr, allowPrivate bool) string {
 	if metadata(ip) {
-		return "cloud metadata address"
+		return ReasonMetadata
 	}
 	if !allowPrivate && blockedIP(ip) && !within(reached(ip), fakeRanges(cfg)) {
-		return "private/internal address"
+		return ReasonPrivate
 	}
 	return ""
 }
@@ -543,7 +555,7 @@ func Judge(cfg *config.Config, raw string, p Policy) *Refusal {
 		return &Refusal{Reason: "empty_host", Message: "Blocked URL with empty hostname."}
 	}
 	if slices.Contains(metadataHosts, hostname) {
-		return &Refusal{Reason: "metadata_host", Message: "Blocked request to cloud metadata hostname: " + hostname + "."}
+		return &Refusal{Reason: ReasonMetadataHost, Message: "Blocked request to cloud metadata hostname: " + hostname + "."}
 	}
 	allow := p.Private || trusted(hostname, parsed.scheme)
 	unresolved := p.Remote || httpx.Proxied(cfg.Getenv)
@@ -558,10 +570,10 @@ func Judge(cfg *config.Config, raw string, p Policy) *Refusal {
 			if unresolved {
 				return nil
 			}
-			return &Refusal{Reason: "dns_failed", Message: "Blocked URL because DNS resolution failed for " + hostname + "."}
+			return &Refusal{Reason: ReasonUnresolved, Message: "Blocked URL because DNS resolution failed for " + hostname + "."}
 		}
 		if len(resolved) == 0 && !unresolved {
-			return &Refusal{Reason: "dns_failed", Message: "Blocked URL because DNS did not return any addresses for " + hostname + "."}
+			return &Refusal{Reason: ReasonUnresolved, Message: "Blocked URL because DNS did not return any addresses for " + hostname + "."}
 		}
 		addresses = resolved
 	}

@@ -156,6 +156,17 @@ func (v *Verbs) find(word string) (verb, bool) {
 	return verb{}, false
 }
 
+// Reading lists read-only /bots subcommands and their aliases.
+func (v *Verbs) Reading() []string {
+	var out []string
+	for _, found := range v.catalog() {
+		if found.reads {
+			out = append(out, append([]string{found.name}, found.aliases...)...)
+		}
+	}
+	return out
+}
+
 // Returns the names of read-only /bots subcommands in help order.
 func (v *Verbs) readers() []string {
 	var names []string
@@ -254,7 +265,7 @@ func state(listed Listed) string {
 func botLine(listed Listed) string {
 	bot := listed.Bot
 	out := fmt.Sprintf("- **%s** `@%s`", bot.Name, bot.Handle)
-	if bot.Role != "" && bot.Role != bot.Name {
+	if bot.Role != "" {
 		out += ": " + bot.Role
 	}
 	return out + " (" + state(listed) + ")"

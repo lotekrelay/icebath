@@ -24,7 +24,7 @@ func (v *Verbs) setup(c *call) (string, error) {
 		return "", err
 	}
 	if len(c.Words) == 1 {
-		return found.Name + ": " + strings.TrimPrefix(configured(cast{roster: found.Members}, current), "Updated room settings: "), nil
+		return found.Name + ": " + strings.TrimPrefix(configured(cast{roster: found.Members}, current, ""), "Updated room settings: "), nil
 	}
 	value := strings.TrimSpace(c.Text(2))
 	purpose, notes := current.Purpose, current.Notes
@@ -62,7 +62,7 @@ func (v *Verbs) setup(c *call) (string, error) {
 	if _, ok, err := v.copyOf(c.ctx, found.ID, false); err == nil && ok {
 		return "Queued the settings change for the icebath hosting " + found.Name + ".", nil
 	}
-	return found.Name + ": " + strings.TrimPrefix(configured(cast{roster: found.Members}, saved), "Updated room settings: "), nil
+	return found.Name + ": " + strings.TrimPrefix(configured(cast{roster: found.Members}, saved, ""), "Updated room settings: "), nil
 }
 
 // seatNamed resolves a member of found by handle (with or without @), member ID, or display name.

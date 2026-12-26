@@ -99,8 +99,8 @@ func (v *Verbs) Set(ctx context.Context, cfg *config.Config, address, password, 
 		return "", "", connect.NewError(connect.CodeInvalidArgument, err.Error())
 	}
 	if _, ok := remote.Password(target); !ok {
-		return "", "", connect.NewError(connect.CodeInvalidArgument, "Give the password of the server at "+remote.Address(target)+
-			", or the whole link /server link shows on the computer of that server.")
+		return "", "", connect.NewError(connect.CodeInvalidArgument, "Give the password for the server at "+remote.Address(target)+
+			", or paste the connection link shown on that computer.")
 	}
 	if why := tools.GuardOf(ctx); why != "" {
 		return "", "", connect.NewError(connect.CodePermissionDenied, what+" changes where the clients of profile "+profile+" send their "+
@@ -138,7 +138,7 @@ func (v *Verbs) Check(ctx context.Context, cfg *config.Config, address, password
 			return Checked{}, connect.NewError(connect.CodeFailedPrecondition, err.Error())
 		case saved == "":
 			return Checked{}, connect.NewError(connect.CodeFailedPrecondition, "Profile "+profile+" has no saved server, so its "+
-				"clients connect to this server. Save one with /server connect.")
+				"clients connect to this server. Give the address to check.")
 		}
 		address, target = saved, saved
 	}

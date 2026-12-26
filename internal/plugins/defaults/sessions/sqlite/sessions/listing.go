@@ -35,6 +35,29 @@ func supersededSQL(alias string) string {
 		AND r.relation <> '` + sessions.RelationContinuation + `' AND p.end_reason = '` + sessions.EndReset + `')`
 }
 
+// filledSQL matches sessions with something in them: a message, a title, a pin, or an admitted request, which counts before its first
+// message commits (upstream sql_common.py:204-217).
+func filledSQL(alias string) string {
+	return "(" + alias + ".message_count > 0 OR " + alias + ".title IS NOT NULL OR " + alias + ".pinned = 1 OR EXISTS (SELECT 1 FROM admissions a " +
+		"WHERE a.session_id = " + alias + ".id))"
+}
+
+// countedSQL matches the sessions that a listing shows and that insights and usage analytics count: sessions with something in them
+// that no compression continued and no reset superseded. Each conversation counts once this way, by its newest segment.
+func countedSQL(alias string) string {
+	return "(" + filledSQL(alias) + " AND NOT " + continuedSQL(alias) + " AND NOT " + supersededSQL(alias) + ")"
+}
+
+// spentSQL matches sessions with usage in their counters: a model call, a token, a cost, or a tool call.
+func spentSQL(alias string) string {
+	var held []string
+	for _, column := range []string{"api_call_count", "tool_call_count", "input_tokens", "output_tokens", "cache_read_tokens",
+		"cache_write_tokens", "reasoning_tokens", "estimated_cost_usd", "actual_cost_usd"} {
+		held = append(held, "COALESCE("+alias+"."+column+", 0) <> 0")
+	}
+	return "(" + strings.Join(held, " OR ") + ")"
+}
+
 // ownedSQL returns an SQL condition and arguments matching sessions owned by any key in keys.
 func ownedSQL(alias string, keys []string) (string, []any) {
 	if len(keys) == 0 {
@@ -69,9 +92,8 @@ func (s *store) where(f *sessionsv1.Filter, upkeep bool) ([]string, []any) {
 			add("s.source <> 'subagent'")
 			add("NOT EXISTS (SELECT 1 FROM sessions r WHERE r.id = s.conversation_id AND r.relation = '" + sessions.RelationSubagent + "')")
 		}
-		// Treat sessions with admitted ledger entries as non-empty even before message insertion commits (upstream sql_common.py:204-217).
 		if !f.GetIncludeEmpty() {
-			add("(s.message_count > 0 OR s.title IS NOT NULL OR s.pinned = 1 OR EXISTS (SELECT 1 FROM admissions a WHERE a.session_id = s.id))")
+			add(filledSQL("s"))
 		}
 		if len(f.GetIds()) == 0 {
 			add("NOT " + continuedSQL("s"))

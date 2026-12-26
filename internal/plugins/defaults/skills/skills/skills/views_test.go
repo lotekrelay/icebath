@@ -465,3 +465,49 @@ func TestDeepScan(t *testing.T) {
 		t.Errorf("unparseable Python file produced findings: %s", report)
 	}
 }
+
+// TestAPageStartsAtThePositionOfItsFirstSkill verifies a browse page's Start is the 1-based position of its first skill in the whole
+// list, the way BrowsePage.start promises, and 0 when the page is empty.
+func TestAPageStartsAtThePositionOfItsFirstSkill(t *testing.T) {
+	list := &gathered{}
+	for i := range 45 {
+		list.skills = append(list.skills, Meta{Name: "skill-" + strconv.Itoa(i), Identifier: "id-" + strconv.Itoa(i)})
+	}
+	for _, c := range []struct{ page, start, count int }{{1, 1, 20}, {2, 21, 20}, {3, 41, 5}} {
+		got := list.page(c.page, 20)
+		if got.Start != c.start || len(got.Skills) != c.count || got.Skills[0].Identifier != "id-"+strconv.Itoa(c.start-1) {
+			t.Errorf("page %d = start %d with %d skills, want start %d with %d skills", c.page, got.Start, len(got.Skills), c.start, c.count)
+		}
+	}
+	if empty := (&gathered{}).page(1, 20); empty.Start != 0 || len(empty.Skills) != 0 {
+		t.Errorf("empty page = start %d with %d skills, want start 0 and none", empty.Start, len(empty.Skills))
+	}
+}
+
+// TestASkillTwoRegistriesIndexIsShownOnce verifies a search or browse lists a skill once when skills.sh and GitHub index one skill folder
+// in one repository, while skills with the same name from other repositories stay, and the index keeps every identifier.
+func TestASkillTwoRegistriesIndexIsShownOnce(t *testing.T) {
+	results := []Meta{
+		{Name: "pdf", Source: "skills.sh", Identifier: "skills-sh/anthropics/skills/pdf", Trust: "trusted", Repo: "anthropics/skills", Path: "pdf"},
+		{Name: "pdf", Source: "skills.sh", Identifier: "skills-sh/openai/skills/pdf", Trust: "trusted", Repo: "openai/skills", Path: "pdf"},
+		{Name: "pdf", Source: "github", Identifier: "anthropics/skills/skills/pdf", Trust: "trusted", Repo: "anthropics/skills",
+			Path: "skills/pdf"},
+		{Name: "pdf", Source: "skills.sh", Identifier: "skills-sh/anthropics/skills/pdf", Trust: "trusted", Repo: "anthropics/skills", Path: "pdf"},
+		{Name: "pdf", Source: "clawhub", Identifier: "pdf", Trust: "community"},
+	}
+	identifiers := func(list []Meta) []string {
+		var out []string
+		for _, m := range list {
+			out = append(out, m.Identifier)
+		}
+		return out
+	}
+	if got, want := identifiers(oneEach(results)), []string{"skills-sh/anthropics/skills/pdf", "skills-sh/openai/skills/pdf",
+		"pdf"}; !slices.Equal(got, want) {
+		t.Errorf("oneEach = %q, want %q", got, want)
+	}
+	if got, want := identifiers(dedupe(results)), []string{"skills-sh/anthropics/skills/pdf", "skills-sh/openai/skills/pdf",
+		"anthropics/skills/skills/pdf", "pdf"}; !slices.Equal(got, want) {
+		t.Errorf("dedupe = %q, want %q", got, want)
+	}
+}

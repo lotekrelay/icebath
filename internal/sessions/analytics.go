@@ -3,28 +3,45 @@ package sessions
 import (
 	"context"
 	"time"
+
+	sessionsv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/sessions/v1"
 )
 
 // Analytics provides read-only usage queries for the usage dashboard and insights report without draining the usage queue.
 // Token and call sums over empty sets return nil, cost sums return 0, counts return 0, and averages return nil.
 //
-// Dashboard queries filter sessions by profile (or all profiles if empty) starting strictly after the given time.
+// Dashboard queries filter sessions by profile (or all profiles if empty) starting at or after the given time, the bound that Insights
+// reads too, so the same span gives the same numbers in both. Every query counts sessions the way a listing shows them: a session with
+// something in it, each conversation once by its newest segment, so the count leaves out a segment that a compression continued or a
+// reset superseded. Every token, cost, call, and tool call sum reads those segments too, since their usage is real.
 // Insights queries include sessions starting at or after the window start matching the requested source (surface or fallback source).
 type Analytics interface {
-	// DailyUsage groups sessions by local start date (oldest first), setting Day, Input, Output, CacheRead, Reasoning, Estimated, Actual, Sessions, and Calls.
+	// DailyUsage groups sessions by local start date (oldest first), setting Day, Input, Output, CacheRead, CacheWrite, Reasoning,
+	// Estimated, Actual, Sessions, Calls, and ToolCalls.
 	DailyUsage(ctx context.Context, profile string, after time.Time) ([]UsageRow, error)
-	// ModelUsage groups sessions with a non-nil model by model name (descending input+output tokens), setting Model, Input, Output, Estimated, Sessions, and Calls.
+	// ModelUsage groups sessions with a non-nil model by model name (descending input+output tokens), setting Model and the sums that
+	// DailyUsage sets.
 	ModelUsage(ctx context.Context, profile string, after time.Time) ([]UsageRow, error)
-	// UsageSummary aggregates matching sessions into a single row (filtered to non-empty models when modelRows is true), setting Input, Output, CacheRead, Reasoning, Estimated, Actual, Sessions, and Calls.
+	// UsageSummary aggregates matching sessions into a single row (filtered to non-empty models when modelRows is true), setting the sums
+	// that DailyUsage sets.
 	UsageSummary(ctx context.Context, profile string, after time.Time, modelRows bool) (UsageRow, error)
-	// SessionRoutes groups sessions with non-empty models by model and billing provider (descending input+output tokens), setting Model, Provider, Input, Output, CacheRead, Reasoning, Estimated, Actual, Sessions, Calls, ToolCalls, LastUsed, and AverageTokens.
+	// SessionRoutes groups sessions with non-empty models by model and billing provider (descending input+output tokens), setting Model,
+	// Provider, the sums that DailyUsage sets, LastUsed, and AverageTokens.
 	SessionRoutes(ctx context.Context, profile string, after time.Time) ([]UsageRow, error)
 	// RouteToolCalls groups sessions like SessionRoutes in unspecified order, setting Model, Provider, and ToolCalls.
 	RouteToolCalls(ctx context.Context, profile string, after time.Time) ([]UsageRow, error)
-	// CallRoutes groups main-loop attribution rows (empty task, non-empty model) by model and billing provider (descending input+output tokens), setting Model, Provider, Input, Output, CacheRead, Reasoning, Estimated, Actual, Sessions, Calls, LastUsed, and AverageTokens.
+	// CallRoutes groups main-loop attribution rows (empty task, non-empty model) by model and billing provider (descending input+output
+	// tokens), setting Model, Provider, Input, Output, CacheRead, CacheWrite, Reasoning, Estimated, Actual, Sessions, Calls, LastUsed, and
+	// AverageTokens.
 	CallRoutes(ctx context.Context, profile string, after time.Time) ([]UsageRow, error)
-	// TaskRoutes groups task attribution rows by model, task, and billing provider (descending input+output tokens), defaulting unrouted calls to model "unknown" and empty provider.
+	// TaskRoutes groups task attribution rows by model, task, and billing provider (descending input+output tokens), defaulting unrouted
+	// calls to model "unknown" and empty provider, setting Input, Output, CacheRead, CacheWrite, Reasoning, Estimated, Actual, Sessions,
+	// Calls, and LastUsed.
 	TaskRoutes(ctx context.Context, profile string, after time.Time) ([]UsageRow, error)
+	// Unlisted lists the session records in profile (or in every profile when empty) started at or after since that a listing leaves
+	// out while their usage counts: the segments that a compression continued or a reset superseded, and empty records that spent
+	// something. Newest started first. Insights adds their usage to the counted sessions.
+	Unlisted(ctx context.Context, profile string, since time.Time) ([]*sessionsv1.Session, error)
 	// ToolResults counts tool-role messages with a non-empty tool name across all visibilities, keyed by session ID and tool name.
 	ToolResults(ctx context.Context, ids []string) (map[string]map[string]int64, error)
 	// MessageStats counts all stored messages across all visibilities for the given session IDs, in total and by role.
@@ -41,7 +58,7 @@ type UsageRow struct {
 	Input, Output, CacheRead, CacheWrite, Reasoning *int64
 	// Estimated and Actual are summed costs in USD (0 when unset).
 	Estimated, Actual float64
-	// Sessions is the distinct session count.
+	// Sessions is the number of sessions counted the way a listing shows them (see Analytics).
 	Sessions int64
 	// Calls is the summed model API call count.
 	Calls *int64
@@ -49,7 +66,7 @@ type UsageRow struct {
 	ToolCalls *int64
 	// LastUsed is the latest session start time or attribution write time.
 	LastUsed time.Time
-	// AverageTokens is the mean input plus output tokens per session or attribution row.
+	// AverageTokens is the mean input plus output tokens per counted session or per attribution row.
 	AverageTokens *float64
 }
 

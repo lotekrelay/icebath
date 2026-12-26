@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	slashv1 "github.com/lotekrelay/icebath/v2/pkg/gen/icebath/slash/v1"
+	"github.com/lotekrelay/icebath/v2/pkg/strs"
 )
 
 // UiActionKind says what a UiAction asks a client for. Every kind is part of the answer of a command that runs on the server: the text
@@ -172,25 +173,75 @@ func (c *Call) OpenLink(ctx context.Context, link string, here bool) bool {
 
 // acting returns the command with its UiAction made part of what it runs, so a listing never promises what a call does not ask for:
 // a bare call whose Run asked for nothing itself asks the client for the UiAction, and for a client action only a client that performs
-// it.
+// it. A call that only shows data of the command's view (Shows) asks for the view narrowed to its argument. A call that failed, or
+// answered with its usage, asks for nothing.
 func (c Command) acting() Command {
-	action, run := c.UiAction.Clone(), c.Run
+	action, run, shows, profiled := c.UiAction.Clone(), c.Run, Who{Verbs: c.Shows, Except: c.ShowsNot}, strings.Contains(c.Usage, "@profile")
 	c.Run = func(ctx context.Context, call *Call) (string, error) {
 		said, err := run(ctx, call)
-		if err == nil && call.UiAction == nil && strings.TrimSpace(call.Argument) == "" &&
-			(action.Kind != UiActionClientAction || call.Performs(action.Target)) {
+		if err != nil || call.UiAction != nil || Misused(said) {
+			return said, err
+		}
+		argument := strings.TrimSpace(call.Argument)
+		switch {
+		case argument == "" && (action.Kind != UiActionClientAction || call.Performs(action.Target)):
 			call.Open(action)
+		case action.Kind == UiActionOpenView && showing(shows, profiled, argument):
+			call.Open(action.WithArgument(argument))
 		}
 		return said, err
 	}
 	return c
 }
 
+// showing reports whether a call with argument only displays data in the command's view: its words do not match any mutating exception
+// in shows.Except (including leading flags stripped by VerbOf), and either its verb words start with a verb in shows or, for a command
+// taking an "@profile" prefix, argument is only that prefix.
+func showing(shows Who, profiled bool, argument string) bool {
+	if len(shows.Except) > 0 {
+		if all := exceptWords(argument); len(all) > 0 {
+			for _, each := range shows.Except {
+				if fields := strings.Fields(strings.ToLower(each)); len(fields) > 0 && whole(all, fields) {
+					return false
+				}
+			}
+		}
+	}
+	if verb := VerbOf(argument); verb != "" {
+		return len(shows.Verbs) > 0 && shows.match(verb) != ""
+	}
+	return profiled && len(argument) > 1 && strings.HasPrefix(argument, "@") && len(strings.Fields(argument)) == 1
+}
+
+// exceptWords tokenizes argument like VerbOf, stripping leading "@profile" words while keeping leading flags so ShowsNot patterns such
+// as "... --fix ..." match flags regardless of position.
+func exceptWords(argument string) []string {
+	var raw []string
+	if read, err := strs.Chat(argument); err == nil {
+		for _, word := range read {
+			raw = append(raw, word.Text)
+		}
+	} else {
+		for _, word := range strings.Fields(argument) {
+			raw = append(raw, strings.Trim(word, `"'`))
+		}
+	}
+	var out []string
+	for _, word := range raw {
+		if word == "" || len(out) == 0 && strings.HasPrefix(word, "@") {
+			continue
+		}
+		out = append(out, strings.Fields(strings.ToLower(word))...)
+	}
+	return out
+}
+
 // View returns the command that opens the view the feature named name owns. Bare, it asks the client for the view. With an argument
-// it asks for the view on what the argument names. Either way it answers with what said returns, which is the feature's own account of
-// what the view shows, so a client without the view still gets the facts. A view belongs to icebath's own clients and runs with a
-// profile and a folder alone.
-func View(name, usage, help string, said func(ctx context.Context, call *Call) (string, error)) Command {
+// it asks for the view on what the argument names, unless the argument is one of the forms changing lists (matched as ShowsNot is),
+// which change something and answer with what they did. Either way it answers with what said returns, which is the feature's own
+// account of what the view shows, so a client without the view still gets the facts. A call that failed, answered with its usage, or
+// asked for something itself asks for nothing more. A view belongs to icebath's own clients and runs with a profile and a folder alone.
+func View(name, usage, help string, said func(ctx context.Context, call *Call) (string, error), changing ...string) Command {
 	return Command{
 		Name:        name,
 		Usage:       usage,
@@ -199,9 +250,8 @@ func View(name, usage, help string, said func(ctx context.Context, call *Call) (
 		Sessionless: true,
 		ReadOnly:    true,
 		UiAction:    OpenView(name),
-		Run: func(ctx context.Context, call *Call) (string, error) {
-			call.Open(OpenView(name).WithArgument(strings.TrimSpace(call.Argument)))
-			return said(ctx, call)
-		},
-	}
+		Shows:       []string{"*"},
+		ShowsNot:    changing,
+		Run:         said,
+	}.acting()
 }

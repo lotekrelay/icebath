@@ -741,7 +741,8 @@ type Run struct {
 	Failure string `protobuf:"bytes,9,opt,name=failure,proto3" json:"failure,omitempty"`
 	// Truncated prefix of the run reply.
 	Reply string `protobuf:"bytes,10,opt,name=reply,proto3" json:"reply,omitempty"`
-	// Comma-separated delivery target addresses.
+	// Comma-separated addresses the run's result goes to, each once: the addresses the runner sends it to, then those the source that
+	// started the run sends it to itself, such as a scheduled job, which delivers its own results.
 	Deliver string `protobuf:"bytes,11,opt,name=deliver,proto3" json:"deliver,omitempty"`
 	// Delivery status per target in attempt order.
 	Sent []*Sending `protobuf:"bytes,12,rep,name=sent,proto3" json:"sent,omitempty"`
@@ -1980,7 +1981,8 @@ type DeliveriesRequest struct {
 	Profile string `protobuf:"bytes,1,opt,name=profile,proto3" json:"profile,omitempty"`
 	// Optional run ID filter; empty matches all runs.
 	Run string `protobuf:"bytes,2,opt,name=run,proto3" json:"run,omitempty"`
-	// Optional state filters; empty matches all states.
+	// States to list: "waiting", "sending", "delivered", "failed" or "unknown". Empty lists every state, and any other word is refused
+	// with InvalidArgument.
 	States []string `protobuf:"bytes,3,rep,name=states,proto3" json:"states,omitempty"`
 	// Maximum deliveries to return (capped at 500; defaults to 100 when 0).
 	Limit         int32 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`

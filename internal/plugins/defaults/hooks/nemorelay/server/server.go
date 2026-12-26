@@ -27,7 +27,7 @@ import (
 // switchLimit is the maximum time allowed for enabling or installing the runtime, including source builds.
 const switchLimit = 90 * time.Minute
 
-// logged is the number of log lines Log returns when the request names none.
+// logged is the default number of log lines returned by Log.
 const logged = 200
 
 type service struct {
@@ -61,8 +61,8 @@ func (s *service) Mount(services *connect.Server) {
 
 // Guards keeps reinstalling the NeMo Relay runtime, which downloads and runs its programs again, to the user. Turning the runtime on,
 // saving the plugins file and letting a plugin run again are held in their handlers (server.Demand), since their opposites take away:
-// plugins are third-party code that reads and changes every prompt, reply and tool call, and a ConfigService write of the settings they
-// write needs CanLower. Status, Watch, Plugins and Log change nothing a person set.
+// plugins are third-party code that reads and changes every prompt, reply and tool call, and ConfigService writes for those settings
+// require CanLower. Status, Watch, Plugins, and Log are read-only.
 func (s *service) Guards() map[string]string {
 	return map[string]string{
 		nemorelayv1connect.NemoRelayServiceReinstallProcedure: server.CanLower,
@@ -134,10 +134,10 @@ func (s *service) standing(ctx context.Context, cfg *config.Config) *nemorelayv1
 	counts := standing.Counts
 	out := &nemorelayv1.Standing{On: on, Phase: string(standing.Phase), Why: standing.Why, Since: stamp(standing.Since), Pid: int32(standing.PID),
 		Relay: standing.Relay, Python: standing.Python, Installed: standings()[installed], Unsupported: unsupported,
-		PluginsState: standing.Plugins.State, PluginsSaid: runtimes.Plugged(standing.Plugins),
+		PluginsState: standing.Plugins.State, PluginsSaid: runtimes.PluginsSaid(on, standing),
 		Plugins: Plugins(standing.Plugins.Plugins, cfg.GetStringSlice(nemorelayconfig.Off)), ConfigPaths: standing.Plugins.Report.Paths,
 		PluginsFile: runtimes.PluginsFile(cfg), Sessions: int32(standing.Sessions), NextStart: stamp(standing.NextStart),
-		RestartNeeded: standing.Stale, Headline: headline, Mark: marks()[mark], PhaseSaid: runtimes.PhaseSaid(standing.Phase),
+		RestartNeeded: standing.Stale, Headline: headline, Mark: marks()[mark], PhaseSaid: runtimes.PhaseSaid(on, standing.Phase),
 		InstalledSaid: runtimes.InstalledSaid(installed), Warning: runtimes.Warning, Confirm: runtimes.Confirm(on),
 		Said: runtimes.Said(cfg, snapshot)}
 	out.Counts = &nemorelayv1.Counts{Starts: int32(counts.Starts), Exits: int32(counts.Exits), Tools: int32(counts.Tools), Models: int32(counts.Models),
@@ -282,8 +282,8 @@ func (s *service) Plugins(ctx context.Context, request *nemorelayv1.ProfileReque
 	}
 	if !runtimes.On(cfg) {
 		out.Plugins = Plugins(nil, cfg.GetStringSlice(nemorelayconfig.Off))
-		out.Message = "NeMo Relay is disabled for this profile, so its runtime did not validate the plugins file. Turn it on with " +
-			"/nemorelay on to validate it."
+		out.Message = "NeMo Relay is disabled for this profile, so its runtime did not validate the plugins file. Run /nemorelay on " +
+			"to enable it and validate plugins."
 		return out, nil
 	}
 	validated, err := s.runtimes.Validate(ctx, cfg, nil)
@@ -363,9 +363,8 @@ func (s *service) Keep(ctx context.Context, request *nemorelayv1.KeepRequest) (*
 	return &nemorelayv1.ChangeResponse{Message: runtimes.Kept(name, request.GetOff()), Standing: s.standing(ctx, cfg)}, nil
 }
 
-// Restart restarts the profile's runtime and waits until it runs again. A request whose request ID an earlier one of the profile carried
-// gets that one's answer without a second restart, and a restart that began finishes when its caller leaves, so that answer is what
-// happened.
+// Restart restarts the profile's runtime and waits until it runs again. Reused request IDs return the prior result without a second
+// restart, and an in-flight restart finishes even if the caller disconnects.
 func (s *service) Restart(ctx context.Context, request *nemorelayv1.RestartRequest) (*nemorelayv1.ChangeResponse, error) {
 	cfg, err := server.Profile(ctx, s.config, request.GetProfile())
 	if err != nil {
