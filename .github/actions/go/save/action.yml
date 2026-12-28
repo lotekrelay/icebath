@@ -1,0 +1,23 @@
+# Saves Go module and pruned build caches on branch runs after .github/actions/go setup.
+name: go save
+description: Saves Go module and build caches set up by .github/actions/go
+runs:
+  using: composite
+  steps:
+    - name: Prune unused files from build cache
+      if: github.ref_type == 'branch' && env.GO_BUILDS_KEY != '' && env.GO_BUILDS_HELD != 'true'
+      shell: bash
+      run: |
+        if [ -d "$GO_BUILDS_FOLDER" ]; then
+          find "$GO_BUILDS_FOLDER" -type f ! -newer "$GO_BUILDS_MARK" -delete
+        fi
+    - if: github.ref_type == 'branch' && env.GO_BUILDS_KEY != '' && env.GO_BUILDS_HELD != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ env.GO_BUILDS_FOLDER }}
+        key: ${{ env.GO_BUILDS_KEY }}
+    - if: github.ref_type == 'branch' && env.GO_MODULES_KEY != '' && env.GO_MODULES_HELD != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ env.GO_MODULES_FOLDER }}
+        key: ${{ env.GO_MODULES_KEY }}

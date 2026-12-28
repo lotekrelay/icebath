@@ -1,0 +1,122 @@
+name: site
+
+# Builds and deploys icebath.app (site/build.sh, site/worker.js) for a stable release, then verifies live endpoints.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Stable release tag to deploy
+        type: string
+        required: true
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      REPO_GPG_KEY:
+        required: true
+      REPO_GPG_PASSPHRASE:
+        required: false
+      APK_RSA_KEY:
+        required: true
+      SKILLS_INDEX_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable release tag to deploy (defaults to latest release)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Resolve release
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag=${INPUT_TAG:-$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)}
+          [[ $tag =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+            || { echo "::error::$tag: expected stable vX.Y.Z tag for site"; exit 1; }
+          git rev-parse -q --verify "refs/tags/$tag" > /dev/null || git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
+      - name: Download release Linux packages
+        run: gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/packages" -p '*.deb' -p '*.rpm' -p '*.apk'
+      - name: Build site
+        env:
+          REPO_GPG_KEY: ${{ secrets.REPO_GPG_KEY }}
+          REPO_GPG_PASSPHRASE: ${{ secrets.REPO_GPG_PASSPHRASE }}
+          APK_RSA_KEY: ${{ secrets.APK_RSA_KEY }}
+          # Prefer SKILLS_INDEX_TOKEN for higher GitHub API rate limits when indexing skills.
+          GITHUB_TOKEN: ${{ secrets.SKILLS_INDEX_TOKEN || github.token }}
+        run: |
+          umask 077
+          printf '%s\n' "$REPO_GPG_KEY" > "$RUNNER_TEMP/repo-gpg.key"
+          printf '%s\n' "$APK_RSA_KEY" > "$RUNNER_TEMP/icebath.rsa"
+          umask 022
+          PACKAGES="$RUNNER_TEMP/packages" REPO_GPG_KEY_FILE="$RUNNER_TEMP/repo-gpg.key" APK_RSA_KEY_FILE="$RUNNER_TEMP/icebath.rsa" \
+            bash site/build.sh
+          rm -f "$RUNNER_TEMP/repo-gpg.key" "$RUNNER_TEMP/icebath.rsa"
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          wranglerVersion: 4.155.0
+          workingDirectory: site
+          command: deploy --var VERSION:${{ env.VERSION }}
+      - name: Verify live site endpoints
+        run: |
+          base=https://icebath.app
+          fail() { echo "::error::$*"; exit 1; }
+          for _ in $(seq 20); do
+            curl -fsS -A 'Mozilla/5.0' -H 'Accept: text/html' -o page.html "$base/" && grep -Fq "v$VERSION" page.html && break
+            sleep 15
+          done
+          grep -Fq "v$VERSION" page.html || fail "page missing version v$VERSION"
+          curl -fsSI -A 'Mozilla/5.0' -H 'Accept: text/html' "$base/" | grep -iq '^content-security-policy: .*nonce-' \
+            || fail "page missing CSP nonce header"
+          curl -fsS -o shell.sh "$base/" && cmp shell.sh dist/site/install.sh || fail "curl UA did not receive install.sh at $base/"
+          curl -fsS -A 'Wget/1.21.4' -o wget.sh "$base/" && cmp wget.sh dist/site/install.sh || fail "wget UA did not receive install.sh at $base/"
+          curl -fsS -A 'Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.22631; en-US) PowerShell/7.4.6' -o seven.ps1 "$base/" \
+            && cmp seven.ps1 dist/site/install.ps1 || fail "PowerShell 7 UA did not receive install.ps1 at $base/"
+          curl -fsS -A 'Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.22621.4391' -o five.ps1 "$base/" \
+            && cmp five.ps1 dist/site/install.ps1 || fail "Windows PowerShell UA did not receive install.ps1 at $base/"
+          for name in install.sh install.ps1 install.cmd api/extension-catalog.json \
+            api/optional-skills.tar.zst oauth/client-metadata.json keys/icebath.asc keys/icebath.gpg keys/icebath.rsa.pub rpm/icebath.repo; do
+            curl -fsS -o live "$base/$name" && cmp live "dist/site/$name" || fail "$base/$name mismatch against built artifact"
+          done
+          if [ -f dist/site/keys/release.pub ]; then
+            curl -fsS -o live "$base/keys/release.pub" && cmp live dist/site/keys/release.pub || fail "$base/keys/release.pub mismatch against built artifact"
+          fi
+          answer=$(curl -sS -o /dev/null -w '%{http_code} %{content_type}' "$base/oauth/client-metadata.json")
+          [ "$answer" = "200 application/json; charset=utf-8" ] || fail "unexpected client metadata response: $answer"
+          curl -fsS --compressed "$base/api/skills-index.json" | jq -e '.skills | length > 0' > /dev/null || fail "compressed skills index check failed"
+          curl -fsS "$base/api/skills-index.json" | jq -e '.skill_count == (.skills | length)' > /dev/null \
+            || fail "uncompressed skills index check failed"
+          curl -fsS "$base/apt/dists/stable/main/binary-amd64/Packages" | grep -Fxq "Version: $VERSION" || fail "apt Packages missing Version: $VERSION"
+          curl -fsS "$base/apt/dists/stable/InRelease" | grep -Fq 'BEGIN PGP SIGNATURE' || fail "apt InRelease missing PGP signature"
+          curl -fsS "$base/rpm/repodata/repomd.xml.asc" | grep -Fq 'BEGIN PGP SIGNATURE' || fail "rpm repomd.xml.asc missing PGP signature"
+          while read -r path; do
+            curl -fsSIL -o /dev/null "$base/$path" || fail "unreachable package path: $base/$path"
+          done < dist/site-packages.txt
+          [ "$(curl -s -o /dev/null -w '%{http_code}' "$base/nothing-is-here")" = 404 ] || fail "unknown path did not return 404"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -X POST "$base/")" = 405 ] || fail "POST / did not return 405"

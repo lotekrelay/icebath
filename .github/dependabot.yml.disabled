@@ -1,0 +1,15 @@
+# Weekly dependency updates for the container image's base images and GitHub Actions.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories:
+      - /
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/go
+      - /.github/actions/go/save
+    schedule:
+      interval: weekly

@@ -1,0 +1,21 @@
+{
+  "name": "icebath",
+  "main": "worker.js",
+  "account_id": "c55165de3f6779b09770686ed067f5a3",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "../dist/site",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "routes": [{ "pattern": "icebath.app", "custom_domain": true }],
+  "vars": {
+    "RELEASES": "https://github.com/lotekrelay/icebath/releases/download",
+    "REPOSITORY": "https://github.com/lotekrelay/icebath",
+    "VERSION": ""
+  }
+}

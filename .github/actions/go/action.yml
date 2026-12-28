@@ -1,0 +1,71 @@
+# Sets up Go with cached go.sum modules and an optional per-target build cache (saved on branch runs by .github/actions/go/save).
+name: go
+description: Sets up Go with cached modules and an optional per-target build cache
+inputs:
+  go-version:
+    description: Go version
+    required: true
+  cache:
+    description: Build cache name for the job, such as test or a release target. Leave empty to skip the build cache
+    default: ""
+runs:
+  using: composite
+  steps:
+    # Disable setup-go's built-in cache because it cannot be scoped per target.
+    - uses: actions/setup-go@v7
+      with:
+        go-version: ${{ inputs.go-version }}
+        cache: false
+    - id: folders
+      shell: bash
+      run: |
+        echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "builds=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+    - id: modules
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.folders.outputs.modules }}
+        key: go-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('go.sum') }}
+    # Download all modules so the shared module cache covers every target.
+    - name: Download Go modules
+      if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: go mod download
+    - id: builds
+      if: inputs.cache != ''
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.folders.outputs.builds }}
+        key: go-build-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-go${{ inputs.go-version }}-${{ github.sha }}
+        restore-keys: |
+          go-build-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-go${{ inputs.go-version }}-
+    # Go updates atime/mtime on reused cache files older than 1h, so backdating by 2h lets the save action prune unused entries.
+    - name: Mark pre-existing build cache timestamps
+      if: inputs.cache != ''
+      shell: bash
+      env:
+        BUILDS: ${{ steps.folders.outputs.builds }}
+      run: |
+        if [ -d "$BUILDS" ]; then
+          find "$BUILDS" -type f -exec touch -d '2 hours ago' {} +
+        fi
+        touch "$RUNNER_TEMP/go-builds-mark"
+    - name: Export cache metadata for save action
+      shell: bash
+      env:
+        MODULES: ${{ steps.folders.outputs.modules }}
+        MODULES_KEY: ${{ steps.modules.outputs.cache-primary-key }}
+        MODULES_HELD: ${{ steps.modules.outputs.cache-hit }}
+        BUILDS: ${{ steps.folders.outputs.builds }}
+        BUILDS_KEY: ${{ steps.builds.outputs.cache-primary-key }}
+        BUILDS_HELD: ${{ steps.builds.outputs.cache-hit }}
+      run: |
+        {
+          echo "GO_MODULES_FOLDER=$MODULES"
+          echo "GO_MODULES_KEY=$MODULES_KEY"
+          echo "GO_MODULES_HELD=$MODULES_HELD"
+          echo "GO_BUILDS_FOLDER=$BUILDS"
+          echo "GO_BUILDS_KEY=$BUILDS_KEY"
+          echo "GO_BUILDS_HELD=$BUILDS_HELD"
+          echo "GO_BUILDS_MARK=$RUNNER_TEMP/go-builds-mark"
+        } >> "$GITHUB_ENV"

@@ -1,0 +1,357 @@
+version: 2
+project_name: icebath
+
+# A release is built from the versions go.mod pins, so a go.work beside the checkout is left out.
+env:
+  - GOWORK=off
+
+before:
+  hooks:
+    - go mod download
+
+# Target binaries are cross-compiled in parallel CI jobs and injected via RELEASE_PREBUILT in scripts/release/go.sh.
+builds:
+  - id: full
+    main: ./cmd/icebath
+    binary: icebath
+    tool: ./scripts/release/go.sh
+    env: [CGO_ENABLED=0]
+    flags: [-trimpath]
+    tags: [goolm]
+    ldflags: ["-s -w"]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  # Android/Termux requires cgo with NDK clang (API 24 minimum) for bionic DNS resolution and purego dlopen support.
+  - id: full-android
+    main: ./cmd/icebath
+    binary: icebath
+    tool: ./scripts/release/go.sh
+    env:
+      - CGO_ENABLED=1
+      - >-
+        CC={{ .Env.ANDROID_NDK_LATEST_HOME }}/toolchains/llvm/prebuilt/linux-x86_64/bin/{{ if eq .Arch "arm64" }}aarch64-linux-android24{{ else if eq .Arch "arm" }}armv7a-linux-androideabi24{{ else if eq .Arch "amd64" }}x86_64-linux-android24{{ else }}i686-linux-android24{{ end }}-clang
+    flags: [-trimpath]
+    tags: [goolm]
+    ldflags: ["-s -w"]
+    goos: [android]
+    goarch: [arm64, arm, amd64, "386"]
+    goarm: ["7"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Archive layout matching install.Archive with commit timestamps for reproducible builds.
+archives:
+  - id: full
+    ids: [full, full-android]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "icebath_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info:
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: THIRD_PARTY_NOTICES
+        info:
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
+
+# Source tarball for AUR source builds.
+source:
+  enabled: true
+
+# Archive SBOMs.
+sboms:
+  - id: archives
+    artifacts: archive
+
+# SHA-256 checksums formatted for install.ChecksumOf.
+checksum:
+  name_template: checksums.txt
+
+# Sign checksums.txt with the cosign ECDSA P-256 release key (verified by internal/install/keys.go).
+signs:
+  - id: checksums
+    artifacts: checksum
+    cmd: cosign
+    args:
+      - sign-blob
+      - "--key={{ .Env.COSIGN_KEY_FILE }}"
+      - "--output-signature=${signature}"
+      - "${artifact}"
+      - "--yes"
+    stdin: "{{ .Env.COSIGN_PASSWORD }}"
+
+changelog:
+  use: git
+  sort: asc
+  abbrev: 7
+  filters:
+    exclude:
+      - "^Merge "
+      - "^nix: vendor hash"
+      - "^releases: "
+
+release:
+  github:
+    owner: lotekrelay
+    name: icebath
+  # Mark vX.Y.Z as latest, and prerelease tags (main.N, <channel>.N) as prereleases.
+  prerelease: auto
+  make_latest: "{{ if .Prerelease }}false{{ else }}true{{ end }}"
+  # Target branch for release lookup by main and channel updaters.
+  target_commitish: "{{ .Env.RELEASE_BRANCH }}"
+  name_template: "icebath {{ .Version }}"
+  header: |
+    ## icebath {{ .Version }}
+
+    Linux, macOS, WSL: `curl -fsSL https://icebath.app | sh`{{ if .Prerelease }} (this build: `curl -fsSL https://icebath.app | sh -s -- --version {{ .Version }}`){{ end }}
+    Windows, in PowerShell: `irm https://icebath.app | iex`
+    Container: `docker run -d --name icebath -p 127.0.0.1:7433:7433 -e ICEBATH_SERVER_ADDRESS=0.0.0.0:7433 -e ICEBATH_SERVER_TOKEN=<password> -v icebath:/opt/data ghcr.io/lotekrelay/icebath:{{ .Version }}`
+    Nix: `nix profile install github:lotekrelay/icebath/{{ .Tag }}`
+    {{ if not .Prerelease }}
+    Homebrew: `brew install --cask lotekrelay/tap/icebath`
+    Scoop: `scoop bucket add lotekrelay https://github.com/lotekrelay/scoop-bucket && scoop install lotekrelay/icebath`
+    AUR: `paru -S icebath-bin`
+    The deb, rpm, apk, and Arch packages are below.
+    {{ end }}
+
+    Run `icebath` in a terminal for the terminal client. It takes no arguments. Started without a terminal, as a service or a container starts it, it is the icebath server, which listens on `127.0.0.1:7433` unless its `server.address` setting gives another address. Any other client connects to that server: a Go program through the `github.com/lotekrelay/icebath-server/v2` package, and a program in another language through the protos in that repository.
+  footer: |
+    ## Verifying a download
+
+    `checksums.txt` lists the SHA-256 of each file, and `checksums.txt.sig` is its signature by the release key (https://icebath.app/keys/release.pub). icebath verifies both before it updates. To verify a download yourself:
+
+    ```sh
+    base64 -d checksums.txt.sig > checksums.txt.der
+    openssl dgst -sha256 -verify release.pub -signature checksums.txt.der checksums.txt
+    sha256sum --ignore-missing -c checksums.txt
+    ```
+
+    Container images use the same key: `cosign verify --key release.pub ghcr.io/lotekrelay/icebath:{{ .Version }}`.
+
+# Linux packages
+nfpms:
+  - id: linux
+    ids: [full]
+    package_name: icebath
+    file_name_template: >-
+      {{ if .Prerelease }}{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ .ConventionalExtension }}{{ else }}{{ .ConventionalFileName }}{{ end }}
+    vendor: Nicholas W. Heyer
+    homepage: https://icebath.app
+    maintainer: Nicholas W. Heyer <nick@heyer.app>
+    description: A headless agentic harness and netrunner toolkit for a deep dive beyond the blackwall
+    license: MIT
+    section: utils
+    formats: [deb, rpm, apk]
+    dependencies: [ca-certificates]
+    bindir: /usr/lib/icebath
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: /usr/lib/icebath/icebath
+        dst: /usr/bin/icebath
+        type: symlink
+      - src: packaging/stamps/dpkg
+        dst: /usr/lib/icebath/.icebath-install
+        packager: deb
+      - src: packaging/stamps/rpm
+        dst: /usr/lib/icebath/.icebath-install
+        packager: rpm
+      - src: packaging/stamps/apk
+        dst: /usr/lib/icebath/.icebath-install
+        packager: apk
+      - src: LICENSE
+        dst: /usr/share/licenses/icebath/LICENSE
+      - src: THIRD_PARTY_NOTICES
+        dst: /usr/share/licenses/icebath/THIRD_PARTY_NOTICES
+      - src: README.md
+        dst: /usr/share/doc/icebath/README.md
+    rpm:
+      signature:
+        key_file: "{{ .Env.REPO_GPG_KEY_FILE }}"
+    apk:
+      signature:
+        key_file: "{{ .Env.APK_RSA_KEY_FILE }}"
+        key_name: icebath
+    overrides:
+      # purego requires glibc at runtime even with CGO_ENABLED=0, so Alpine needs gcompat.
+      apk:
+        dependencies: [ca-certificates, gcompat]
+  - id: arch
+    ids: [full]
+    package_name: icebath
+    file_name_template: >-
+      {{ if .Prerelease }}{{ .PackageName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}{{ .ConventionalExtension }}{{ else }}{{ .ConventionalFileName }}{{ end }}
+    vendor: Nicholas W. Heyer
+    homepage: https://icebath.app
+    maintainer: Nicholas W. Heyer <nick@heyer.app>
+    description: A headless agentic harness and netrunner toolkit for a deep dive beyond the blackwall
+    license: MIT
+    formats: [archlinux]
+    dependencies: [ca-certificates]
+    bindir: /usr/lib/icebath
+    mtime: "{{ .CommitDate }}"
+    contents:
+      - src: /usr/lib/icebath/icebath
+        dst: /usr/bin/icebath
+        type: symlink
+      - src: packaging/stamps/pacman
+        dst: /usr/lib/icebath/.icebath-install
+      - src: LICENSE
+        dst: /usr/share/licenses/icebath/LICENSE
+      - src: THIRD_PARTY_NOTICES
+        dst: /usr/share/licenses/icebath/THIRD_PARTY_NOTICES
+      - src: README.md
+        dst: /usr/share/doc/icebath/README.md
+
+# Multi-arch container image tags for releases, main, and channels.
+dockers_v2:
+  - id: image
+    ids: [full]
+    dockerfile: Dockerfile
+    images: [ghcr.io/lotekrelay/icebath]
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}{{ .Major }}.{{ .Minor }}{{ end }}"
+      - "{{ if not .Prerelease }}{{ .Major }}{{ end }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+      - "{{ .Env.RELEASE_CHANNEL }}"
+    platforms: [linux/amd64, linux/arm64]
+    # The licenses the image ships, and the module files that name the server version whose lockfiles pin the dependencies baked
+    # into the image (the pins stage of the Dockerfile).
+    extra_files:
+      - LICENSE
+      - THIRD_PARTY_NOTICES
+      - go.mod
+      - go.sum
+    # Use prebuilt native system-stage layer caches from release.yml when available.
+    flags:
+      - '{{ with envOrDefault "IMAGE_LAYERS_AMD64" "" }}--cache-from=type=local,src={{ . }}{{ end }}'
+      - '{{ with envOrDefault "IMAGE_LAYERS_ARM64" "" }}--cache-from=type=local,src={{ . }}{{ end }}'
+    annotations:
+      org.opencontainers.image.base.name: "{{ .BaseImage }}"
+      org.opencontainers.image.base.digest: "{{ .BaseImageDigest }}"
+    build_args:
+      BINARY_SOURCE: release
+      VERSION: "{{ .Version }}"
+      REVISION: "{{ .FullCommit }}"
+      CREATED: "{{ .CommitDate }}"
+      SOURCE_DATE_EPOCH: "{{ .CommitTimestamp }}"
+
+docker_signs:
+  - cmd: cosign
+    args:
+      - sign
+      - "--key={{ .Env.COSIGN_KEY_FILE }}"
+      - "${artifact}@${digest}"
+      - "--yes"
+    stdin: "{{ .Env.COSIGN_PASSWORD }}"
+
+# Homebrew cask (stable releases only).
+homebrew_casks:
+  - name: icebath
+    ids: [full]
+    binaries: [icebath]
+    homepage: https://icebath.app
+    description: A headless agentic harness and netrunner toolkit
+    license: MIT
+    skip_upload: auto
+    commit_author:
+      name: lotekrelay
+      email: nick@heyer.app
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/icebath"]
+          end
+    repository:
+      owner: lotekrelay
+      name: homebrew-tap
+      branch: main
+      git:
+        url: git@github.com:lotekrelay/homebrew-tap.git
+        private_key: "{{ .Env.HOMEBREW_TAP_KEY }}"
+
+# Scoop manifest (stable releases only).
+scoops:
+  - name: icebath
+    ids: [full]
+    homepage: https://icebath.app
+    description: A headless agentic harness and netrunner toolkit
+    license: MIT
+    skip_upload: auto
+    commit_author:
+      name: lotekrelay
+      email: nick@heyer.app
+    repository:
+      owner: lotekrelay
+      name: scoop-bucket
+      branch: main
+      git:
+        url: git@github.com:lotekrelay/scoop-bucket.git
+        private_key: "{{ .Env.SCOOP_BUCKET_KEY }}"
+
+# AUR binary package (stable releases only).
+aurs:
+  - name: icebath-bin
+    ids: [full]
+    homepage: https://icebath.app
+    description: A headless agentic harness and netrunner toolkit
+    license: MIT
+    maintainers: ["Nicholas W. Heyer <nick at heyer dot app>"]
+    provides: [icebath]
+    conflicts: [icebath]
+    depends: [glibc, ca-certificates]
+    skip_upload: auto
+    private_key: "{{ .Env.AUR_KEY }}"
+    git_url: ssh://aur@aur.archlinux.org/icebath-bin.git
+    commit_author:
+      name: lotekrelay
+      email: nick@heyer.app
+    package: |-
+      install -Dm755 ./icebath "${pkgdir}/usr/lib/icebath/icebath"
+      printf 'method=pacman\npackage=icebath-bin\nrepository=https://github.com/lotekrelay/icebath\n' | install -Dm644 /dev/stdin "${pkgdir}/usr/lib/icebath/.icebath-install"
+      install -dm755 "${pkgdir}/usr/bin"
+      ln -s /usr/lib/icebath/icebath "${pkgdir}/usr/bin/icebath"
+      install -Dm644 ./LICENSE "${pkgdir}/usr/share/licenses/icebath/LICENSE"
+      install -Dm644 ./THIRD_PARTY_NOTICES "${pkgdir}/usr/share/licenses/icebath/THIRD_PARTY_NOTICES"
+
+# AUR source package (stable releases only). Injects install.built metadata via -X because source tarballs exclude .git.
+aur_sources:
+  - name: icebath
+    homepage: https://icebath.app
+    description: A headless agentic harness and netrunner toolkit
+    license: MIT
+    maintainers: ["Nicholas W. Heyer <nick at heyer dot app>"]
+    provides: [icebath]
+    conflicts: [icebath-bin]
+    depends: [glibc, ca-certificates]
+    makedepends: [go]
+    skip_upload: auto
+    private_key: "{{ .Env.AUR_KEY }}"
+    git_url: ssh://aur@aur.archlinux.org/icebath.git
+    commit_author:
+      name: lotekrelay
+      email: nick@heyer.app
+    prepare: |-
+      go mod download
+    build: |-
+      export CGO_CPPFLAGS="${CPPFLAGS}"
+      export CGO_CFLAGS="${CFLAGS}"
+      export CGO_CXXFLAGS="${CXXFLAGS}"
+      export CGO_LDFLAGS="${LDFLAGS}"
+      export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+      go build -tags goolm -o icebath -ldflags="-linkmode=external -X github.com/lotekrelay/icebath-server/v2/internal/install.built=icebath-build,v${pkgver},{{ .FullCommit }},{{ .CommitDate }}," ./cmd/icebath
+    package: |-
+      install -Dm755 ./icebath "${pkgdir}/usr/lib/icebath/icebath"
+      printf 'method=pacman\npackage=icebath\nrepository=https://github.com/lotekrelay/icebath\n' | install -Dm644 /dev/stdin "${pkgdir}/usr/lib/icebath/.icebath-install"
+      install -dm755 "${pkgdir}/usr/bin"
+      ln -s /usr/lib/icebath/icebath "${pkgdir}/usr/bin/icebath"
+      install -Dm644 ./LICENSE "${pkgdir}/usr/share/licenses/icebath/LICENSE"
+      install -Dm644 ./THIRD_PARTY_NOTICES "${pkgdir}/usr/share/licenses/icebath/THIRD_PARTY_NOTICES"

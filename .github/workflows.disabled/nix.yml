@@ -1,0 +1,85 @@
+# Rebuilds the Nix flake on Go/Nix changes. On main it keeps two things in step with go.mod: the commit flake.lock holds the
+# server source at (the flake takes its service modules from it), and nix/vendor-hash.
+name: nix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+      - flake.nix
+      - flake.lock
+      - nix/**
+      - .github/workflows/nix.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v31
+      - name: Lock the server source to the commit go.mod requires
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's|^[[:space:]]*github.com/lotekrelay/icebath-server/v2 \(v[^[:space:]]*\).*$|\1|p' go.mod)
+          [ -n "$version" ] || { echo "::error::go.mod does not require github.com/lotekrelay/icebath-server/v2."; exit 1; }
+          # A pseudo-version ends in the first 12 digits of its commit. Any other version is a tag.
+          if [[ $version =~ -[0-9]{14}-([0-9a-f]{12})$ ]]; then
+            ref=${BASH_REMATCH[1]}
+          else
+            ref=$version
+          fi
+          rev=$(gh api "repos/lotekrelay/icebath-server/commits/$ref" -q .sha)
+          [[ $rev =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not find the commit for icebath-server $version."; exit 1; }
+          locked=$(jq -r '.nodes["icebath-server"].locked.rev' flake.lock)
+          if [ "$rev" = "$locked" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          nix flake lock --override-input icebath-server "github:lotekrelay/icebath-server/$rev"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Build flake and detect vendorHash changes
+        id: hash
+        run: |
+          set +e
+          out=$(nix build .#icebath --no-link -L 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          got=$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*got:[[:space:]]*\(sha256-[A-Za-z0-9+/=]*\).*$/\1/p' | tail -n 1)
+          if [ -z "$got" ]; then
+            printf '%s\n' "$out" | tail -n 80
+            echo "::error::Nix flake build failed (unrelated to vendorHash)."
+            exit 1
+          fi
+          printf '%s\n' "$got" > nix/vendor-hash
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Verify build with updated vendorHash
+        run: nix build .#icebath --no-link -L
+      - name: Commit updated flake.lock and nix/vendor-hash
+        if: (steps.source.outputs.changed == 'true' || steps.hash.outputs.changed == 'true') && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add flake.lock nix/vendor-hash
+          git commit -m "nix: vendor hash and server source of go.mod"
+          git push origin HEAD:main

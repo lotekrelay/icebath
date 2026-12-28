@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>icebath</title>
+<meta name="description" content="A headless agentic harness and netrunner toolkit for a deep dive beyond the blackwall.">
+<meta name="theme-color" content="#05070a">
+<meta property="og:title" content="icebath">
+<meta property="og:description" content="A headless agentic harness and netrunner toolkit for a deep dive beyond the blackwall.">
+<meta property="og:image" content="https://icebath.app/art.webp">
+<meta property="og:url" content="https://icebath.app">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070a'/%3E%3Cpath d='M17 3v12l-2 3v11' stroke='%23e3122b' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+:root {
+  --bg: #05070a;
+  --panel: #0a0e13;
+  --line: #18222d;
+  --line-hi: #2a3a4b;
+  --text: #dfe9f2;
+  --muted: #6c7f92;
+  --ice: #9cc7e8;
+  --red: #e3122b;
+  --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color-scheme: dark; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.6 var(--mono);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+a { color: var(--ice); text-decoration: none; }
+a:hover { color: var(--text); }
+::selection { background: var(--red); color: #fff; }
+
+.hero { position: relative; --h: clamp(300px, 58vh, 620px); --art-w: calc(var(--h) * 2048 / 768); height: var(--h); overflow: hidden; }
+.hero img.art {
+  position: absolute; top: 0;
+  left: max(calc(72% - .72 * var(--art-w)), calc(100% - var(--art-w)));
+  height: 100%; width: auto; max-width: none;
+  filter: saturate(.85) contrast(1.05);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 30%);
+  mask-image: linear-gradient(90deg, transparent, #000 30%);
+}
+.hero::before {
+  content: '';
+  position: absolute; inset: 0; z-index: 1;
+  background:
+    linear-gradient(180deg, rgba(5,7,10,.2) 0%, rgba(5,7,10,0) 35%, rgba(5,7,10,.75) 80%, var(--bg) 100%),
+    linear-gradient(90deg, var(--bg) 0%, rgba(5,7,10,.65) 35%, rgba(5,7,10,0) 70%);
+}
+.brand {
+  position: absolute; z-index: 2;
+  left: 0; right: 0; bottom: clamp(16px, 5vh, 48px);
+  max-width: 920px; margin: 0 auto; padding: 0 24px;
+}
+.brand h1 { margin: 0; }
+.brand img { display: block; width: min(500px, 78vw); height: auto; }
+.tagline {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  letter-spacing: .02em;
+}
+
+main { max-width: 920px; margin: 0 auto; padding: 8px 24px 64px; }
+
+.label {
+  display: flex; align-items: center; gap: 10px;
+  margin: 40px 0 14px;
+  color: var(--muted);
+  font-size: 11px; letter-spacing: .28em; text-transform: uppercase;
+}
+.label::before { content: ''; width: 2px; height: 14px; background: var(--red); transform: skewX(-18deg); }
+.label::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+
+.panel { border: 1px solid var(--line-hi); background: var(--panel); position: relative; }
+.panel::before, .panel::after {
+  content: ''; position: absolute; width: 10px; height: 10px; border-color: var(--red); border-style: solid;
+}
+.panel::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+.panel::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  padding: 10px 16px;
+  color: var(--muted); font: 12px var(--mono); letter-spacing: .12em; text-transform: uppercase;
+  border-right: 1px solid var(--line);
+}
+.tabs button[aria-selected='true'] { color: var(--text); background: rgba(156,199,232,.05); box-shadow: inset 0 -2px 0 var(--red); }
+.tabs button:hover { color: var(--text); }
+.cmd { display: flex; align-items: center; gap: 14px; padding: 22px 20px; }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: clamp(13px, 3.4vw, 20px); color: var(--text); }
+.cmd code::before { content: '$ '; color: var(--red); }
+
+.copy {
+  appearance: none; cursor: pointer; flex: none;
+  border: 1px solid var(--line-hi); background: transparent;
+  color: var(--ice); font: 11px var(--mono); letter-spacing: .18em; text-transform: uppercase;
+  padding: 8px 12px;
+}
+.copy:hover { border-color: var(--ice); color: var(--text); }
+.copy.done { border-color: var(--red); color: var(--red); }
+button:focus-visible { outline: 1px solid var(--red); outline-offset: 2px; }
+
+.pm { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.pm li { display: grid; grid-template-columns: 9.5rem 1fr auto; align-items: start; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.pm li:hover { background: linear-gradient(90deg, rgba(227,18,43,.06), transparent 40%); }
+.pm .name { color: var(--text); font-weight: 500; }
+.pm .name small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: .04em; }
+.pm pre { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ice); font: 13px/1.7 var(--mono); }
+.pm .copy { padding: 5px 9px; font-size: 10px; }
+.about { margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+
+footer {
+  max-width: 920px; margin: 0 auto; padding: 24px 24px 48px;
+  display: flex; flex-wrap: wrap; gap: 8px 20px;
+  color: var(--muted); font-size: 12px; border-top: 1px solid var(--line);
+}
+footer .v { color: var(--red); }
+
+@media (max-width: 640px) {
+  .brand, main, footer { padding-left: 16px; padding-right: 16px; }
+  .pm li { grid-template-columns: 1fr auto; gap: 6px 12px; }
+  .pm pre { grid-column: 1 / -1; grid-row: 2; }
+  .cmd { padding: 18px 12px; gap: 10px; }
+  .cmd .copy { padding: 6px 8px; letter-spacing: .1em; }
+  .tabs button { padding: 10px 12px; }
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <img class="art" src="/art.webp" alt="" width="1800" height="675" fetchpriority="high">
+  <div class="brand">
+    <h1><img src="/wordmark-light.webp" alt="icebath" width="1200" height="190"></h1>
+    <p class="tagline">A headless agentic harness and netrunner toolkit for a deep dive beyond the blackwall.</p>
+  </div>
+</header>
+
+<main>
+  <div class="label">install</div>
+  <section class="panel">
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-cmd="curl -fsSL https://icebath.app | sh">sh</button>
+      <button role="tab" aria-selected="false" data-cmd="irm https://icebath.app | iex">powershell</button>
+    </div>
+    <div class="cmd">
+      <code id="cmd">curl -fsSL https://icebath.app | sh</code>
+      <button class="copy" data-copy="#cmd" aria-label="Copy install command">copy</button>
+    </div>
+  </section>
+
+  <div class="label">package managers</div>
+  <ul class="pm">
+    <li><span class="name">homebrew<small>macos linux</small></span><pre>brew install --cask lotekrelay/tap/icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">apt<small>debian ubuntu</small></span><pre>sudo install -dm755 /etc/apt/keyrings
+curl -fsSL https://icebath.app/keys/icebath.gpg | sudo tee /etc/apt/keyrings/icebath.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/icebath.gpg] https://icebath.app/apt stable main" | sudo tee /etc/apt/sources.list.d/icebath.list
+sudo apt update && sudo apt install icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">dnf<small>fedora rhel</small></span><pre>sudo curl -fsSL https://icebath.app/rpm/icebath.repo -o /etc/yum.repos.d/icebath.repo
+sudo dnf install icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">apk<small>alpine</small></span><pre>wget -qO /etc/apk/keys/icebath.rsa.pub https://icebath.app/keys/icebath.rsa.pub
+echo https://icebath.app/apk >> /etc/apk/repositories
+apk add icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">aur<small>arch</small></span><pre>yay -S icebath-bin</pre><button class="copy">copy</button></li>
+    <li><span class="name">nix<small>nixos nix</small></span><pre>nix profile add github:lotekrelay/icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">winget<small>windows</small></span><pre>winget install lotekrelay.icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">scoop<small>windows</small></span><pre>scoop bucket add lotekrelay https://github.com/lotekrelay/scoop-bucket
+scoop install lotekrelay/icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">chocolatey<small>windows</small></span><pre>choco install icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">pipx<small>python</small></span><pre>pipx install icebath-server</pre><button class="copy">copy</button></li>
+    <li><span class="name">go<small>source</small></span><pre>go install -tags goolm github.com/lotekrelay/icebath/v3/cmd/icebath@latest</pre><button class="copy">copy</button></li>
+    <li><span class="name">mise<small>any</small></span><pre>mise use -g github:lotekrelay/icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">docker<small>container</small></span><pre>docker run -d --name icebath -p 127.0.0.1:7433:7433 -e ICEBATH_SERVER_ADDRESS=0.0.0.0:7433 -e ICEBATH_SERVER_TOKEN=&lt;password&gt; -e ICEBATH_UID=$(id -u) -e ICEBATH_GID=$(id -g) -v ~/.config/icebath:/opt/data ghcr.io/lotekrelay/icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">termux<small>android</small></span><pre>pkg install -y openssl-tool && curl -fsSL https://icebath.app | sh</pre><button class="copy">copy</button></li>
+  </ul>
+
+  <div class="label">run</div>
+  <ul class="pm">
+    <li><span class="name">run<small>no arguments</small></span><pre>icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">headless<small>your password</small></span><pre>ICEBATH_SERVER_TOKEN=&lt;password&gt; icebath &lt; /dev/null</pre><button class="copy">copy</button></li>
+    <li><span class="name">background<small>from a client</small></span><pre>/service install --start</pre><button class="copy">copy</button></li>
+    <li><span class="name">go<small>package</small></span><pre>go get github.com/lotekrelay/icebath-server/v2</pre><button class="copy">copy</button></li>
+    <li><span class="name">protos<small>any language</small></span><pre>https://github.com/lotekrelay/icebath-server/tree/main/proto/icebath</pre><button class="copy">copy</button></li>
+    <li><span class="name">uninstall<small>from a client</small></span><pre>/uninstall program</pre><button class="copy">copy</button></li>
+  </ul>
+  <p class="about">The icebath program takes no arguments. In a terminal it is the terminal client, and started without a terminal it is the icebath server for the settings folder that ICEBATH_HOME names, or the icebath folder in your user config folder. The server listens on 127.0.0.1:7433 unless its server.address setting gives another address. Your icebath client connects to it, a Go program runs or reaches a server through the icebath package, and a program in any other language calls the same typed Connect RPCs from the protos, or posts JSON to them over HTTP. A client on another computer sends the server password. /server shows it to a client on the server's computer, and when no client runs there, as in a container, you choose it with ICEBATH_SERVER_TOKEN in the server's environment. <a href="https://github.com/lotekrelay/icebath#readme">The README</a> says how.</p>
+
+  <!-- signed -->
+  <div class="label">verify</div>
+  <ul class="pm">
+    <li><span class="name">openssl</span><pre>curl -fsSLO https://github.com/lotekrelay/icebath/releases/latest/download/checksums.txt
+curl -fsSLO https://github.com/lotekrelay/icebath/releases/latest/download/checksums.txt.sig
+curl -fsSLO https://icebath.app/keys/release.pub
+openssl base64 -d -A -in checksums.txt.sig -out checksums.txt.der
+openssl dgst -sha256 -verify release.pub -signature checksums.txt.der checksums.txt
+sha256sum --check --ignore-missing checksums.txt</pre><button class="copy">copy</button></li>
+    <li><span class="name">openssl<small>apt dnf apk</small></span><pre>apt download icebath || dnf download icebath || apk fetch icebath
+curl -fsSLO https://github.com/lotekrelay/icebath/releases/latest/download/checksums.txt
+curl -fsSLO https://github.com/lotekrelay/icebath/releases/latest/download/checksums.txt.sig
+curl -fsSLO https://icebath.app/keys/release.pub
+openssl base64 -d -A -in checksums.txt.sig -out checksums.txt.der
+openssl dgst -sha256 -verify release.pub -signature checksums.txt.der checksums.txt
+grep -F "$(sha256sum icebath[-_]* | cut -d ' ' -f 1)" checksums.txt</pre><button class="copy">copy</button></li>
+  </ul>
+  <!-- /signed -->
+</main>
+
+<footer>
+  <a class="v" data-release href="https://github.com/lotekrelay/icebath/releases/latest"><span data-version>latest</span></a>
+  <a href="https://github.com/lotekrelay/icebath">github</a>
+  <a href="https://github.com/lotekrelay/icebath/releases">releases</a>
+  <a href="/install.sh">install.sh</a>
+  <a href="/install.ps1">install.ps1</a>
+  <a href="/install.cmd">install.cmd</a>
+  <span>mit license</span>
+</footer>
+
+<script>
+const tabs = document.querySelectorAll('.tabs button')
+const cmd = document.getElementById('cmd')
+const select = (tab) => {
+  tabs.forEach((t) => t.setAttribute('aria-selected', String(t === tab)))
+  cmd.textContent = tab.dataset.cmd
+}
+tabs.forEach((t) => t.addEventListener('click', () => select(t)))
+if (/Windows/i.test(navigator.userAgent)) select(tabs[1])
+
+document.querySelectorAll('.copy').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const src = btn.dataset.copy ? document.querySelector(btn.dataset.copy) : btn.previousElementSibling
+    await navigator.clipboard.writeText(src.textContent)
+    btn.textContent = 'copied'
+    btn.classList.add('done')
+    setTimeout(() => { btn.textContent = 'copy'; btn.classList.remove('done') }, 1400)
+  })
+})
+</script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+# The workspace that points a local build at the checkouts of the server and matrix beside this one
+go.work
+go.work.sum
+
+# Release secrets (scripts/release/setup.sh) and the variables of a local container (docker-compose.yml)
+.env
+*.env
+
+# Build and release output
+dist/
+_work/
+.wrangler/
+node_modules/
+*.pyc
+__pycache__/
+
+# Nix build results
+/result
+/result-*
+
+# Install markers and build outputs of an installer made checkout, never a code change
+/venv/
+/venv-runtime/
+.bytecode-fingerprint
+.bytecode-fingerprint.tmp
+/.icebath-install
+/icebath
+/icebath.exe
+/.icebath.build.*
+/.icebath.new
+/.icebath.exe.new
+/icebath.old-*
+/icebath.exe.old-*
+
+# Editor and system files
+.claude/
+.idea/
+.vscode/
+.DS_Store

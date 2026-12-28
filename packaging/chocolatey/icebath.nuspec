@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>icebath</id>
+    <version>@VERSION@</version>
+    <packageSourceUrl>https://github.com/lotekrelay/icebath/tree/@SOURCE@/packaging/chocolatey</packageSourceUrl>
+    <owners>lotekrelay</owners>
+    <title>icebath (Portable)</title>
+    <authors>Nicholas W. Heyer</authors>
+    <projectUrl>https://icebath.app</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/lotekrelay/icebath@@TAG@/assets/ICE_BATH_SQUARE_LOGO.png</iconUrl>
+    <copyright>@COPYRIGHT@</copyright>
+    <licenseUrl>https://github.com/lotekrelay/icebath/blob/@TAG@/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/lotekrelay/icebath</projectSourceUrl>
+    <docsUrl>https://icebath.app</docsUrl>
+    <bugTrackerUrl>https://github.com/lotekrelay/icebath/issues</bugTrackerUrl>
+    <tags>agent ai coding-agent llm server foss cross-platform</tags>
+    <summary>A headless agentic harness and netrunner toolkit</summary>
+    <description><![CDATA[A headless agentic harness and netrunner toolkit for a deep dive beyond the blackwall.
+
+icebath is a server that runs coding and research agents, connects them to chat apps, serves them to client programs over typed
+Connect RPCs, and stores their sessions, schedules, and memory locally.
+
+## Installation
+
+- Downloads the Windows release archive (x64 or ARM64) from GitHub and verifies its SHA-256 checksum before extracting.
+- Adds `icebath` to `PATH` with a Chocolatey shim.
+- Run `icebath` in a new shell. It takes no arguments: in a terminal it is the terminal client, and started without a terminal it
+  is the server. The server serves the settings folder `%APPDATA%\icebath` (or the one `ICEBATH_HOME` names) and listens on
+  `127.0.0.1:7433` unless its `server.address` setting gives another address.
+- Connect your icebath client to it and choose a model. `/server` shows the password and the link a client on another computer
+  connects with.
+- To keep the server running in the background, send `/service install --start` from a client on this computer.
+
+## Updating and removing
+
+Upgrading and uninstalling stop the icebath server that runs from this package, because Windows locks a running program. Uninstalling
+also removes the background service that starts this package's program. Settings, sessions, and keys stay after Chocolatey uninstalls
+the package. To remove them too, send `/uninstall data` from your icebath client before uninstalling.
+]]></description>
+    <releaseNotes>https://github.com/lotekrelay/icebath/releases/tag/@TAG@</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
