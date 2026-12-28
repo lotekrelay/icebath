@@ -158,9 +158,37 @@ cd icebath
 icebath
 ```
 
-In a terminal this is the terminal client. It draws with the matrix framework and is at its beginning: it joins a server and shows
-where it reached one. To run the server from a shell, start the program without a terminal, as in `icebath < /dev/null`. The server
-runs until it is stopped, by a termination signal such as Ctrl+C, by `/service stop` from a client, or by its service manager.
+In a terminal, this starts the terminal client. It joins your settings folder's server, or starts a server in its own process, and
+opens the chat. To run the server from a shell, start the program without a terminal, as in `icebath < /dev/null`. The server
+runs until it is stopped, by a termination signal, by `/service stop` from a client, or by its service manager.
+
+### The terminal client
+
+Type a message to start a session with the agent in the folder you started the program in. `/` completes slash commands, and `@`
+attaches a file or a folder. You can also drag a file onto the terminal to attach it, and a pasted link to a pull request or an issue
+shows a preview. The agent's requests appear above the message field: approvals, questions, passwords for sudo, codes for a browser,
+values that a skill needs and connections to MCP servers.
+
+Every part of the server has a view: sessions and their storage, settings, profiles, providers and models, scheduled jobs, runs,
+hooks and webhooks, the task board, chat apps, bots and rooms, skills, MCP servers, extensions and their widgets, voice, memory,
+backups, updates, the doctor, the logs and more. You can open a view from the Ctrl+K list or with the slash command that manages the
+same part. Views show the server's data as tables, forms and live logs. The view "All server calls" lists every
+server call, including calls without a place in another view.
+
+| Key | Action |
+| --- | --- |
+| Ctrl+K | Lists every view, every slash command and the open view's actions |
+| Ctrl+R | Shows earlier sessions |
+| Ctrl+N | Starts a new session |
+| Ctrl+L | Returns to the chat from any view |
+| Esc | Closes a dialog, or goes back from a view |
+| Ctrl+C | Stops the reply, or clears the message field. Press it twice to quit |
+| Ctrl+Q | Quits. It asks first when a session is still working |
+| ? | Shows the available keys |
+
+Work that takes a while, such as an install or a backup, runs as a task with a log, and keeps running while its log is closed. The
+view "This window" has the settings that belong to the program and not to a server: its server connection, whether its new sessions
+start with approvals off, and whether agents on another computer's server may use this computer.
 
 - **Settings folder.** The server serves the folder that `ICEBATH_HOME` names. Without it, the server serves the `icebath` folder in your
   user config folder: `$XDG_CONFIG_HOME/icebath` or `~/.config/icebath` on Linux, `~/Library/Application Support/icebath` on macOS,
