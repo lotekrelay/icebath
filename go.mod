@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/lotekrelay/icebath-server/v2 v2.0.0-20261228110000-f85e2da48dac
+	github.com/lotekrelay/matrix v1.1.0
 	golang.org/x/term v0.47.0
 )
 
