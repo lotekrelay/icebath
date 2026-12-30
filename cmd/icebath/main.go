@@ -3,11 +3,16 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"golang.org/x/term"
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
+	"github.com/lotekrelay/icebath/v3/internal/tui"
 )
 
 func main() {
@@ -16,4 +21,11 @@ func main() {
 		return
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := tui.Run(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "icebath: %v\n", err)
+		os.Exit(1)
+	}
 }
