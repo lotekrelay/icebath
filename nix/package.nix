@@ -25,6 +25,7 @@ buildGoModule {
       ../go.mod
       ../go.sum
       ../cmd
+      ../internal
       ../LICENSE
       ../THIRD_PARTY_NOTICES
       ../README.md

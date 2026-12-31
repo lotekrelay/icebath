@@ -128,7 +128,7 @@ export function chatPage(visit) {
     useCommands(() => [
       ...chatCommands(chat),
       ...Object.entries(panels).filter(([name]) => name !== 'reader').map(([name, p]) => ({ title: p.title, key: p.key, about: p.about, group: 'This conversation', run: () => chat.show(name, '') })),
-      { title: 'Stop the reply', key: 'Alt+.', group: 'This conversation', when: () => chat.busy(), run: chat.stop },
+      { title: 'Stop the reply', key: 'Ctrl+.', group: 'This conversation', when: () => chat.busy(), run: chat.stop },
       // Esc in the order of the terminal client: an edit in the field, the open panel, the page before, and the reply last. Going back is the window's.
       { title: 'Close, or go back', key: 'Escape', group: 'This conversation', hidden: true, run: () => {
         const m = chat.more.value

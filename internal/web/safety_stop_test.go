@@ -109,6 +109,8 @@ func TestSafetyStop(t *testing.T) {
 // nothing, and Enter after it pauses.
 func TestSafetyStopKey(t *testing.T) {
 	r := open(t, options{Path: "profiles"})
+	// The window has to be on the page before it loads again, or the page it was opened for is lost with the link that named it.
+	r.Until("the profiles", `document.querySelector('.page:not([hidden]) .dh h2')`)
 	stops := func() int {
 		return len(ask(r, pausev1connect.NewPauseServiceClient(r.Conn).Get, &pausev1.GetRequest{}).GetStops())
 	}
@@ -118,8 +120,8 @@ func TestSafetyStopKey(t *testing.T) {
 		{"MacIntel", "Ctrl Option .", `{ key: '≥', code: 'Period', altKey: true, ctrlKey: true }`},
 	} {
 		r.on(k.platform)
+		// Nothing is open after a load, and Esc on a page goes back to the one before, so no key is pressed here.
 		r.Until("the profiles", `document.querySelector('.page:not([hidden]) .dh h2')`)
-		r.Press("Escape")
 		var shown string
 		r.Eval(`import('/webapp/js/core/keys.js').then((m) => m.shownKey(m.commands().find((c) => c.title === 'Emergency stop').key))`, &shown)
 		if shown != k.shown {
@@ -141,9 +143,24 @@ func TestSafetyStopKey(t *testing.T) {
 			r.Until("no dialog", `!document.querySelector('.dialog')`)
 		}
 	}
-	// With the keyboard itself, from the page of another place to a pause.
+	// With the keyboard itself, from the page of another place to a pause, where the key is Alt and the dot.
+	r.on("Linux x86_64")
+	r.Until("the profiles", `document.querySelector('.page:not([hidden]) .dh h2')`)
 	r.Press("Alt+.")
 	r.Until("the dialog", `document.activeElement.innerText.startsWith('Pause now')`)
 	r.Press("Enter")
 	r.Eventually("the stop", func() bool { return stops() == 1 })
+}
+
+// TestSafetyStopOverADialog opens the emergency stop while another dialog is open. Whoever has to stop an agent does not close a dialog first.
+func TestSafetyStopOverADialog(t *testing.T) {
+	r := open(t, options{Path: "profiles"})
+	r.Until("the profiles", `document.querySelector('.page:not([hidden]) .dh h2')`)
+	r.Press("?")
+	r.Until("the keys", `!!document.querySelector('.dialog, [role=dialog]')`)
+	r.Press("Alt+.")
+	r.Until("the stop over it", `[...document.querySelectorAll('.dialog h2')].some((h) => h.innerText === 'Emergency stop') && document.activeElement.innerText.startsWith('Pause now')`)
+	if n := len(ask(r, pausev1connect.NewPauseServiceClient(r.Conn).Get, &pausev1.GetRequest{}).GetStops()); n != 0 {
+		t.Fatal("The key alone paused.")
+	}
 }

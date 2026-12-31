@@ -48,11 +48,11 @@ func TestTheStopOpensOverEverything(t *testing.T) {
 
 // TestTheStopBelongsToTheProfileItOpenedIn moves the window to another profile while the stop is open. It closes, says why, and pauses nothing.
 func TestTheStopBelongsToTheProfileItOpenedIn(t *testing.T) {
-	r := start(t, harness.Options{Prepare: func(_ string, conn link.Conn) {
-		if _, err := profilev1connect.NewProfileServiceClient(conn).Create(background(t), &profilev1.CreateRequest{Name: "work"}); err != nil {
-			t.Fatal(err)
-		}
-	}})
+	// Only a client that joins its server can move to another profile, and it has no server before the window opens.
+	r := start(t, harness.Options{Joins: true})
+	if _, err := profilev1connect.NewProfileServiceClient(r.Conn).Create(background(t), &profilev1.CreateRequest{Name: "work"}); err != nil {
+		t.Fatal(err)
+	}
 	r.See("Not paused")
 	r.Keys("alt+.")
 	r.See("The profile default")
@@ -77,8 +77,8 @@ func TestTheStopBelongsToTheProfileItOpenedIn(t *testing.T) {
 	})
 }
 
-// TestEscThenADotIsNoStop feeds the window what a plain terminal sends. Esc and a dot that come apart are two keys: the dot goes into the field, and
-// nothing opens. The same two bytes together are the key of the emergency stop.
+// TestEscThenADotIsNoStop feeds the window what a plain terminal sends. Esc and a dot that come apart are two keys: the Esc leaves the filter as
+// Esc does, and nothing opens. The same two bytes together are the key of the emergency stop.
 func TestEscThenADotIsNoStop(t *testing.T) {
 	r := start(t, harness.Options{Prepare: func(_ string, conn link.Conn) { set(t, conn, "approvals.deny", `["npm publish*"]`) }})
 	registry, err := shell.New(safety.Place())
@@ -119,8 +119,9 @@ func TestEscThenADotIsNoStop(t *testing.T) {
 		}
 		return ""
 	}
-	if !strings.HasPrefix(field(), ".") && !strings.HasPrefix(field(), "npm.") {
-		t.Fatalf("The dot is not in the field, which holds %q:\n%s", field(), screen())
+	// An Esc of its own leaves the filter and empties it. Taken with the dot for one key it would have left the filter as it was.
+	if strings.HasPrefix(field(), "npm") {
+		t.Fatalf("The Esc did not leave the filter, which holds %q:\n%s", field(), screen())
 	}
 	if strings.Contains(screen(), "Pause now") {
 		t.Fatalf("A dot after Esc opened the emergency stop:\n%s", screen())

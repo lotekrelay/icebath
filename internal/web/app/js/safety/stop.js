@@ -24,7 +24,11 @@ import { OFF, standing, stops, stopsKnown } from './state.js'
 /** The key of the emergency stop, on every page of the window. The terminal has the same. */
 const STOP_KEY = 'Alt+.'
 
-/** The emergency stop as a command, which the place gives the whole window. It pauses nothing by itself. @type {import('../core/keys.js').Command} */
+/** Whether the emergency stop is open, so the key opens one and not another over it. */
+const opened = signal(false)
+
+/** The emergency stop as a command, which the place gives the whole window to keep over everything, a dialog and a question too. It pauses nothing
+ * by itself. @type {import('../core/keys.js').Command} */
 export const stopCommand = { title: 'Emergency stop', key: STOP_KEY, group: 'Anywhere', about: 'pause everything halt', run: () => openStop() }
 
 /** What waits while icebath is paused, and what becomes of it. @param {() => Hold[]} holds */
@@ -44,6 +48,8 @@ const lifting = (holds) => act('Resume', (/** @type {Stop} */ s) => PauseService
 
 /** Opens the emergency stop. The focus is on the button that pauses, so the key and Enter are enough. */
 export function openStop() {
+  if (opened.peek()) return
+  opened.value = true
   const scope = signal('all'), reason = signal('')
   const pause = pausing()
   // What the server says a pause does to work that runs now.
@@ -56,7 +62,7 @@ export function openStop() {
   h('div.f', h('div.flabel', 'What to pause'), segments({ label: 'What to pause', value: scope, options: [{ value: 'all', title: 'Everything' }, { value: 'profile', title: `The profile ${here.profile.peek()}` }] })),
   input({ label: 'Reason', value: reason, help: 'Everyone who asks sees it. You can leave it empty.' }),
   () => { const all = rule(); return !schema().source.value ? st('run', 'Reading what happens to work that runs now') : all.length ? kv(all.map((s) => [s.title, [`${shownValue(s)}. `, h('span.help', s.description)]])) : null })),
-  { mark: 'red', place: 'safety' })
+  { mark: 'red', place: 'safety', onclose: () => { opened.value = false } })
   // The button that pauses takes the focus, not the first field: this is the one dialog where speed counts, and a pause can be taken back.
   queueMicrotask(() => /** @type {HTMLElement | null} */ (document.querySelector('.dialog .btn.no[type=submit]'))?.focus())
 }

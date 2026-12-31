@@ -12,7 +12,8 @@ import (
 // looked are the pages TestLook goes over, with what shows once each is ready.
 var looked = []struct{ name, path, ready string }{
 	{"settings", "general/agent", `shownAll('.set').length > 20`},
-	{"settings-open", "general?setting=agent.fallback_providers", `shown('.set.open .models .m')`},
+	// A setting whose home is this page. The models to fall back on are at home with Models since that place is there.
+	{"settings-open", "general?setting=agent.orphan_end_grace", `shown('.set.open input, .set.open select, .set.open textarea')`},
 	{"settings-changed", "general?show=changed", `shown('.ph h1').innerText === 'Changed' && shown('.set')`},
 	{"settings-files", "general?view=files", `shown('.yaml-in')?.value.length > 20`},
 	{"settings-variables", "general?view=variables", `shown('.grid tbody tr[data-row]')`},

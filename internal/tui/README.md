@@ -107,7 +107,8 @@ func Place() shell.Place {
 Add the place to `Places()` in `tui.go`, and use the page IDs of the table in `coverage_test.go`. A page reads what it was opened for
 with `shell.UseVisit(c, v, func(v shell.Visit) { ... })`. It moves the window with `nav := state.Use(c, shell.Current)` and `nav.Open`,
 `nav.Act`, `nav.Chat`, `nav.Setting` or `nav.Say`. `Page.Count` puts a live number on the rail. `Place.Commands` adds commands that work
-everywhere. `Place.Sheets` is what shows when an action needs a sign-in or a model. `nav.Behind()` names what Esc goes back to.
+on every page. `Place.Urgent` is for what has to be at hand over a dialog and a question too: the window registers those commands as its
+own and draws what they open, and only Safety's emergency stop on Alt+. needs it. `Place.Sheets` is what shows when an action needs a sign-in or a model. `nav.Behind()` names what Esc goes back to.
 `shell.UseTitle(c, title)` shows the title of what the page holds in the header while the page shows.
 
 A page in tabs uses `ui.Parts`, whose tabs open with 1, 2 and 3. A page whose main thing is not a `Browse` calls `ui.UseArrival` with the

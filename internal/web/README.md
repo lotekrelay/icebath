@@ -257,6 +257,8 @@ nothing but this computer, and leaves nothing behind however it ends.
 - Never hard-code a model, a provider, a list of settings or a list of choices the server can give. Show its titles and sentences.
 - Nothing that arrives by itself moves the focus or opens a dialog. `arrive` and `overlay` are for what the person set off.
 - No single key over a browser's or a field's own. `useCommands` refuses the known ones.
+- A place's `commands` work on every page while nothing lies over it. Its `urgent` commands work over a dialog and a question too, which only
+  Safety's emergency stop on Alt+. needs: nobody closes a question first to stop an agent, and no page gives that key to anything else.
 - A mark (`st`) always has a word. Red is for what needs the person, what failed and what removes.
 - Loading, broken, empty and ended look different, and an empty list offers what fills it.
 - Secrets are never filled in, shown, or put into storage. What the person typed is kept with `draft`, a choice of theirs with `choice`.

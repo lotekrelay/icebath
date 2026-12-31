@@ -710,3 +710,22 @@ func TestBrowserNames(t *testing.T) {
 		}
 	}
 }
+
+// TestANoticeOffersTheCommandItNames holds a notice to offering the command its text names as a control, since a person in the browser types no
+// commands. Which words are commands is the server's to say, so a path in a text gets none.
+func TestANoticeOffersTheCommandItNames(t *testing.T) {
+	r := open(t, options{})
+	tell := func(said string) {
+		r.Eval(`import(new URL('js/link/desk.js', document.baseURI).href).then((m) => { m.tell({ tone: 'warn', said: `+strconv.Quote(said)+` }) })`, nil)
+		r.See(said)
+	}
+	offered := `[...document.querySelectorAll('.toast button')].map((b) => b.innerText.trim()).filter((text) => text.startsWith('/')).join(' ')`
+	tell("Open /settings to change it.")
+	r.Until("the command as a control", offered+` === '/settings'`)
+	tell("It is in /home/someone/notes.txt now.")
+	var all string
+	r.Eval(offered, &all)
+	if all != "/settings" {
+		t.Fatalf("The notices offer %q.", all)
+	}
+}

@@ -166,6 +166,7 @@ function keys() {
     ...(special.console ? [{ title: 'New conversation', key: 'Alt+C', group, run: () => { openChat() } }] : []),
   ], { layer: -1 })
   for (const place of places) if (place.commands) useCommands(() => /** @type {any} */ (place.commands)(), { layer: 0 })
+  for (const place of places) if (place.urgent) useCommands(() => /** @type {any} */ (place.urgent)(), { layer: -1 })
 
   // Esc closes what lies over the page before it does anything to the page. An overlay hears its own keys first.
   beforeKeys((_, name) => {

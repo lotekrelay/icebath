@@ -1,9 +1,9 @@
-// Command featuremap measures what the server has and what each layer above it reaches: the services the server mounts, the functions of
+// Command inventory measures what the server has and what each layer above it reaches: the services the server mounts, the functions of
 // its SDK, the terminal client and the web client. It writes docs/FEATURE_MAP.md and docs/feature-map-methods.csv.
 //
 // Run it from the root of the repository, with the server beside it as go.work says:
 //
-//	go run -tags goolm ./internal/featuremap
+//	go run -tags goolm ./scripts/inventory
 //
 // It reads source and runs nothing of the server or the clients. "Reaches" means that code names the method of the server, directly or
 // through a function of the SDK. It does not say that the control is right.
@@ -88,7 +88,7 @@ type scan struct {
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "featuremap:", err)
+		fmt.Fprintln(os.Stderr, "inventory:", err)
 		os.Exit(1)
 	}
 }
@@ -118,7 +118,7 @@ func run() error {
 		p := s.pkgs[path]
 		switch {
 		case path == srv, strings.HasPrefix(path, srv+"/internal/") && mountsSomething(p):
-		case strings.HasPrefix(path, cli+"/") && !strings.HasSuffix(path, "/internal/featuremap"):
+		case strings.HasPrefix(path, cli+"/") && !strings.HasSuffix(path, "/scripts/inventory"):
 		default:
 			continue
 		}
@@ -887,7 +887,7 @@ func (s *scan) write() error {
 	}
 
 	line("# icebath: what the server has, and what each layer above it reaches\n")
-	line("Written by `go run -tags goolm ./internal/featuremap` from the source of both repositories. Do not edit it: run the command again.")
+	line("Written by `go run -tags goolm ./scripts/inventory` from the source of both repositories. Do not edit it: run the command again.")
 	line("\"Reaches\" means that code names the method of the server, directly or through a function of the SDK. It does not say that the")
 	line("control is right. Every method is a row of `feature-map-methods.csv` beside this file.\n")
 	line("## The layers\n")

@@ -91,6 +91,9 @@ var frame = component.New(func(c *state.Ctx, w *window) element.Node {
 		if place.Commands != nil {
 			places = append(places, placeCommands(place).Key(place.ID))
 		}
+		if place.Urgent != nil {
+			places = append(places, placeUrgent(place).Key("urgent "+place.ID))
+		}
 	}
 	return component.Col(component.Props{Width: style.Full, Height: style.Full, TextDirection: direction, Gap: 1},
 		header(w),
@@ -214,6 +217,16 @@ var placeCommands = component.New(func(c *state.Ctx, place Place) element.Node {
 	}
 	ui.UseCommands(c, all...)
 	return nil
+})
+
+// placeUrgent registers what a place keeps at hand over everything as commands of the window, and draws what they open.
+var placeUrgent = component.New(func(c *state.Ctx, place Place) element.Node {
+	commands, over := place.Urgent(c, state.Use(c, Current))
+	for i := range commands {
+		commands[i].Group = everywhere
+	}
+	ui.UseEverywhere(c, commands...)
+	return over
 })
 
 // useLook applies the person's choice of theme, which the client keeps in its own file.

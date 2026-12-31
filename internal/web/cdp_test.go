@@ -50,11 +50,24 @@ func closeBrowser() error {
 	return launched.close()
 }
 
+// findBrowser returns the Chromium the tests drive: the one ICEBATH_TEST_CHROMIUM names, or the first one on PATH under a name it goes by.
+func findBrowser() (string, error) {
+	if path := os.Getenv("ICEBATH_TEST_CHROMIUM"); path != "" {
+		return path, nil
+	}
+	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "chrome"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path, nil
+		}
+	}
+	return "", errors.New("No Chromium is on PATH. Install one, or name its program in ICEBATH_TEST_CHROMIUM.")
+}
+
 // startBrowser starts Chromium with a profile folder that goes with the test run.
 func startBrowser() (*browser, error) {
-	path := os.Getenv("ICEBATH_TEST_CHROMIUM")
-	if path == "" {
-		path = "/usr/bin/chromium"
+	path, err := findBrowser()
+	if err != nil {
+		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "icebath-chromium-")
 	if err != nil {

@@ -18,7 +18,7 @@ const leads = (about, title, page, to) => (/** @type {import('../settingsform/ed
 export const safety = {
   id: 'safety', title: 'Safety', letter: 'y',
   count: () => { const n = waiting.value.length; return n ? { n, need: true } : null },
-  commands: () => [stopCommand],
+  urgent: () => [stopCommand],
   editors: {
     approvals: leads('What runs without asking has its own list.', 'Open the rules', 'approvals', () => ({ more: { tab: 'rules' } })),
     secrets: leads('This is set up with the store it belongs to.', 'Open the stores', 'secrets', (key) => ({ item: key.split('.').length > 2 ? key.split('.')[1] : '' })),

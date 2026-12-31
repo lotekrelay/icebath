@@ -1,6 +1,6 @@
 # icebath: what the server has, and what each layer above it reaches
 
-Written by `go run -tags goolm ./internal/featuremap` from the source of both repositories. Do not edit it: run the command again.
+Written by `go run -tags goolm ./scripts/inventory` from the source of both repositories. Do not edit it: run the command again.
 "Reaches" means that code names the method of the server, directly or through a function of the SDK. It does not say that the
 control is right. Every method is a row of `feature-map-methods.csv` beside this file.
 

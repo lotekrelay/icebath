@@ -393,7 +393,7 @@ export function messageField(chat, { over, tools }) {
       h('div.b', h('div.tools', button({ title: 'Attach', run: () => open('attach') }, { small: true, kind: 'ghost' }), when(() => !busy(), () => button({ title: '@ Reference', run: refer }, { small: true, kind: 'ghost', class: 'refer' })), tools),
         h('div.ends', when(offered, () => h('span.enters', () => (edit.focused.value ? `Enter ${enters()}` : ''))),
           when(() => !!other(), () => h('button.btn.sm', { type: 'button', disabled: () => !something(), title: shownKey('Alt+Enter'), onclick: () => send('other') }, () => (chat.handling() === 'interrupt' ? 'Queue it' : 'Correct it now'), () => (edit.focused.value ? kbd('Alt+Enter') : null))),
-          when(busy, () => button({ title: 'Stop', run: () => { chat.stop(); edit.focus() } }, { small: true, action: chat.stops, label: ['Stop', () => kbd(escStops() ? 'Escape' : 'Alt+.')] })),
+          when(busy, () => button({ title: 'Stop', run: () => { chat.stop(); edit.focus() } }, { small: true, action: chat.stops, label: ['Stop', () => kbd(escStops() ? 'Escape' : 'Ctrl+.')] })),
           h('button.btn.sm.go', { type: 'button', disabled: () => !something() || bang(), title: () => (enters() && !offered() ? `Enter ${enters()}` : null), onclick: () => send('enter') }, sendLabel, () => (edit.focused.value && enters() && !offered() ? kbd('Enter') : null))))),
     h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': 'Files to attach', ref: (/** @type {any} */ x) => { picker = x }, onchange: (/** @type {any} */ e) => { attach.addFiles([...e.target.files]); e.target.value = ''; edit.focus() } }),
   ]

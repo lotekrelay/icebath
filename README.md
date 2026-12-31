@@ -184,6 +184,7 @@ on or open it. Alt+K opens the page you are on in your browser, with the convers
 | Alt+N | Shows the notices |
 | Alt+P | Changes the profile or the server |
 | Alt+T | Switches between dark and light |
+| Alt+. | Opens the emergency stop, from every page and over a dialog too |
 | Esc | Closes what is open, or goes back |
 | Ctrl+C | Stops what is running. Quits when nothing is |
 | Ctrl+Q | Quits |
@@ -272,8 +273,9 @@ use (
 ```
 
 - `make build` builds `dist/icebath`, and `make dev` builds and runs it.
-- `make test` runs the tests, which include that `THIRD_PARTY_NOTICES` matches the modules `go.mod` requires.
-- `make notices` writes `THIRD_PARTY_NOTICES` again after `go.mod` changes.
+- `make test` runs the tests.
+- `make notices` writes `THIRD_PARTY_NOTICES` for the modules `go.mod` requires, without the workspace. Run it after `go.mod` changes: every
+  release package carries the file.
 - `make release` tags the next release, and `make setup` prepares the signing keys and secrets a release needs.
 
 A release takes several things from the server module at the version `go.mod` requires: the tools that verify checksums, build the

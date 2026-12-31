@@ -15,7 +15,7 @@ import (
 
 // Place returns the Safety place with its pages in the order of the rail.
 func Place() shell.Place {
-	return shell.Place{ID: "safety", Title: "Safety", Letter: "y", Pages: []shell.Page{
+	return shell.Place{ID: "safety", Title: "Safety", Letter: "y", Urgent: urgent, Pages: []shell.Page{
 		{
 			ID: "approvals", Title: "Approvals", Aliases: []string{"permissions", "allowlist", "blocklist", "yolo", "ask", "emergency stop", "pause", "resume"},
 			Targets: []string{"pause", "unpause", "yolo"}, Areas: []string{"approvals", "pause", "auxiliary.approval"},

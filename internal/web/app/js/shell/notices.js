@@ -6,7 +6,7 @@ import { effect, onCleanup, signal, untrack } from '../core/signal.js'
 import { SlashService } from '../gen/slash.js'
 import { send } from '../link/call.js'
 import { asked, dismiss, notices, wanted } from '../link/desk.js'
-import { awaited } from '../link/here.js'
+import { awaited, here } from '../link/here.js'
 import { SURFACE } from '../link/host.js'
 import { button, iconButton, st } from '../ui/parts.js'
 import { dialog } from '../ui/overlay.js'
@@ -15,14 +15,20 @@ import { sheetOf } from './registry.js'
 
 const STAY = 6000
 
+/**
+ * Whether a text can name a slash command: it has a word that begins with a slash and is not the start of a path or part of an address. Which
+ * of those words are commands is the server's to say. @param {unknown} text @returns {text is string}
+ */
+const mayName = (text) => typeof text === 'string' && /(?:^|[\s("'`])\/[a-z][a-z0-9_-]*(?![a-z0-9_-]*[/.\\])/i.test(text)
+
 export const noticeList = () => h('div.toasts', { 'aria-label': 'Notices', role: 'region' }, each(notices, (n) => n.id, (n) => {
   const { id, tone, title, said, detail, next, undo, retry } = n.peek()
   const stays = tone === 'bad' || tone === 'warn'
   const over = signal(false)
   // A person in the browser types no commands, so the ones a text of the server names are controls here. The server says which they are.
   const named = signal(/** @type {import('../gen/slash.js').NamedCommand[]} */ ([]))
-  const texts = [said, detail, next].filter((text) => typeof text === 'string' && text.includes('/'))
-  if (texts.length) send(SlashService.Named({ surface: SURFACE, texts })).then((a) => {
+  const texts = [said, detail, next].filter(mayName)
+  if (texts.length && here.phase.peek() === 'on') send(SlashService.Named({ surface: SURFACE, texts })).then((a) => {
     const all = a.texts.flatMap((t) => t.commands)
     named.value = all.filter((k, i) => all.findIndex((other) => other.line === k.line) === i)
   }, () => {}) // Without an answer the notice keeps its words as they are.

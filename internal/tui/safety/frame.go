@@ -19,6 +19,7 @@ import (
 	"github.com/lotekrelay/matrix/style"
 
 	"github.com/lotekrelay/icebath/v3/internal/tui/link"
+	"github.com/lotekrelay/icebath/v3/internal/tui/shell"
 	"github.com/lotekrelay/icebath/v3/internal/tui/ui"
 )
 
@@ -32,7 +33,7 @@ const (
 // off is the mode that never asks, as the approvals service names it.
 const off = "off"
 
-// stopKey opens the emergency stop on every page of the place, also while the person types.
+// stopKey opens the emergency stop from every page of the window, over a dialog and a question too, also while the person types.
 const stopKey = "alt+."
 
 // frame stands every page of the place under the emergency stop.
@@ -142,16 +143,17 @@ func useHalted(c *state.Ctx, profile string) (halted, func()) {
 // stopLine is the line at the top of every page: whether icebath is paused, the emergency stop, and that the agent acts without asking where
 // that is so. It never says that icebath runs unless the server said so and would tell a change.
 var stopLine = component.View(func(c *state.Ctx) element.Node {
-	open, show := state.UseState(c, false)
 	now, again := useHalted(c, state.Use(c, state.Use(c, link.Current).Server()).Profile)
 	rules := useStanding(c)
-
-	// Everywhere, and not on the page alone, on purpose: the stop has to be reachable over any dialog or question, since whoever has to stop an
-	// agent does not close a question first. The key only opens a dialog, and pausing takes Enter on its button, so nothing happens behind the
-	// person's back. It is the one command of a place that is registered this way, and only while a page of Safety shows.
-	ui.UseEverywhere(c, component.Command{Label: "Emergency stop", Keys: []string{stopKey}, Global: true, Run: func() { show(true) }})
+	// The buttons of the line press the window's own command, so there is one emergency stop and it is the one the key opens.
+	all := ui.Commands(c)
+	show := func() {
+		if at := slices.IndexFunc(all, func(k component.Command) bool { return slices.Contains(k.Keys, stopKey) }); at >= 0 {
+			all[at].Run()
+		}
+	}
 	button := func(label string) element.Node {
-		return component.Button(component.ButtonProps{Label: label, Tone: style.Danger, FlexShrink: style.Off, OnClick: func(*event.MouseEvent) { show(true) }},
+		return component.Button(component.ButtonProps{Label: label, Tone: style.Danger, FlexShrink: style.Off, OnClick: func(*event.MouseEvent) { show() }},
 			component.Text(event.KeyName(stopKey), style.Style{Attrs: style.Dim, TextWrap: style.WrapNone}))
 	}
 	line := func(s ui.State, words string, buttons ...element.Node) element.Node {
@@ -186,12 +188,20 @@ var stopLine = component.View(func(c *state.Ctx) element.Node {
 	} else if rules.Err() != nil {
 		unasked = ui.Status(ui.Failed, "It is not known whether the agent asks before risky commands. "+link.Sentence(rules.Err()))
 	}
+	return component.Col(component.Props{FlexShrink: style.Off, Label: "Emergency stop", Role: "group"}, first, unasked)
+})
+
+// urgent is the emergency stop as the window keeps it: the key that opens it from every page, over a dialog and a question too, since whoever
+// has to stop an agent does not close a question first, and the dialog. The key only opens the dialog, and pausing takes Enter on its button,
+// so nothing happens behind the person's back.
+func urgent(c *state.Ctx, _ shell.Nav) ([]component.Command, element.Node) {
+	open, show := state.UseState(c, false)
 	var dialog element.Node
 	if open {
 		dialog = Stop(func() { show(false) })
 	}
-	return component.Col(component.Props{FlexShrink: style.Off, Label: "Emergency stop", Role: "group"}, first, unasked, dialog)
-})
+	return []component.Command{{Label: "Emergency stop", Keys: []string{stopKey}, Global: true, Run: func() { show(true) }}}, dialog
+}
 
 // plain writes text of a model, a tool or another person with its hidden and deceiving characters as escapes.
 func plain(text string) string { return safetext.Reveal(text) }

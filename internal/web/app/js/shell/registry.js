@@ -51,6 +51,8 @@
  * @property {Page[]} pages The first one opens with the place.
  * @property {() => Count | null | undefined} [count] The number beside the place at the top. It has to be cheap.
  * @property {() => Command[]} [commands] What works from every page, such as a new conversation.
+ * @property {() => Command[]} [urgent] What has to be at hand over everything, a dialog and a question too, such as the emergency stop: nobody
+ *   closes a question first to stop an agent. Its key belongs to no page.
  * @property {Partial<Record<'signin' | 'model', (wanted: import('../link/desk.js').Wanted) => Child>>} [sheets] What the shell shows in a dialog when an action
  *   needs a sign-in or a model first. It calls wanted.done(true) once that is settled, which runs the action again.
  * @property {Record<string, (use: import('../settingsform/editors.js').Use) => Child>} [editors] Editors for settings a feature manages itself, by the

@@ -175,8 +175,9 @@ func (e *engine[P, S]) clear() {
 	})
 }
 
-// begin claims the engine for a run on p. It returns false while one is under way.
-func (e *engine[P, S]) begin(ctx context.Context, p P) (context.Context, Job[P, S], bool) {
+// begin claims the engine for a run on p. It returns false while one is under way. The job is the one of the newest drawing, unless asked
+// holds the one the person started.
+func (e *engine[P, S]) begin(ctx context.Context, p P, asked *Job[P, S]) (context.Context, Job[P, S], bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.cancel != nil {
@@ -186,15 +187,19 @@ func (e *engine[P, S]) begin(ctx context.Context, p P) (context.Context, Job[P, 
 	e.store.Update(func(r run[P, S]) run[P, S] {
 		return run[P, S]{number: r.number + 1, pending: true, on: p, began: time.Now(), state: r.state}
 	})
+	if asked != nil {
+		return ctx, *asked, true
+	}
 	return ctx, e.job, true
 }
 
-func (e *engine[P, S]) run(p P) { e.runAt(e.link.onScreen(), p) }
+func (e *engine[P, S]) run(p P) { e.runAt(e.link.onScreen(), p, nil) }
 
-// runAt runs the action where the person started it.
-func (e *engine[P, S]) runAt(at Server, p P) {
+// runAt runs the action where the person started it. asked is the job as it was when they did, for the try after what it needed is there:
+// the page can have drawn again since, and the try does what was asked, not what the page would ask now.
+func (e *engine[P, S]) runAt(at Server, p P, asked *Job[P, S]) {
 	began := time.Now()
-	ctx, job, ok := e.begin(e.link.life, p)
+	ctx, job, ok := e.begin(e.link.life, p, asked)
 	if !ok {
 		return
 	}
@@ -208,7 +213,7 @@ func (e *engine[P, S]) runAt(at Server, p P) {
 
 func (e *engine[P, S]) submit(ctx context.Context, p P) error {
 	began, at := time.Now(), e.link.onScreen()
-	ctx, job, ok := e.begin(ctx, p)
+	ctx, job, ok := e.begin(ctx, p, nil)
 	if !ok {
 		return errors.New("It is still running. Wait for it to finish.")
 	}
@@ -268,7 +273,7 @@ func (e *engine[P, S]) perform(ctx context.Context, job Job[P, S], at Server, p 
 		if out.Of == "" && at.Profile != e.link.Here().Profile { // It is missing where the action ran, which the window left.
 			out.Of = at.Profile
 		}
-		e.link.desk.need(Wanted{Need: out.Need, Profile: out.Of, Text: out.Said, Late: e.link.presence.since(began), Retry: func() { e.runAt(at, p) }})
+		e.link.desk.need(Wanted{Need: out.Need, Profile: out.Of, Text: out.Said, Late: e.link.presence.since(began), Retry: func() { e.runAt(at, p, &job) }})
 	}
 	e.mu.Lock()
 	e.cancel()

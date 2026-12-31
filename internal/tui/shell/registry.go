@@ -38,7 +38,8 @@
 // # Commands and keys
 //
 // A page registers its commands with ui.UseCommands or gets that from ui.Browse, and they work while the page shows and nothing stands over
-// it. Commands of a place that work on every page go in Place.Commands. Single letters are safe for a page's own commands, except j, k and /,
+// it. Commands of a place that work on every page go in Place.Commands, and what has to work over a dialog and a question too goes in
+// Place.Urgent, which Safety uses for the emergency stop on Alt+. and nothing else should need. Single letters are safe for a page's own commands, except j, k and /,
 // which lists use. The window's own keys are Esc, Ctrl+O, Ctrl+K, Ctrl+Q, Ctrl+C, Alt+R, Alt+N, Alt+P, Alt+T, Alt+K and ?. The conversation registers
 // Alt+C for a new chat and Alt+V for voice. A page that has a draft or a reply to stop says so with [UseInterrupt].
 // A page that shows one thing of many, such as a conversation, puts its title in the header with [UseTitle].
@@ -65,7 +66,11 @@ type Place struct {
 	Letter   string                                          // The key that opens it in the rail.
 	Pages    []Page                                          // Its pages. Opening the place opens the first one.
 	Commands func(c *state.Ctx, nav Nav) []component.Command // A hook for commands that work from every page. Nil adds none.
-	Sheets   map[link.Need]Sheet                             // What the window shows when an action needs something of the person first.
+	// Urgent is a hook for what has to be at hand over everything, a dialog and a question too, such as an emergency stop: nobody closes a
+	// question first to stop an agent. The window registers the commands as its own and draws what the hook returns over everything.
+	// Nil adds nothing.
+	Urgent func(c *state.Ctx, nav Nav) ([]component.Command, element.Node)
+	Sheets map[link.Need]Sheet // What the window shows when an action needs something of the person first.
 }
 
 // Sheet draws what the person fills in before an action can work, inside a dialog of the window. It calls done(true) once that is

@@ -279,7 +279,7 @@ func TestChatComposeHeldQueue(t *testing.T) {
 	r.composeEnter("steers the reply")
 	r.Press("Enter")
 	r.Eventually("a message that waits", func() bool { return len(r.composeQueue(session)) == 1 })
-	r.Press("Alt+.")
+	r.Press("Ctrl+.")
 	r.Eventually("a held queue", func() bool {
 		return ask(r, r.agent().ListQueue, &agentv1.ListQueueRequest{SessionId: session}).GetHeld() != ""
 	})
