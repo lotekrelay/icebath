@@ -626,36 +626,48 @@ func exclusions(path string) (map[string]string, error) {
 	return all, nil
 }
 
-var owner = regexp.MustCompile(`\{(window|"[\w-]+"), "([\w-]+)", "([\w.]+)", (nil|\[\]string\{[^}]*\})\}`)
+// view names the part of the terminal client a call is in: the view file under views, else the folder, else the shell.
+func view(at string) string {
+	inside, ok := strings.CutPrefix(at, "internal/tui/")
+	if !ok {
+		return ""
+	}
+	dir, file, nested := strings.Cut(inside, "/")
+	if !nested {
+		return "shell"
+	}
+	if dir != "views" {
+		return dir
+	}
+	name, _, _ := strings.Cut(file, ".")
+	name, _, _ = strings.Cut(name, "_")
+	return name
+}
 
-// places reads the place and the page that have each method, from the table the terminal client's own check goes by.
-func (s *scan) places() (func(method string) (place, page string), error) {
-	text, err := os.ReadFile(filepath.Join(s.pkgs[cli+"/internal/tui"].Dir, "coverage_test.go"))
-	if err != nil {
-		return nil, err
-	}
-	whole, split := map[string][2]string{}, map[string][2]string{}
-	for _, found := range owner.FindAllStringSubmatch(string(text), -1) {
-		at := [2]string{strings.Trim(found[1], `"`), found[2]}
-		if found[4] == "nil" {
-			whole[found[3]] = at
-			continue
+// views returns the view of the terminal client that has each method: the one that calls it, or for a method the client does not reach,
+// the one that calls most of its service.
+func (s *scan) views() func(method string) string {
+	most := map[string]map[string]int{}
+	for m, at := range s.reached[terminal] {
+		service, _, _ := strings.Cut(m, "/")
+		if most[service] == nil {
+			most[service] = map[string]int{}
 		}
-		for _, name := range regexp.MustCompile(`"(\w+)"`).FindAllStringSubmatch(found[4], -1) {
-			split[found[3]+"/"+name[1]] = at
-		}
+		most[service][view(at)]++
 	}
-	return func(method string) (string, string) {
+	return func(method string) string {
+		if at, ok := s.reached[terminal][method]; ok {
+			return view(at)
+		}
 		service, _, _ := strings.Cut(method, "/")
-		at, ok := split[method]
-		if !ok {
-			at, ok = whole[service]
+		best, n := "(none)", 0
+		for _, v := range slices.Sorted(maps.Keys(most[service])) {
+			if most[service][v] > n {
+				best, n = v, most[service][v]
+			}
 		}
-		if !ok {
-			return "(no owner)", ""
-		}
-		return at[0], at[1]
-	}, nil
+		return best
+	}
 }
 
 var (
@@ -793,10 +805,8 @@ func byService(methods []string, most int) string {
 // write puts the map and the table of every method into docs.
 func (s *scan) write() error {
 	root := filepath.Join(s.pkgs[cli+"/cmd/icebath"].Dir, "..", "..")
-	placeOf, err := s.places()
-	if err != nil {
-		return err
-	}
+	viewOf := s.views()
+	var err error
 	left := map[string]map[string]string{}
 	for client, dir := range map[string]string{terminal: "tui", web: "web"} {
 		if left[client], err = exclusions(filepath.Join(root, "internal", dir, "testdata", "exclusions.txt")); err != nil {
@@ -846,13 +856,12 @@ func (s *scan) write() error {
 	}
 	defer table.Close()
 	rows := csv.NewWriter(table)
-	rows.Write([]string{"place", "page", "service", "method", "kind", "server", "sdk", "terminal", "terminal leaves it out", "web", "web leaves it out"})
+	rows.Write([]string{"view", "service", "method", "kind", "server", "sdk", "terminal", "terminal leaves it out", "web", "web leaves it out"})
 	for _, m := range methods {
 		service, name, _ := strings.Cut(m, "/")
-		place, page := placeOf(m)
 		slices.Sort(helpers[m])
 		at := cmp.Or(s.mounted[m].at, "NOT MOUNTED")
-		rows.Write([]string{place, page, short(service), name, s.kinds[m], at, strings.Join(helpers[m], " "), s.reached[terminal][m], left[terminal][m],
+		rows.Write([]string{viewOf(m), short(service), name, s.kinds[m], at, strings.Join(helpers[m], " "), s.reached[terminal][m], left[terminal][m],
 			s.reached[web][m], left[web][m]})
 	}
 	if rows.Flush(); rows.Error() != nil {
@@ -905,13 +914,12 @@ func (s *scan) write() error {
 	line("| Both clients | | reach %d of %d | **%d methods have no client** | |\n", total-len(nowhere), total, len(nowhere))
 
 	line("## Every service against each layer\n")
-	line("By the place that has it in `internal/tui/coverage_test.go`.\n")
-	line("| Place | Service | Methods | SDK | Terminal | Web | No client |")
+	line("By the view of `internal/tui` that calls it.\n")
+	line("| View | Service | Methods | SDK | Terminal | Web | No client |")
 	line("|---|---|---:|---:|---:|---:|---:|")
 	byPlace := map[string][]string{}
 	for service := range s.services {
-		place, _ := placeOf(service + "/")
-		byPlace[place] = append(byPlace[place], service)
+		byPlace[viewOf(service+"/")] = append(byPlace[viewOf(service+"/")], service)
 	}
 	all := [5]int{}
 	blank := func(n int) string {
@@ -920,11 +928,8 @@ func (s *scan) write() error {
 		}
 		return fmt.Sprint(n)
 	}
-	for _, place := range []string{"chat", "tasks", "automations", "messaging", "toolbox", "models", "safety", "system", "settings", "window", "(no owner)"} {
+	for _, place := range slices.Sorted(maps.Keys(byPlace)) {
 		services := byPlace[place]
-		if len(services) == 0 {
-			continue
-		}
 		slices.SortFunc(services, func(a, b string) int {
 			return cmp.Or(cmp.Compare(len(s.services[b]), len(s.services[a])), cmp.Compare(a, b))
 		})
