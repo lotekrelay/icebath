@@ -13,11 +13,17 @@ import (
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
 	"github.com/lotekrelay/icebath/v3/internal/tui"
+	"github.com/lotekrelay/icebath/v3/internal/web"
 )
 
 func main() {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
-		icebath.Main()
+		webapp, err := web.Files()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "icebath: %v\n", err)
+			os.Exit(1)
+		}
+		icebath.MainWith(icebath.MainOptions{Webapp: webapp})
 		return
 	}
 
