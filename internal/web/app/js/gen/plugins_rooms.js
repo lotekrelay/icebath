@@ -133,6 +133,13 @@ export const Approval = message('icebath.plugins.rooms.v1.Approval', () => [
   ['asked', 'time', 'maybe', 9],
   ['deadline', 'time', 'maybe', 10],
   ['choice', 'string', '', 11],
+  ['offered', 'message', 'list', 12, ApprovalChoice],
+])
+
+export const ApprovalChoice = message('icebath.plugins.rooms.v1.ApprovalChoice', () => [
+  ['value', 'string', '', 1],
+  ['label', 'string', '', 2],
+  ['about', 'string', '', 3],
 ])
 
 export const Pending = message('icebath.plugins.rooms.v1.Pending', () => [

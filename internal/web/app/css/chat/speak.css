@@ -1,0 +1,14 @@
+/* the conversation: speak */
+@scope ([data-place='chat']) {
+.voice { display: grid; grid-template-columns: 3px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; min-height: 40px; margin-bottom: 8px; background: var(--raised); border: 1px solid var(--line-hi); border-left: 0; }
+.voice > .cut { align-self: stretch; } .voice.bad > .cut { background: var(--red); }
+.voice-in { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 12px; padding: 8px 0; min-width: 0; font-size: var(--t-12); } .voice-head .st { white-space: normal; color: var(--text); }
+.voice .about:empty, .voice-words:empty { display: none; } .voice-words { font: 400 var(--t-13)/1.45 var(--sans); color: var(--text-2); min-width: 0; overflow-wrap: anywhere; } .voice-words.wrong { color: var(--red-text); }
+.voice-acts { display: flex; gap: 4px; padding-right: 8px; }
+.level { display: inline-flex; gap: 2px; align-items: center; } .level i { width: 5px; height: 12px; background: var(--line-hi); clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%); } .level i.lit { background: var(--ice); }
+.voice-buttons { display: contents; }
+.ways { display: grid; gap: 10px; } .way { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 14px; align-items: center; } .way .btn { width: 100%; }
+.pickline { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: center; font-size: var(--t-12); color: var(--text-2); }
+.talk-line { border-bottom: 1px solid var(--line); padding-bottom: 12px; display: grid; gap: 6px; } .talk-line b { font-weight: 500; } .watched { border-left: 1px solid var(--line-hi); padding-left: 14px; display: grid; gap: 10px; }
+@media (max-width: 700px) { .voice { grid-template-columns: 3px minmax(0, 1fr); } .voice-acts { grid-column: 2; padding: 0 8px 8px 0; flex-wrap: wrap; } .way, .pickline { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+}

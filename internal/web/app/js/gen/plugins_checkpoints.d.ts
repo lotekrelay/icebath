@@ -35,7 +35,10 @@ export const ListRequest: $.Message<ListRequest>
 export interface ListResponse {
   /** Indicates whether checkpoints are enabled for the session's profile. */
   enabled: boolean
-  /** Reason local checkpoints cannot serve the session's command backend, or empty if supported. */
+  /**
+   * Why no checkpoint is saved for the session's project, in a sentence, or empty when they are saved: its commands run elsewhere, or the
+   * folder is the top of a disk, the home folder, or holds too many files. Checkpoints listed beside it were saved before.
+   */
   refusal: string
   /** Project directory path covered by the checkpoints. */
   directory: string

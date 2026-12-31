@@ -107,7 +107,10 @@ export interface InputResponse {
 export const InputResponse: $.Message<InputResponse>
 
 export interface StopRequest {
-  /** Target session ID. Stops profile processes started outside any session when empty. */
+  /**
+   * Session whose processes to kill. When empty, kills the profile's processes that were started outside any session, whose
+   * Process.session_id is empty, and no session's.
+   */
   sessionId: string
   /** Target profile. Defaults to the profile of the connection, then the active profile, when empty. */
   profile: string
@@ -390,8 +393,9 @@ export const ProcessService: {
   /** Kills one background process. A request sent again with the same request_id gets the first answer and does nothing twice. */
   Kill(request: $.Init<KillRequest>): $.Unary<KillRequest, KillResponse>
   /**
-   * Kills every running background process of a session, with those of the sessions it continues and of its subagents. A request sent
-   * again with the same request_id gets the first answer and does nothing twice.
+   * Kills every running background process of a session, with those of the sessions it continues and of its subagents, or those the
+   * profile started outside any session when the request names none. A request sent again with the same request_id gets the first
+   * answer and does nothing twice.
    */
   Stop(request: $.Init<StopRequest>): $.Unary<StopRequest, StopResponse>
   /**

@@ -18,13 +18,14 @@ import { button, outcome, show } from '../ui/parts.js'
 const first = () => layout({ head: pageHead({ title: 'First' }), main: [h('p.help.pad', 'First is here.'), button({ title: 'Go on', key: 'x', run: () => { openPage('second') } })] })
 
 function second() {
-  const n = signal(0), late = signal(false)
+  const n = signal(0), late = signal(false), behind = signal(false)
   useCommands(() => [{ title: 'Read on', key: 'j', repeats: true, run: () => { n.value++ } }])
   const poll = load(() => ConfigService.Get({ key: 'agent.max_turns' }), { every: 150 })
   const timer = setTimeout(() => { late.value = true }, 1500)
   onCleanup(() => clearTimeout(timer))
   return layout({ head: pageHead({ title: 'Second' }), main: [h('p.help.pad', () => `Second counted ${n.value}.`), show(poll, () => h('p', 'polled')),
-    button({ title: 'Count', key: 'x', run: () => { n.value++ } }), button({ title: 'Ask', key: 'o', run: () => { dialog('A dialog of the second page', () => h('div.confirm', button({ title: 'Count from the dialog', key: 'y', run: () => { n.value++ } }))) } }),
+    button({ title: 'Count', key: 'x', run: () => { n.value++ } }), button({ title: 'Ask', key: 'o', run: () => { dialog('A dialog of the second page', () => h('div.confirm', button({ title: 'Count from the dialog', key: 'y', run: () => { n.value++ } }), button({ title: 'Draw something behind', key: 'w', run: () => { behind.value = true } }), button({ title: 'Ask once more', key: 'z', run: () => { dialog('Another dialog', () => h('div.confirm', button({ title: 'Count from the upper one', key: 'v', run: () => { n.value++ } }))) } }))) } }),
+    () => (behind.value ? button({ title: 'Behind', key: 'b', run: () => { n.value += 100 } }) : null),
     () => (late.value ? h('input.in', { 'data-focus': true, 'aria-label': 'A late field' }) : null)] })
 }
 

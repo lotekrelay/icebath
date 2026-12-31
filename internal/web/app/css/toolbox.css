@@ -1,0 +1,4 @@
+/* icebath-web: the Toolbox place, in the language of icebath.css. */
+@scope ([data-place='toolbox']) {
+.written { overflow-wrap: anywhere; }
+}

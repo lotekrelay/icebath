@@ -35,8 +35,11 @@ const refused = new Set([...'ACVXYRTWNPSFLDEGHJOU+-0123456789'.split('').map((k)
 const entries = signal(/** @type {Entry[]} */ ([]))
 let last = 0
 
-/** Which layer takes keys: 0 is the page, and every open dialog adds one. */
+/** Which layer takes keys: 0 is the page, and what lies over it has one of its own, the higher the later it was opened. */
 export const layer = signal(0)
+
+/** The key an overlay provides its layer under, for the commands of everything it shows. */
+export const LAYER = Symbol('layer')
 
 /** The key a page is provided under that says whether it shows. A page that does not show keeps its parts, and none of its keys work. */
 export const SHOWN = Symbol('shown')
@@ -52,7 +55,7 @@ function pageShows() {
  * @param {() => Command[]} commands A function, so commands follow what they read.
  * @param {{ shown?: () => boolean, layer?: number }} [options] shown says whether they work now, besides that their page shows.
  */
-export function useCommands(commands, { shown = () => true, layer: at = untrack(() => layer.value) } = {}) {
+export function useCommands(commands, { shown = () => true, layer: at = inject(LAYER) ?? 0 } = {}) {
   const list = computed(commands), page = pageShows()
   const entry = { id: ++last, layer: at, shown: () => page() && shown(), commands: () => list.value }
   untrack(commands).forEach((c) => check(c.key))

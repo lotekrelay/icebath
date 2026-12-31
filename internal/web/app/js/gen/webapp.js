@@ -26,6 +26,7 @@ export const GetResponse = message('icebath.webapp.v1.GetResponse', () => [
   ['problem', 'string', '', 6],
   ['idleSeconds', 'long', '', 7],
   ['browsers', 'message', 'list', 8, Browser],
+  ['signOutNote', 'string', '', 9],
 ])
 
 export const Browser = message('icebath.webapp.v1.Browser', () => [
@@ -42,6 +43,7 @@ export const Browser = message('icebath.webapp.v1.Browser', () => [
   ['current', 'bool', '', 11],
   ['window', 'string', '', 12],
   ['note', 'string', '', 13],
+  ['signOutNote', 'string', '', 14],
 ])
 
 export const TurnRequest = message('icebath.webapp.v1.TurnRequest', () => [

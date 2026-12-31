@@ -36,7 +36,7 @@ func changed(command string) string {
 // have changes what the page knows about the conversation that waits, which the script finds as s.
 func (r *rig) have(script string) {
 	r.t.Helper()
-	r.Eval(`import('/webapp/js/link/sessions.js').then(m => { const s = m.waitingSessions.peek()[0]; `+script+` })`, nil)
+	r.Eval(`import('/webapp/js/link/sessions.js').then(m => { const s = m.followed().find(s => s.approvals.peek().length || s.questions.peek()) ?? m.waitingSessions.peek()[0] ?? m.followed()[0]; `+script+` })`, nil)
 }
 
 // talking opens a browser on a conversation whose agent does what the turns say, with every request drawn in the conversation itself.
@@ -45,7 +45,7 @@ func talking(t *testing.T, prepare func(*rig), turns ...say) *rig {
 	m := newModel(t)
 	m.On("clean up", append(turns, say{Text: "Done."})...)
 	session := ""
-	r := open(t, options{Fixtures: true, Launch: url.Values{"to": {"chat"}}, Prepare: func(r *rig) {
+	r := open(t, options{Fixtures: true, Launch: url.Values{"to": {"cards"}}, Prepare: func(r *rig) {
 		m.Connect(t, r.Conn)
 		if prepare != nil {
 			prepare(r)
@@ -53,7 +53,7 @@ func talking(t *testing.T, prepare func(*rig), turns ...say) *rig {
 		session = begin(r, "Please clean up.")
 	}})
 	r.Press("Escape")
-	r.Visit("chat/" + session)
+	r.Visit("cards/" + session)
 	r.Until("the conversation", `location.pathname.endsWith('`+session+`')`)
 	// The focus leaves the message field, where a digit would be text.
 	r.Eval(`new Promise(r => setTimeout(r, 100)).then(() => document.activeElement.blur())`, nil)
@@ -70,6 +70,7 @@ func terminalSays(command string) say {
 func inConversation(t *testing.T, command string) *rig {
 	t.Helper()
 	r := talking(t, nil, terminalSays(command))
+	r.asks()
 	r.Until("the request in the conversation", `document.querySelector('.talk .ask .judged')`)
 	return r
 }
@@ -132,6 +133,8 @@ func TestNothingUnderSomethingElseWasSeen(t *testing.T) {
 		r.Size(900, 400)
 		r.Eval(`import('/webapp/js/link/desk.js').then(m => { for (const n of [1, 2]) m.tell({ tone: 'bad', title: 'The backup', said: 'It failed ' + n + ' times.', detail: 'line\n'.repeat(12) }) })`, nil)
 		r.Until("the notices", `document.querySelectorAll('.toast').length === 2`)
+		// On a narrow window the notices take one line, and all of them show under the pointer.
+		r.mouse(r.at(`document.querySelector('.toast:last-child')`), "mouseMoved")
 		r.card()
 		r.rest()
 		r.Until("a notice over the request", fmt.Sprintf(lies, ".toasts"))
@@ -286,8 +289,9 @@ func TestOneCardHasTheKeys(t *testing.T) {
 	r.Until("the keys on the first card alone", keyed+`.join() === 'echo the other one'`)
 	r.Shot("two-cards")
 
-	// The second press comes when the first card has the answer, and once it is gone.
-	r.Press("1", "1")
+	// The second press comes while the first answer is on its way, and once the card is gone. The server refuses that answer, after which another
+	// press would count, so both come in one moment.
+	r.Eval(`for (let i = 0; i < 2; i++) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true }))`, nil)
 	r.Until("the first answer", `sent.length`)
 	r.have(`s.approvals.update(all => all.filter(a => a.id !== 'other'))`)
 	r.Press("1")
@@ -717,7 +721,7 @@ func TestReadingOnWorksInOneRow(t *testing.T) {
 	r.Eval(`Promise.all(['link/live.js', 'gen/plugins_mcp.js', 'core/signal.js', 'link/sessions.js'].map(p => import('/webapp/js/' + p))).then(([l, g, c]) => c.root(() => { const s = l.live(() => g.McpService.Watch({ session: location.pathname.split('/').pop() }), { start: () => 0, take: n => n + 1 }); c.effect(() => { s.value }) }))`, nil)
 	r.rest()
 	close(hold)
-	r.See("1 waiting")
+	r.raised()
 	r.Press("Alt+R")
 	r.Until("both rows", `document.querySelectorAll('[role=dialog] .connect .judged').length === 2`)
 	const rows = `[...document.querySelectorAll('[role=dialog] .connect')]`
@@ -776,7 +780,7 @@ func TestAPasswordWaitsForItsCommand(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	ran := func() bool { _, err := os.Stat(filepath.Join(dir, "ran")); return err == nil }
 	r := talking(t, nil, terminalSays("sudo echo '"+strings.Repeat("one more line of the text\n", 45)+"'"))
-	r.See("1 waiting")
+	r.raised()
 	// Another conversation shows, so the dialog has the only card.
 	r.Visit("chat")
 	r.Size(1440, 400)

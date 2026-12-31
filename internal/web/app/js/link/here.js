@@ -10,9 +10,25 @@ import { signal } from '../core/signal.js'
 
 /** @typedef {{ name: string }} At A profile the window works in or worked in, under the name it has now. */
 
+/** Where a page that is being loaded again finds the name of its window. */
+const KEPT = 'icebath.window'
+
+/**
+ * The name of the window. A page that is loaded again in its tab goes on under the name it had, so the server knows it for the window that holds its
+ * conversations and refuses it nothing. The name lies in the tab's storage only from the moment one page goes until the next one takes it, so a
+ * tab that is copied while its page is there gets a name of its own.
+ */
+function nameOf() {
+  let kept = null
+  try { kept = sessionStorage.getItem(KEPT); sessionStorage.removeItem(KEPT) } catch { /* A browser that keeps nothing makes a new window of every page. */ }
+  const name = kept && /^[0-9a-f]{32}$/.test(kept) ? kept : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+  addEventListener('pagehide', (e) => { if (!e.persisted) try { sessionStorage.setItem(KEPT, name) } catch { /* As above. */ } })
+  return name
+}
+
 export const here = {
-  /** Names the window on every request. A page that is loaded again is a new window. */
-  window: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''),
+  /** Names the window on every request. */
+  window: nameOf(),
   phase: signal(/** @type {Phase} */ ('joining')),
   /** Why the window has no server, in a sentence. */
   why: signal(''),

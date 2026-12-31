@@ -111,11 +111,11 @@ func TestTheNearestClaimIsTheHome(t *testing.T) {
 		{"tools.web.", "web", "it is claimed nearer than tools"},
 		{"tools.mcp.", "mcp", "it is claimed nearer than tools"},
 		{"tools.lsp.", "lsp", "it is claimed nearer than tools"},
-		{"tools.checkpoints.", "steering", "it is claimed nearer than tools"},
+		{"tools.checkpoints.", "chat", "it is claimed nearer than tools"},
 		{"tools.verify.", "checks", "it is claimed nearer than tools"},
-		{"tools.terminal.line_shell", "steering", "a page claims this one setting"},
+		{"tools.terminal.line_shell", "chat", "a page claims this one setting"},
 		{"tools.terminal.", "sandbox", "it is claimed nearer than tools"},
-		{"agent.busy_input_mode", "steering", "a page claims this one setting"},
+		{"agent.busy_input_mode", "chat", "a page claims this one setting"},
 		{"auxiliary.mcp.", "mcp", "it is claimed nearer than auxiliary"},
 		{"gateway.access.", "access", "it joins gateway, and a page claims it by its name"},
 		{"gateway.slack.", "general", "nothing claims it, though a page claims a section that joins the same one"},
@@ -143,12 +143,12 @@ func TestTheNearestClaimIsTheHome(t *testing.T) {
 	r.Press("/")
 	r.Type("messages while busy")
 	const away = `document.querySelector('.page:not([hidden]) .set[data-away="agent.busy_input_mode"] .l')`
-	r.Until("the setting as a link", away+`?.innerText.includes('Steering') && !`+row("agent.busy_input_mode"))
+	r.Until("the setting as a link", away+`?.innerText.includes('Chat') && !`+row("agent.busy_input_mode"))
 	r.Shot("settings-away")
 	r.Press("ArrowDown")
 	r.Until("the row of the link", `document.activeElement === `+away)
 	r.Press("Enter")
-	r.Until("the setting at home", `location.pathname === '/webapp/steering' && `+row("agent.busy_input_mode")+`?.classList.contains('open')`)
+	r.Until("the setting at home", `location.pathname .startsWith('/webapp/chat') && `+row("agent.busy_input_mode")+`?.classList.contains('open')`)
 	r.Visit("general?setting=llamacpp")
 	r.Until("the page of the section", `location.pathname === '/webapp/local-models' && document.querySelector('.page:not([hidden]) .set.open')`)
 	r.Visit("providers?setting=curator.enabled")

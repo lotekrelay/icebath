@@ -36,6 +36,8 @@
  * @property {() => Count | null | undefined} [count] The number beside the page in its place's list. It has to be cheap: it runs while other pages show.
  * @property {boolean} [console] The one page that takes messages and command lines, the conversation. Its item is the session, and it reads
  *   what the person typed from messageDraft(session) of shell/nav.js.
+ * @property {boolean} [everywhere] Its items are the same in every profile, such as the profiles themselves. The item in the address stays when the window moves to
+ *   another profile. Any other page starts again without one.
  * @property {boolean} [widgets] The one page that shows an extension's widgets. Its item is "<extension>/<widget>", with ?open=<argument>.
  */
 

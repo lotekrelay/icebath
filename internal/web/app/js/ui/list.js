@@ -19,7 +19,8 @@ export function growing(all, step = 100) {
   const some = computed(() => all().slice(0, most.value))
   const more = () => { if (most.peek() < untrack(all).length) most.update((n) => n + step) }
   const end = h('div.more', { 'aria-hidden': 'true', hidden: () => most.value >= all().length })
-  const seen = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) more() }, { rootMargin: '800px' })
+  // The list may scroll by itself or with the page, so the end is looked for ahead of either edge.
+  const seen = new IntersectionObserver((entries) => { if (entries.some((x) => x.isIntersecting)) more() }, /** @type {any} */ ({ rootMargin: '800px', scrollMargin: '800px' }))
   seen.observe(end)
   onCleanup(() => seen.disconnect())
   return { some, end, more, /** Starts over at the top, such as for another filter. */ reset: () => { most.value = step }, /** Brings an item onto the page. @param {number} i */ reach: (/** @type {number} */ i) => { if (i >= most.peek()) most.value = i + step } }
@@ -79,7 +80,7 @@ export function table({ label, items, key, columns, open, commands, group, selec
   const rows = (el) => {
     if (selected) follow(el, () => { const k = selected(), i = k ? items().findIndex((x) => key(x) === k) : -1; if (i >= 0) untrack(() => reach(i)); return i >= 0 ? k : '' }, '[aria-selected="true"]')
   }
-  return [h('table.grid', { 'aria-label': label },
+  return [h('table.grid', { 'aria-label': label, 'data-keep': '' },
     h('thead', h('tr', columns.map((c) => h('th', { class: `${c.right ? 'r' : ''} ${c.wide ? 'wide' : ''}`, scope: 'col', style: c.width ? { width: c.width } : {} }, c.title)))),
     h('tbody', { ref: rows, 'data-rows': '', onfocusout: (/** @type {FocusEvent} */ e) => { if (!(/** @type {Element} */ (e.currentTarget)).contains(/** @type {Node | null} */ (e.relatedTarget)) && e.relatedTarget) at.value = null } },
       each(lines, (l) => l.k, (l) => (l.peek().head
@@ -103,22 +104,43 @@ export function table({ label, items, key, columns, open, commands, group, selec
  */
 export function browse({ label, items, key, chosen, row, detail, commands, need, empty = () => nothing('Nothing here'), focus }) {
   const { some, end, reach } = growing(items)
+  /** The row the focus was on last. It stays the item that shows when another one comes above it, so the keys go on working on what the person sees. */
+  const stood = signal('')
   const present = computed(() => {
     const all = items()
-    const i = all.findIndex((x) => key(x) === chosen.value)
+    const place = (/** @type {string} */ k) => (k ? all.findIndex((x) => key(x) === k) : -1)
+    const asked = place(chosen.value), i = asked >= 0 ? asked : place(stood.value)
     if (i >= 0) untrack(() => reach(i))
     return i >= 0 ? key(all[i]) : all.length ? key(all[0]) : ''
   })
+  /** The focus on a row goes along when another item is the chosen one, such as one that a dialog made and that is in the list only now, or the next one
+   * after the row with the focus was removed. The keys work on that item either way. @param {HTMLElement} list */
+  const along = (list) => {
+    /** Whether the person is on a row, or was until that row went away. */
+    let within = false
+    // The focus somewhere else means that the person, or the page, went on from there.
+    const at = (/** @type {FocusEvent} */ e) => { within = e.target instanceof Element && list.contains(e.target) && e.target.matches('[data-row]') }
+    document.addEventListener('focusin', at)
+    onCleanup(() => document.removeEventListener('focusin', at))
+    list.addEventListener('focusout', (e) => { const from = e.target; queueMicrotask(() => { if (from instanceof Node && from.isConnected && !list.contains(document.activeElement)) within = false }) })
+    effect(() => {
+      if (!present.value) return
+      queueMicrotask(() => {
+        const at = document.activeElement, row = /** @type {HTMLElement | null} */ (list.querySelector('[aria-current="true"]'))
+        if (within && row && at !== row && (!at || at === document.body || (at.matches('[data-row]') && list.contains(at)))) row.focus({ preventScroll: true })
+      })
+    })
+  }
   const item = () => /** @type {T} */ (items().find((x) => key(x) === present.value))
   if (commands) useCommands(() => (present.value && item() ? commands(item()) : []))
-  return h('div.split', { class: { lone: () => !items().length } },
-    h('div.l', { ref: (/** @type {any} */ el) => follow(el, () => present.value, '[aria-current]'), 'data-rows': '', role: 'listbox', 'aria-label': label, 'data-focus': focus },
+  return h('div.split', { class: { lone: () => !items().length }, 'data-keep': '', 'data-focus': focus },
+    h('div.l', { ref: (/** @type {any} */ el) => { follow(el, () => present.value, '[aria-current]'); along(el) }, 'data-rows': '', role: 'listbox', 'aria-label': label },
       each(some, key, (it) => h('button.srv', {
         type: 'button', 'data-row': '', tabIndex: () => (present.value === key(it.value) ? 0 : -1), role: 'option', class: { need: () => !!need?.(it.value) },
         'aria-selected': () => String(present.value === key(it.value)), 'aria-current': () => (present.value === key(it.value) ? 'true' : null),
         // The focus lands on the item that shows by itself, such as on arrival. That chooses nothing, so a link to an item the list does not have
         // yet still leads to it once it is there.
-        onfocus: () => { if (key(it.peek()) !== present.peek()) chosen.value = key(it.peek()) }, onclick: () => { chosen.value = key(it.peek()) },
+        onfocus: () => { const k = key(it.peek()), other = k !== present.peek(); stood.value = k; if (other) chosen.value = k }, onclick: () => { chosen.value = key(it.peek()) },
         onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Enter' && commands) { e.preventDefault(); commands(it.peek()).find((c) => c.when?.() !== false)?.run(e) } },
       }, row(() => it.value))), end),
     h('div.d', when(() => items().length > 0, () => choose(() => present.value, () => detail(lastly(item))), empty)))

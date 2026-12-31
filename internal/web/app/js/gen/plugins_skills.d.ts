@@ -241,7 +241,7 @@ export const BrowseResponse: $.Message<BrowseResponse>
 export interface InspectRequest {
   /** Profile and working directory to act in. */
   scope: Scope | null
-  /** Skill identifier or short name. */
+  /** Skill identifier or short name, or a folder of the server's computer under the rules of StageRequest.identifier. */
   identifier: string
 }
 export const InspectRequest: $.Message<InspectRequest>
@@ -286,7 +286,12 @@ export const Pending: $.Message<Pending>
 export interface StageRequest {
   /** Profile and working directory to act in. */
   scope: Scope | null
-  /** Skill identifier, short name, or direct SKILL.md URL. */
+  /**
+   * Skill identifier, short name, direct SKILL.md URL, or a folder of the server's computer that holds a SKILL.md, by its absolute path or
+   * its path under ~. A folder is scanned with community trust like a download, a folder with a symlink in it is refused, and only a
+   * caller on the server's computer (a call in process, or a connection with a ticket of this computer's control channel) may name one:
+   * any other gets permission_denied. The skill's source is then "folder".
+   */
   identifier: string
   /** Target category, or empty for the default. */
   category: string

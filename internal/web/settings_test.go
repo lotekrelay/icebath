@@ -79,13 +79,13 @@ func TestSettingsEditors(t *testing.T) {
 	r.has("agent.goals.max_turns", "20")
 
 	// A duration keeps the unit it is typed in.
-	r.setting("approvals.timeout")
+	r.setting("agent.orphan_end_grace")
 	r.Press("Tab")
 	r.Clear()
 	r.Type("10m")
 	r.Press("Enter")
-	r.has("approvals.timeout", "600")
-	r.Until("the duration in words", row("approvals.timeout")+`.querySelector('.va').innerText === '10 minutes'`)
+	r.has("agent.orphan_end_grace", "600")
+	r.Until("the duration in words", row("agent.orphan_end_grace")+`.querySelector('.va').innerText === '10 minutes'`)
 
 	// A switch turns with Space on its row.
 	r.setting("agent.save_model_switches")
@@ -271,13 +271,13 @@ func TestSettingsSearchAndViews(t *testing.T) {
 	r.Press("Escape")
 	r.Until("the group again", `document.activeElement.value === '' && shown('.ph h1').innerText !== 'Search'`)
 	// Another client changes a setting that shows, and it shows here.
-	r.Visit("general/approvals")
-	r.Until("the approvals", row("approvals.timeout"))
-	ask(r, configv1connect.NewConfigServiceClient(r.Conn).Set, &configv1.SetRequest{Key: "approvals.timeout", Value: "900"})
-	r.Until("the change of the other client", row("approvals.timeout")+`.innerText.includes('15 minutes')`)
+	r.Visit("general/agent")
+	r.Until("the group", row("agent.orphan_end_grace"))
+	ask(r, configv1connect.NewConfigServiceClient(r.Conn).Set, &configv1.SetRequest{Key: "agent.orphan_end_grace", Value: "900"})
+	r.Until("the change of the other client", row("agent.orphan_end_grace")+`.innerText.includes('15 minutes')`)
 	r.Reach("All")
 	r.Press("ArrowRight", "Space")
-	r.Until("what is changed", `shown('.ph h1').innerText === 'Changed' && `+row("approvals.timeout"))
+	r.Until("what is changed", `shown('.ph h1').innerText === 'Changed' && `+row("agent.orphan_end_grace"))
 	r.Shot("settings-changed")
 	var address string
 	r.Eval("location.search", &address)

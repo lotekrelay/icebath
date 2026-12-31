@@ -62,7 +62,7 @@ pre.code { background: var(--well); border: 1px solid var(--line); padding: 10px
 .keyhelp { overflow: auto; } .keyhelp + .after { padding: 0 20px 18px; }
 .menu { min-width: 200px; padding: 5px 0; } .mi { display: block; width: 100%; height: 32px; padding: 0 16px; border: 0; background: none; text-align: left; color: var(--text-2); font-size: var(--t-12); } .mi:hover, .mi:focus-visible { background: var(--select); color: var(--text); outline: 0; } .mi.no { color: var(--red-text); }
 .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: grid; gap: 8px; justify-items: end; max-width: min(560px, calc(100vw - 36px)); } .toasts .toast { position: static; padding: 9px 8px 9px 14px; } .toasts.later { bottom: auto; top: 60px; }
-.toast .grow > * { display: block; } .toast b { font-weight: 500; } .toast .help { font-size: 12.5px; max-height: 120px; overflow: auto; } .toast .st { align-self: flex-start; margin-top: 5px; }
+.toast .grow > * { display: block; overflow-wrap: anywhere; } .toast b { font-weight: 500; } .toast .help { font-size: 12.5px; max-height: 120px; overflow: auto; } .toast .st { align-self: flex-start; margin-top: 5px; }
 .pal-list { overscroll-behavior: contain; } .pal-in .ice { color: var(--ice); display: inline-flex; } .pi kbd { min-width: 44px; text-align: right; } .pi .val { max-width: 240px; } .pi .cut { display: block; height: 14px; margin-left: 5px; }
 .windows { max-height: calc(100vh - 80px); overflow: auto; } .win-l .label { padding: 12px 16px 4px; } .talk-of { align-items: center; color: var(--text-2); font-size: var(--t-12); text-decoration: none; } .talk-of:hover { background: var(--hover); color: var(--text); text-decoration: none; } .talk-of > span { padding: 0; } .win-more { padding: 2px 16px 6px 44px; } .win .btn { align-self: center; } .win-f.slim { padding: 6px 12px; border: 0; } .win-p button:disabled { opacity: .55; cursor: not-allowed; } .windows .outcome { padding: 4px 16px 8px; }
 
@@ -117,12 +117,22 @@ pre.code { background: var(--well); border: 1px solid var(--line); padding: 10px
 .door .enter { margin-top: 18px; } .door .enter .btn { height: 38px; padding: 0 24px 0 18px; font-size: 13.5px; } .door .stay { font-size: 12.5px; } .door .below { margin-top: 18px; max-width: 420px; } .door b { font-weight: 600; color: var(--text-2); } .door .help code { color: var(--ice); font-size: 12px; } .door .e { margin-top: 7px; } .locked-door { margin-top: 16px; display: grid; gap: 10px; justify-items: start; }
 
 @media (max-width: 1140px) {
+  /* Every part of a narrow window below the head can hold a request, so a notice takes the line of the head and no more: the newest one, in one
+     line, with the number of the earlier ones. Under the pointer, a finger or the focus all of them open. */
+  .toasts:not(.later) { top: 50px; bottom: auto; max-height: 60vh; overflow: auto; counter-reset: earlier; }
+  .toasts:not(.later):not(:hover):not(:focus-within) { gap: 0; overflow: hidden; }
+  .toasts:not(.later):not(:hover):not(:focus-within) .toast { min-height: 46px; height: 46px; padding-block: 0; overflow: hidden; align-items: center; max-width: 100%; }
+  .toasts:not(.later):not(:hover):not(:focus-within) .toast:not(:last-child) { min-height: 0; height: 0; visibility: hidden; counter-increment: earlier; }
+  .toasts:not(.later):not(:hover):not(:focus-within) .toast .grow { display: flex; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .toasts:not(.later):not(:hover):not(:focus-within) .toast .grow > * { max-height: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .toasts:not(.later):not(:hover):not(:focus-within) .toast .grow > b { flex: none; } .toasts:not(.later):not(:hover):not(:focus-within) .toast .grow > .help { display: none; }
+  .toasts:not(.later):not(:hover):not(:focus-within) .toast .st { align-self: center; margin: 0; }
+  .toasts:not(.later):not(:hover):not(:focus-within) .toast:last-child:not(:first-child) .grow::after { content: '+' counter(earlier); flex: none; color: var(--muted); }
   .fileedit.sided { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 45%); } .fileedit .drawer { border-left: 0; border-top: 1px solid var(--line-hi); }
   .page > .body { position: relative; }
 }
 @media (max-width: 700px) {
   .pad { padding: 14px; } .arrive { padding: 12px 14px 0; } .gone { flex-direction: column; }
-  .set-h .count { display: none; } .set-h .path { width: 100%; order: 9; } .ph .btn.sm:not(.only-mid) { display: none; }
+  .set-h .count { display: none; } .set-h .path { width: 100%; order: 9; } .ph .btn.sm:not(.only-mid) { display: none; } .ph:has(.btn.sm:not(.only-mid, .head-more)) .head-more { display: inline-flex !important; height: 32px; }
   .toasts { right: 12px; left: 12px; max-width: none; justify-items: stretch; } .requests { margin-top: 12px; } .requests .muted { font-size: 12.5px; }
   .steprow { grid-template-columns: minmax(0, 1fr) auto; padding: 9px 14px; min-height: 48px; } .steprow .help { grid-column: 1 / -1; grid-row: 2; white-space: normal; } .blanks { columns: 1; }
   .btn { height: 36px; } .btn.sm { height: 32px; } .in, .sel { height: 38px; font-size: 16px; } .icon { width: 34px; height: 34px; } .nav a, .nav button.ni { min-height: 40px; }
@@ -164,7 +174,7 @@ pre.code { background: var(--well); border: 1px solid var(--line); padding: 10px
 .ask .nos { display: flex; flex-wrap: wrap; gap: 8px; } @media (max-width: 700px) { .ask .nos { display: contents; } .ask .acts:has(.nos) .btn { grid-column: auto; } .ask .acts:has(.nos):has(> .btn:nth-last-child(3):nth-child(odd)) .nos .btn:last-child { grid-column: 1 / -1; } }
 section.edit { padding: 12px 16px 0; } section.edit > .diff { margin-top: 6px; }
 .unread { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 9px 16px 0; font-size: var(--t-12); } .unread .st { white-space: normal; }
-.question > .judged { margin: -14px -16px 0; } .question > .unread, .connect > .unread { padding: 0; } .connect > .judged { max-height: 240px; } .connect code { overflow-wrap: anywhere; } .connect .facts { padding-top: 8px; }
+.question > .judged { margin: -14px -16px 0; } .question .acts { padding: 0; } .question > .unread, .connect > .unread { padding: 0; } .connect > .judged { max-height: 240px; } .connect code { overflow-wrap: anywhere; } .connect .facts { padding-top: 8px; }
 @media (max-width: 700px) { .judged .diff div { grid-template-columns: 0 34px 16px minmax(0, 1fr); } .judged .diff .d { grid-template-columns: 34px 16px minmax(0, 1fr); } .edit-file { grid-template-columns: 56px minmax(0, 1fr) auto; } }
 
 /* the answers of a card: they dim while none counts, and only the card that has the keys shows them */
@@ -191,3 +201,6 @@ section.edit { padding: 12px 16px 0; } section.edit > .diff { margin-top: 6px; }
 .md .md-table { overflow-x: auto; max-width: 100%; overflow-wrap: break-word; } .md-table table { width: auto; min-width: min(100%, 420px); font-size: var(--t-13); line-height: 1.5; } .md-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: var(--t-12); font-family: var(--mono); box-shadow: inset 0 -1px 0 var(--line-hi); padding: 5px 16px 6px 0; vertical-align: bottom; } .md-table td { padding: 6px 16px 6px 0; box-shadow: inset 0 -1px 0 var(--line); vertical-align: top; min-width: 60px; max-width: 420px; } .md-table .right { text-align: right; } .md-table .center { text-align: center; }
 .md code { font-variant-ligatures: none; } .md .codebox { display: flex; flex-direction: column; } .md .codebox pre.code { max-height: none; tab-size: 4; line-height: 20px; color: var(--text-2); } .md pre.code code { background: none; color: inherit; padding: 0; font-size: inherit; } .code-end { order: -1; display: flex; align-items: center; justify-content: flex-end; min-height: 26px; padding: 0 3px 0 14px; border: 1px solid var(--line); border-bottom: 0; background: var(--panel); font: 400 var(--t-11)/1 var(--mono); color: var(--muted); user-select: none; } .code-end > span { margin-right: auto; }
 .caret { user-select: none; }
+
+/* the menu of a page's head, on a phone alone */
+.head-more { display: none; } .menu .mi { display: flex; align-items: center; } .menu .mi kbd { margin-left: auto; padding-left: 18px; }

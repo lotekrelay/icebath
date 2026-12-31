@@ -1,0 +1,59 @@
+/* icebath-web: the pages of Automations, in the language of icebath.css. The order: the parts of a page, lists, a run, a schedule, a webhook, a
+   batch, forms. */
+@scope ([data-place='automations']) {
+/* the parts of a page over the whole of it. Each has the room that is left, for a list with its detail */
+.views { flex: 1; min-height: 0; display: flex; flex-direction: column; } .views > .tabs { overflow-x: auto; scrollbar-width: none; } .views > .tabs button { flex: none; }
+.views > .tabbody { overflow: hidden; display: flex; flex-direction: column; } .viewfill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.views .set-h .search { width: 230px; flex: 0 1 230px; min-width: 130px; } .pickone { width: 190px; flex: 0 1 190px; min-width: 120px; }
+.main > .note { flex: none; border-bottom: 1px solid var(--line); padding-right: 24px; } .main > .outcome { padding: 8px 24px; }
+.main .note strong { font-weight: 600; color: var(--text); } .note .apart { align-items: center; } .note .apart > div { min-width: 0; overflow-wrap: anywhere; } .note .btn { flex: none; }
+
+/* a detail: what is wrong first, then the facts, then its parts */
+.views .dh h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; overflow-wrap: anywhere; } .views .dh h2 .st { font-size: var(--t-12); } .views .dh .apart { align-items: flex-start; } .views .dh .apart > .row { flex: none; flex-wrap: wrap; justify-content: flex-end; max-width: 62%; }
+.views .split > .d { overflow: auto; } .views .split > .d > .scroll { flex: none; overflow: visible; }
+.why { padding: 0 24px 12px; } .why strong, .why .apart > div > div { white-space: pre-line; } .why .help { margin-top: 3px; } .part { padding: 4px 24px 20px; } .part > .label { margin-bottom: 10px; } .part .grid th:first-child, .part .grid td:first-child { padding-left: 0; } .part .grid th { background: none; }
+.innertabs { border-top: 1px solid var(--line); } .innertabs > .tabs { overflow-x: auto; scrollbar-width: none; } .innertabs > .tabs button { flex: none; } .innertabs > .tabbody { overflow: visible; }
+.stackish { display: grid; gap: 12px; justify-items: stretch; align-content: start; } .stackish > div:empty { display: none; } .wideish { max-width: 860px; } .stackish .label, .wideish .label { margin-bottom: 8px; }
+.spoken { max-height: 560px; overflow: auto; padding: 14px 76px 16px 16px; background: var(--well); border: 1px solid var(--line); }
+pre.answer { font: 400 var(--t-15)/1.6 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 460px; padding: 12px 70px 12px 16px; }
+.line .row { min-width: 0; } .line .apart > div:first-child { min-width: 0; overflow-wrap: anywhere; } .line .btn { flex: none; } .note-text { margin: 4px 0; font-family: var(--sans); color: var(--text-2); }
+.views .facts .st { font-size: var(--t-12); }
+
+/* where a result went */
+.delivery { padding: 9px 0; border-bottom: 1px solid var(--line); } .delivery b { font-weight: 500; overflow-wrap: anywhere; } .delivery .e { margin-top: 4px; } .delivery .help:empty { display: none; }
+.views .srv > :nth-child(even) { justify-self: end; }
+.views .grid td.desc { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .grid td.desc .rowerror { color: var(--red-text); overflow: hidden; text-overflow: ellipsis; } .grid td .btn + .btn { margin-left: 12px; } .views .grid td { white-space: nowrap; }
+
+/* a schedule */
+.meaning { border-left: 2px solid var(--ice); padding: 2px 0 2px 12px; margin-top: 8px; } .meaning b { font-weight: 500; } .meaning .note { margin-top: 6px; }
+.nexts { display: grid; gap: 3px; margin-top: 6px; font-size: var(--t-12); color: var(--text-2); font-variant-numeric: tabular-nums; } .nexts + .help { margin-top: 6px; }
+.idea { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 5px; } .idea b { font-weight: 500; } .idea .row { flex: none; } .idea .apart > .row:first-child { flex: 0 1 auto; min-width: 0; } .idea > p:not(.help) { font-size: var(--t-12); color: var(--text-2); }
+
+/* a webhook */
+.address { display: flex; align-items: center; gap: 12px; margin: 0 24px 14px; padding: 6px 6px 6px 12px; background: var(--well); border: 1px solid var(--line); font-size: var(--t-12); } .address code, .secretbox code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; } .address .muted { font-size: 11.5px; }
+.secretbox { display: flex; align-items: center; gap: 10px; padding: 7px 7px 7px 12px; background: var(--well); border: 1px solid var(--line-hi); }
+.steps-list { counter-reset: n; display: grid; gap: 7px; font: 400 var(--t-13)/1.5 var(--sans); color: var(--text-2); } .steps-list li { counter-increment: n; display: grid; grid-template-columns: 22px minmax(0, 1fr); overflow-wrap: anywhere; } .steps-list li::before { content: counter(n); color: var(--ice); font-family: var(--mono); font-size: var(--t-12); } details .steps-list { margin-top: 8px; }
+
+/* a batch and other work that takes long */
+.jobbar { display: grid; gap: 7px; } .jobbar .st { white-space: normal; } .jobpart { padding: 0 24px 16px; max-width: 760px; } .compression { display: grid; gap: 8px; }
+.shares { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 6px; font-size: 11.5px; color: var(--muted); } .shares b { font-weight: 500; color: var(--text-2); }
+
+/* forms */
+.inner { display: grid; gap: 14px; padding: 10px 0 6px 14px; border-left: 1px solid var(--line); margin: 4px 0 4px 4px; } .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.placerow { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr) auto; gap: 6px 8px; align-items: center; } .placerow .help { grid-column: 1 / -1; font-size: 12.5px; }
+.opts.many { max-height: 214px; overflow: auto; } .opts.many button { grid-template-columns: 14px minmax(120px, 190px) minmax(0, 1fr); } .opts.many button:last-child { border-bottom: 0; } .several { display: grid; gap: 6px; } .several .opts button:focus-visible { outline-offset: -2px; }
+/* a long form keeps its buttons in sight */
+.wide-dialog .form > .acts { position: sticky; bottom: -20px; z-index: 2; margin: 0 -20px -20px; padding: 12px 20px; background: var(--float); border-top: 1px solid var(--line); }
+.switchline > div { min-width: 0; } .switchline .help { overflow-wrap: anywhere; } .switchline > .sw { flex: none; }
+.confirm .switchline { padding: 4px 0; }
+
+@media (max-width: 1140px) { .views .dh .apart > .row { max-width: none; } .views .dh .apart { flex-wrap: wrap; } }
+@media (max-width: 700px) {
+  .views .grid .wide { display: none; } .views .set-h { flex-wrap: wrap; height: auto; padding-block: 8px; } .views .set-h .search { flex: 1 1 100%; } .pickone { flex: 1 1 150px; } .views > .tabs, .innertabs > .tabs { padding: 0 14px; }
+  .part, .why, .jobpart { padding-left: 14px; padding-right: 14px; } .address { margin: 0 14px 12px; flex-wrap: wrap; } .address .muted { width: 100%; } .two { grid-template-columns: 1fr; } .placerow { grid-template-columns: minmax(0, 1fr) auto; } .placerow .in { grid-column: 1; }
+  .spoken { padding: 40px 14px 14px; } pre.answer { padding-right: 16px; padding-top: 34px; } .opts.many button { grid-template-columns: 14px minmax(0, 1fr); } .opts.many .help { grid-column: 2; } .note .apart { flex-wrap: wrap; } .main > .note { padding-right: 14px; } .idea .apart, .delivery .apart { flex-wrap: wrap; }
+  .views .dh { padding: 16px 14px 14px; } .views .facts { padding: 0 14px 14px; } .views .dh .apart > .row, .views .dh .acts { flex-wrap: wrap; flex: 0 1 auto; justify-content: flex-start; }
+  .views .srv > :nth-child(even) { max-width: 104px; overflow: hidden; text-overflow: ellipsis; } .views .set-h .seg { flex: 1 1 100%; }
+  .views .dh .apart > .row > .acts { display: contents; } .views .grid td:nth-child(n+2) { white-space: normal; } .views .grid td:first-child, .views .grid th:first-child { padding-left: 14px; } .part .grid td:first-child, .part .grid th:first-child { padding-left: 0; } .views .grid td { padding-block: 7px; } .views .grid td.desc { max-width: none; white-space: normal; }
+}
+}

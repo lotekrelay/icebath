@@ -110,7 +110,14 @@ const make = () => {
   })
   /** Stops listening. */
   const end = async () => { const now = armed.peek(); if (now) await actIn({ at: home, since: 0 }, () => quiet.run(now.holder)); close() }
-  return { listen, end }
+  /** Lets the microphone go for a while and keeps the listener, or takes it up again. @param {boolean} on */
+  const pause = (on) => {
+    resting = on
+    parts = []
+    const holder = armed.peek()?.holder ?? ''
+    return on ? SpeechService.PauseWake({ holder }) : SpeechService.ResumeWake({ holder })
+  }
+  return { listen, end, pause }
 }
 
 /** @type {ReturnType<typeof make> | null} */

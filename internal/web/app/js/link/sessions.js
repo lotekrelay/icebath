@@ -2,11 +2,13 @@
 // its last event after a break. The window also follows every conversation that waits for the person, so what waits can be answered from any
 // page.
 
-import { effect, onCleanup, root, signal, untrack } from '../core/signal.js'
+import { computed, effect, onCleanup, root, signal, untrack } from '../core/signal.js'
 import { AgentService } from '../gen/plugins_agent.js'
 import { BrowserService } from '../gen/plugins_browser.js'
+import { SessionService, WriteBar } from '../gen/sessions.js'
 import { here } from './here.js'
 import { live } from './live.js'
+import { load } from './load.js'
 import { showing } from './presence.js'
 
 /** @typedef {import('../gen/plugins_agent.js').WatchResponse} Event */
@@ -33,7 +35,11 @@ export class Session {
     /** The one-time codes the browser of this conversation waits for. */
     this.codes = signal(/** @type {import('../gen/plugins_browser.js').CodeAsk[]} */ ([]))
     let sequence = 0, epoch = '', opening = true
-    /** @type {{ dispose: () => void, source: import('./load.js').Source<any>, codes: import('./load.js').Source<any> }} */
+    /** Makes the next stream start over in place of going on from the last event. */
+    this.forget = () => { epoch = '' }
+    /** Whether its state says that no window may write and names no holder, which what the server keeps of it explains. */
+    const kept = root(() => computed(() => { const s = this.state.value; return !!s && !s.mine && !s.holder }))
+    /** @type {{ dispose: () => void, source: import('./load.js').Source<any>, codes: import('./load.js').Source<any>, stored: import('./load.js').Source<import('../gen/sessions.js').ResolveResponse> }} */
     this.stream = root((dispose) => ({
       dispose,
       source: live(() => AgentService.Watch({ sessionId: id, profile }), {
@@ -64,6 +70,7 @@ export class Session {
         final: ['failed_precondition', 'invalid_argument'],
         resting: true,
       }),
+      stored: load(() => (kept.value ? SessionService.Resolve({ ref: id, profile }) : null), { name: 'Whose the conversation is' }),
     }))
     // A browser that never asks for a code is no trouble of the person.
     effect(() => { this.stream.codes.state })
@@ -71,6 +78,8 @@ export class Session {
 
   /** What the stream has: its state and its error. */
   get source() { return this.stream.source }
+  /** What the server keeps of it, read while no window may write in it. */
+  get stored() { return this.stream.stored }
 
   /** @param {Event} event @param {boolean} opening */
   prompts(event, opening) {
@@ -96,7 +105,7 @@ export class Session {
     const late = this.source.peek() !== undefined
     this.listeners.add(listener)
     onCleanup(() => this.listeners.delete(listener))
-    if (late) this.source.reload()
+    if (late) { this.forget(); this.source.reload() }
   }
 }
 
@@ -129,25 +138,37 @@ export function show(profile, id) {
   return follow(profile, id)
 }
 
+/** Every conversation the window follows now, whatever part of the page shows it. */
+export const followed = () => { turns.value; return [...open.values()] }
+
 /** Every conversation with work in it or with something that waits, across the profiles this window reaches. */
 export const ongoing = root(() => live(() => AgentService.Ongoing({}), { resting: true, name: 'The running conversations' }))
 
 /**
- * Whether this window may write in a conversation, and who holds it. One window holds a conversation, and only the server knows which other ones
- * may write beside it, so the answer comes from the state the server sends once the window follows the conversation. Until then can is
- * undefined: nothing is offered that may be refused.
+ * Whether this window may write in a conversation, who holds it, and what stands in the way. One window holds a conversation, and only the server knows
+ * which other ones may write beside it, so the answer comes from the state the server sends once the window follows the conversation. Until then
+ * can is undefined: nothing is offered that may be refused.
  * @param {string} id @param {string} [profile]
- * @returns {{ can: boolean | undefined, holder: '' | 'here' | 'launcher' | 'other' }} holder is empty when no window holds it. launcher is the window that opened this
- *   browser, which shares its conversations.
+ * @returns {{ can: boolean | undefined, holder: '' | 'here' | 'launcher' | 'other', bar: import('../gen/sessions.js').WriteBar, until: Date | null }} holder is empty when no
+ *   window holds it. launcher is the window that opened this browser, which shares its conversations. bar is why it may not write, and until says when
+ *   the claim of a window that left ends.
  */
 export function writing(id, profile = '') {
-  if (!id) return { can: true, holder: '' }
+  if (!id) return { can: true, holder: '', bar: WriteBar.UNSPECIFIED, until: null }
   turns.value
   const state = open.get(keyOf(profile, id))?.state.value
   const live = ongoing.value?.sessions.find((s) => s.sessionId === id)
-  const by = state ? state.holder : live?.holder ?? ''
+  const by = state ? state.holder : live?.holder ?? '', from = state ?? live
   const holder = !by ? '' : by === here.window ? 'here' : live?.shared ? 'launcher' : 'other'
-  return { can: state ? state.mine || !state.holder : undefined, holder }
+  return { can: state?.mine, holder, bar: from?.writeBar ?? WriteBar.UNSPECIFIED, until: from?.claimedUntil ?? null }
+}
+
+/** The conversations of this window, whatever page shows: those it follows, and those it holds while the agent works in them.
+ * @returns {{ profile: string, id: string }[]} */
+export function ours() {
+  const all = new Map(followed().map((s) => [`${s.profile} ${s.id}`, { profile: s.profile, id: s.id }]))
+  for (const s of ongoing.value?.sessions ?? []) if (s.holder === here.window) all.set(`${s.profile} ${s.sessionId}`, { profile: s.profile, id: s.sessionId })
+  return [...all.values()]
 }
 
 /** The sessions that wait for the person, each followed while it waits. @type {import('../core/signal.js').Signal<Session[]>} */

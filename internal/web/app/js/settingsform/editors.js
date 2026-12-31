@@ -8,7 +8,7 @@ import { settled } from '../core/settled.js'
 import { ConfigService, Kind, PathKind } from '../gen/config.js'
 import { editorOf, serviceOf } from '../shell/registry.js'
 import { address } from '../core/router.js'
-import { ask, tell } from '../link/desk.js'
+import { tell } from '../link/desk.js'
 import { actIn, here, press } from '../link/here.js'
 import { load } from '../link/load.js'
 import { leftBehind } from '../link/outcome.js'
@@ -16,7 +16,7 @@ import { Detail } from '../link/refusal.js'
 import { choices, segments, toggle } from '../ui/fields.js'
 import { icon } from '../ui/icons.js'
 import { button, iconButton, inline, show, st } from '../ui/parts.js'
-import { clearing, inVariable, restore, saving, schema, toDefault, typed, typedValue } from './schema.js'
+import { clearing, inVariable, restore, saving, schema, sure, toDefault, typed, typedValue } from './schema.js'
 import { tableEditor } from './table.js'
 import { parseValue, writeValue } from './yaml.js'
 
@@ -113,9 +113,10 @@ export const turn = (u, on) => u.save([{ key: u.setting().key, value: String(on)
 export async function takeBack(u) {
   const s = u.setting()
   const { length } = s.kind === Kind.TABLE || s.entry?.fields.length ? Object.keys(valueOf(s) ?? {}) : []
-  if (s.secret && !(await ask({ title: `Remove ${s.title}?`, text: 'The saved value is gone then. It cannot be shown or brought back.', yes: 'Remove', danger: true }))) return
-  if (!s.secret && length && !(await ask({ title: `Put ${s.title} back to its default?`, text: length === 1 ? 'The entry in it is removed.' : `The ${length} entries in it are removed.`, yes: 'Put it back', danger: true }))) return
-  u.reset()
+  if (!s.secret && !length) return void u.reset()
+  const by = await sure(s.key, 'null', s.secret ? { title: `Remove ${s.title}?`, text: 'The saved value is gone then. It cannot be shown or brought back.', yes: 'Remove', danger: true }
+    : { title: `Put ${s.title} back to its default?`, text: length === 1 ? 'The entry in it is removed.' : `The ${length} entries in it are removed.`, yes: 'Put it back', danger: true })
+  if (by) actIn(by, () => { u.reset() })
 }
 
 /** @param {Use} u */
@@ -167,7 +168,11 @@ function textField(u, by, draw) {
     // What was typed for one profile never goes to the one the window moved to.
     if (!untrack(dirty) || now === sent || at !== here.at) return
     sent = now
-    u.save(by.change(now)).finally(() => { if (sent === now) sent = null })
+    u.save(by.change(now)).then((o) => {
+      if (sent === now) sent = null
+      // A no to the question keeps the old value, in the field too. Leaving the field with the new text in it would ask again.
+      if (o.error?.stopped && text.peek() === now) text.value = by.text()
+    })
   }
   onCleanup(() => { if (at !== here.at && untrack(dirty) && sent === null) tell({ tone: 'warn', said: leftBehind(at, by.label).said }) })
   return h('div.textfield', { onfocusout: (/** @type {FocusEvent} */ e) => { if (!(/** @type {Element} */ (e.currentTarget)).contains(/** @type {Node | null} */ (e.relatedTarget))) commit() } },

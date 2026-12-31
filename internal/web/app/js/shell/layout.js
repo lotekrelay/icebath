@@ -5,6 +5,7 @@ import { each, h } from '../core/dom.js'
 import { address } from '../core/router.js'
 import { effect, inject, read, signal } from '../core/signal.js'
 import { icon } from '../ui/icons.js'
+import { menu } from '../ui/overlay.js'
 import { iconButton } from '../ui/parts.js'
 import { arrival } from './arrival.js'
 import { pageOf, places } from './registry.js'
@@ -82,7 +83,14 @@ export function pageHead({ title: name, up, about, actions, info }) {
   effect(() => { if (visit.shown.value) title.value = read(name) })
   return h('div.ph', h('div.crumb', () => steps().map((s) => [h('a', { href: s.href }, s.title), h('i', { 'aria-hidden': 'true' }, '/')]), h('h1', name)),
     about ? h('span.help.clip', about) : null, h('span.grow'), actions,
+    h('button.btn.sm.head-more', { type: 'button', 'aria-haspopup': 'menu', onclick: (/** @type {Event} */ e) => headMenu(/** @type {HTMLElement} */ (e.currentTarget)) }, 'Actions'),
     info ? h('button.btn.sm.only-mid', { type: 'button', onclick: () => { drawer.value = 'info' } }, info) : null)
+}
+
+/** On a phone the small buttons of a page's head have no room, so one menu holds them. It opens with what they are at that moment. @param {HTMLElement} at */
+function headMenu(at) {
+  const hidden = /** @type {HTMLButtonElement[]} */ ([...(at.closest('.ph')?.querySelectorAll('.btn.sm:not(.head-more,.only-mid)') ?? [])]).filter((b) => !b.checkVisibility())
+  menu(at, () => hidden.map((b) => ({ title: b.getAttribute('aria-label') || [...b.childNodes].filter((n) => !(n instanceof Element && n.matches('kbd'))).map((n) => n.textContent).join('').trim(), key: b.dataset.key, danger: b.classList.contains('no'), when: () => !b.disabled, run: () => b.click() })))
 }
 
 /** Opens the left column on a narrow window with the focus on where the person is in it. */

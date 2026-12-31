@@ -140,3 +140,35 @@ func TestAHiddenPageDoesNothing(t *testing.T) {
 	r.Type("ing")
 	r.Until("the text where the person typed it", `document.activeElement === `+field+` && `+field+`.value === 'I go on typing'`)
 }
+
+// TestKeysBelongToWhereTheyWereDrawn draws a button on the page while a dialog lies over it, and closes the lower one of two dialogs first.
+func TestKeysBelongToWhereTheyWereDrawn(t *testing.T) {
+	r := open(t, options{Fixtures: true, Path: "second"})
+	r.See("Second counted 0.")
+	r.Press("Escape", "o")
+	r.Until("the dialog", inDialog)
+	r.Press("w")
+	r.Until("the button behind it", `shownAll('button').some(b => b.innerText.startsWith('Behind'))`)
+	r.Press("b")
+	r.still()
+	r.Until("a page that heard nothing", `shown('.help.pad').textContent === 'Second counted 0.'`)
+	r.Press("y")
+	r.Until("the key of the dialog", `shown('.help.pad').textContent === 'Second counted 1.'`)
+	r.Press("Escape")
+	r.Until("no dialog", `!`+inDialog)
+	r.Press("b")
+	r.See("Second counted 101.")
+
+	r.Press("o")
+	r.Until("the dialog", inDialog)
+	r.Press("z")
+	r.Until("another one over it", `document.querySelectorAll('[role=dialog]').length === 2`)
+	r.Eval(`import('/webapp/js/ui/overlay.js').then(m => { m.overlays.peek()[0].close() })`, nil)
+	r.Until("the upper one alone", `document.querySelectorAll('[role=dialog]').length === 1 && `+inDialog+`.innerText.includes('Another dialog')`)
+	r.Press("v")
+	r.Until("its key", `shown('.help.pad').textContent === 'Second counted 102.'`)
+	r.Press("Escape")
+	r.Until("no dialog", `!`+inDialog)
+	r.Press("b")
+	r.See("Second counted 202.")
+}

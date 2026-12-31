@@ -186,8 +186,52 @@ export interface UiAction {
   argument: string
   /** Extension that owns the widget an OPEN_WIDGET action opens. Empty for every other kind. */
   extension: string
+  /**
+   * When the link in argument stops working, for a link that signs a browser in for a short time, such as the one of /webapp open. A client
+   * that opens it later runs the command again. Unset for a link that does not expire and for every other kind.
+   */
+  expires: $.Time | null
 }
 export const UiAction: $.Message<UiAction>
+
+/** A command a text of the server tells a person to use. */
+export interface NamedCommand {
+  /** The command as the text writes it, such as "/chatapps on telegram". A client finds it in the text by these characters. */
+  line: string
+  /**
+   * What to open for the command: the view it is about, narrowed to its argument when the command only shows data. It runs nothing. Unset for
+   * a command with nothing to open, which a client can still run with AgentService.Command.
+   */
+  action: UiAction | null
+}
+export const NamedCommand: $.Message<NamedCommand>
+
+/**
+ * The commands one text names, each once and in the order they stand. A command the caller is not offered is left out. Also the detail of
+ * an error whose message names commands.
+ */
+export interface NamedCommands {
+  commands: NamedCommand[]
+}
+export const NamedCommands: $.Message<NamedCommands>
+
+export interface NamedRequest {
+  /** Target profile name. Empty is the window's profile, else the server's active profile. */
+  profile: string
+  /** Surface the caller is, as in ListRequest. */
+  surface: string
+  /** Working directory that decides the project commands offered. Empty offers none. */
+  folder: string
+  /** Texts to read, at most 100. Longer lists are refused. */
+  texts: string[]
+}
+export const NamedRequest: $.Message<NamedRequest>
+
+export interface NamedResponse {
+  /** One for each text, in their order. */
+  texts: NamedCommands[]
+}
+export const NamedResponse: $.Message<NamedResponse>
 
 /** Asks for the commands offered to the caller. */
 export interface ListRequest {
@@ -297,6 +341,11 @@ export const SlashService: {
   List(request: $.Init<ListRequest>): $.Unary<ListRequest, ListResponse>
   /** Returns ranked command, skill, and argument completions for a partially typed slash command line. */
   Complete(request: $.Init<CompleteRequest>): $.Unary<CompleteRequest, CompleteResponse>
+  /**
+   * Returns the commands that texts of the server name and what each opens, so a client whose person types no commands shows a control in
+   * place of a line to type. A client asks for the texts it shows. An error carries the same for its message as a NamedCommands detail.
+   */
+  Named(request: $.Init<NamedRequest>): $.Unary<NamedRequest, NamedResponse>
   /** Returns the single best continuation of a partially typed line. */
   Suggest(request: $.Init<SuggestRequest>): $.Unary<SuggestRequest, SuggestResponse>
 }

@@ -3,11 +3,14 @@
 
 import { each, h } from '../core/dom.js'
 import { effect, onCleanup, signal, untrack } from '../core/signal.js'
+import { SlashService } from '../gen/slash.js'
+import { send } from '../link/call.js'
 import { asked, dismiss, notices, wanted } from '../link/desk.js'
 import { awaited } from '../link/here.js'
+import { SURFACE } from '../link/host.js'
 import { button, iconButton, st } from '../ui/parts.js'
 import { dialog } from '../ui/overlay.js'
-import { openTarget } from './nav.js'
+import { openChat, openTarget, perform } from './nav.js'
 import { sheetOf } from './registry.js'
 
 const STAY = 6000
@@ -16,6 +19,13 @@ export const noticeList = () => h('div.toasts', { 'aria-label': 'Notices', role:
   const { id, tone, title, said, detail, next, undo, retry } = n.peek()
   const stays = tone === 'bad' || tone === 'warn'
   const over = signal(false)
+  // A person in the browser types no commands, so the ones a text of the server names are controls here. The server says which they are.
+  const named = signal(/** @type {import('../gen/slash.js').NamedCommand[]} */ ([]))
+  const texts = [said, detail, next].filter((text) => typeof text === 'string' && text.includes('/'))
+  if (texts.length) send(SlashService.Named({ surface: SURFACE, texts })).then((a) => {
+    const all = a.texts.flatMap((t) => t.commands)
+    named.value = all.filter((k, i) => all.findIndex((other) => other.line === k.line) === i)
+  }, () => {}) // Without an answer the notice keeps its words as they are.
   // A notice the person points at or stands on stays while they do.
   if (!stays) effect(() => {
     if (over.value) return
@@ -25,10 +35,20 @@ export const noticeList = () => h('div.toasts', { 'aria-label': 'Notices', role:
   return h('div.toast', { class: tone, role: stays ? 'alert' : 'status', onpointerenter: () => { over.value = true }, onpointerleave: () => { over.value = false }, onfocusin: () => { over.value = true }, onfocusout: () => { over.value = false } },
     st(tone === 'bad' ? 'fail' : tone === 'warn' ? 'warn' : tone === 'good' ? 'done' : 'on', tone === 'bad' ? 'Failed' : 'Notice', { bare: true }),
     h('div.grow', title ? h('b', title) : null, h('span', said), detail ? h('span.help.pre', detail) : null, next ? h('span.help', next) : null),
+    each(named, (k) => k.line, (k) => button({ title: k.peek().line, run: () => { dismiss(id); follow(k.peek()) } }, { kind: 'ghost', small: true })),
     undo ? button({ title: 'Undo', key: 'Ctrl+Z', run: () => { dismiss(id); undo() } }, { kind: 'ghost', small: true }) : null,
     retry ? button({ title: 'Try again', run: () => { dismiss(id); retry() } }, { kind: 'ghost', small: true }) : null,
     iconButton('close', 'Close', () => dismiss(id)))
 }))
+
+/**
+ * Does what a command that a text names is for: it opens what the command is about, and a command with nothing to open goes into the message
+ * field of a new conversation, where the person sends it.
+ * @param {import('../gen/slash.js').NamedCommand} k
+ */
+function follow(k) {
+  if (!perform(k.action)) openChat({ text: k.line })
+}
 
 /**
  * Shows the questions of actions. One that comes of the last thing the person did opens as a dialog, however long it took. One that comes after

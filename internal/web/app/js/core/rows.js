@@ -55,12 +55,16 @@ function near(all, row, way) {
   return best
 }
 
-// The Tab key comes back to the row the person left.
+// The Tab key comes back to the row the person left. A control inside a row is not the row: the Tab key passes it on its way to the row it stops at, and
+// moving the stop to it would send the key past every row.
 document.addEventListener('focusin', (e) => {
   const row = e.target instanceof Element ? e.target.closest('[data-row]') : null
   const list = row?.closest('[data-rows]')
-  if (row && list) stop(list, /** @type {HTMLElement} */ (row))
+  if (row && list && (e.target === row || !rowStops(row))) stop(list, /** @type {HTMLElement} */ (row))
 })
+
+/** Whether a row takes the focus itself. Some only hold the control that does. @param {Element} row */
+const rowStops = (row) => row.hasAttribute('tabindex') || row.matches('button,a[href],input,select,textarea')
 
 /** @param {Element} list @param {HTMLElement} row */
 function stop(list, row) {

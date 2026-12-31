@@ -207,12 +207,15 @@ export const visible = (text) => (/^[\t\n\x20-\x7e]*$/.test(text) ? text : text.
 
 /** A web address in a text without what closes the sentence around it. @param {string} found */
 export function trimLink(found) {
-  for (;;) {
-    let short = found.replace(/[.,;:!?*_~]+$/, '')
-    for (const [open, close] of ['()', '{}', '[]']) if (short.endsWith(close) && short.split(close).length > short.split(open).length) short = short.slice(0, -1)
-    if (short === found) return found
-    found = short
+  // How many more of each bracket close than open.
+  const over = new Map([[')', 0], ['}', 0], [']', 0]])
+  for (const c of found) { const close = c === '(' ? ')' : c === '{' ? '}' : c === '[' ? ']' : ''; if (close) over.set(close, (over.get(close) ?? 0) - 1); else if (over.has(c)) over.set(c, (over.get(c) ?? 0) + 1) }
+  let end = found.length
+  for (; end > 0; end--) {
+    const c = found[end - 1], more = over.get(c)
+    if (more !== undefined) { if (more <= 0) break; over.set(c, more - 1) } else if (!'.,;:!?*_~'.includes(c)) break
   }
+  return found.slice(0, end)
 }
 
 /** A run without a space this long is no word. A browser shapes such a run as a whole, and for the font of the prose that takes seconds, so it
@@ -259,9 +262,10 @@ export function inline(text, refs, linked = false) {
       const br = /^<br\s*\/?>/i.exec(text.slice(i, i + 8))
       if (br) { add(h('br')); at = i + br[0].length } else if (auto && !linked) { add(...link(auto[1].includes(':') ? auto[1] : `mailto:${auto[1]}`, [document.createTextNode(visible(auto[1]))])); at = i + auto[0].length } else plain += c
     } else if (c === 'h') {
+      if (linked || (i > 0 && WORD.test(text[i - 1]))) { plain += found[0]; at = i + found[0].length; continue }
       const [whole] = /^https?:\/\/[^\s<>"'`|\\]+/.exec(text.slice(i, i + 4100)) ?? ['']
       const url = trimLink(whole)
-      if (linked || !safeLink(url) || (i > 0 && WORD.test(text[i - 1]))) { plain += found[0]; at = i + found[0].length } else { add(...link(url, [document.createTextNode(visible(url))])); at = i + url.length }
+      if (!safeLink(url)) { plain += found[0]; at = i + found[0].length } else { add(...link(url, [document.createTextNode(visible(url))])); at = i + url.length }
     } else if (c === '[' || (c === '!' && text[i + 1] === '[')) {
       const from = c === '!' ? i + 1 : i
       closes ??= brackets(text)

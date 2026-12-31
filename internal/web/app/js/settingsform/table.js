@@ -5,14 +5,14 @@ import { settled } from '../core/settled.js'
 import { computed, effect, signal, untrack } from '../core/signal.js'
 import { ConfigService, Kind, Source } from '../gen/config.js'
 import { act } from '../link/act.js'
-import { ask } from '../link/desk.js'
+import { actIn } from '../link/here.js'
 import { load } from '../link/load.js'
 import { did } from '../link/outcome.js'
 import { choices } from '../ui/fields.js'
 import { button, iconButton, outcome } from '../ui/parts.js'
 import { problemLine, shownItem, use, valueOf } from './editors.js'
 import { settingRow } from './row.js'
-import { restore, schema } from './schema.js'
+import { restore, schema, sure } from './schema.js'
 import { entryKey, parseValue, writeValue } from './yaml.js'
 
 /** @typedef {import('./schema.js').Setting} Setting */
@@ -59,11 +59,9 @@ export function tableEditor(u) {
   const holds = (entry) => secrets.some((f) => { const v = inside(entry, f.key); return v !== undefined && v !== null && v !== '' })
   const remove = async (/** @type {string} */ name) => {
     const lost = holds(untrack(rows).find((r) => r.name === name)?.value)
-    if (!(await ask({ title: `Remove ${records ? `this ${noun}` : name}?`, text: lost ? 'Its saved keys and passwords go with it and cannot be brought back.' : `Everything set in this ${noun} goes with it.`, yes: 'Remove', danger: true }))) return
-    const undo = lost ? null : restore([s.key])
-    if (records) u.save([{ key: s.key, value: writeValue(all().filter((_, i) => String(i) !== name)) }], { undo })
-    else if (u.inner) u.save([{ key: entryKey(s.key, name), value: 'null' }], { undo })
-    else u.save([{ key: s.key, value: without(name) }], { undo })
+    const [key, value] = records ? [s.key, writeValue(all().filter((_, i) => String(i) !== name))] : u.inner ? [entryKey(s.key, name), 'null'] : [s.key, without(name)]
+    const by = await sure(key, value, { title: `Remove ${records ? `this ${noun}` : name}?`, text: lost ? 'Its saved keys and passwords go with it and cannot be brought back.' : `Everything set in this ${noun} goes with it.`, yes: 'Remove', danger: true })
+    if (by) actIn(by, () => { u.save([{ key, value }], { undo: lost ? null : restore([s.key]) }) })
   }
   /** The table without one entry. A secret of another entry goes back as the mask, which keeps it. @param {string} name */
   const without = (name) => writeValue(Object.fromEntries(rows().filter((r) => r.name !== name).map((r) => [r.name, r.value])))
@@ -157,12 +155,15 @@ function adder(u, s, fields, noun, records, all, done) {
   const adding = signal(false)
   /** @type {any} */
   let box = null
-  const needed = fields.filter((f) => f.need || f.key === '')
+  // An entry none of whose fields is needed alone still needs one of them, as a personality does. So the plain ones are asked for then.
+  const must = fields.filter((f) => f.need || f.key === ''), needed = must.length ? must : fields.filter((f) => !f.advanced)
   return h('div.adder', when(() => !adding.value, () => button({ title: `Add a ${noun}`, run: () => { adding.value = true; queueMicrotask(() => box?.querySelector('input,select')?.focus()) } }, { small: true }), () => {
     const name = signal(''), values = needed.map(() => signal(''))
     const free = !fields.length && !records
-    const one = signal('')
-    const problem = nameProblem(u, s, name)
+    const one = signal(''), saving = signal(false)
+    const named = nameProblem(u, s, name)
+    // The entry is in the table a moment before the form goes, and its name is not taken by itself.
+    const problem = () => (saving.value ? '' : named())
     const first = computed(() => (records ? '' : name.value.trim()))
     const names = s.entry?.names ?? []
     if (names.length) effect(() => { if (!name.peek()) name.value = names[0].value })
@@ -170,8 +171,10 @@ function adder(u, s, fields, noun, records, all, done) {
       let entry = free ? one.peek() : fields.length === 1 && fields[0].key === '' ? values[0].peek() : {}
       if (!free && typeof entry === 'object') needed.forEach((f, i) => { if (values[i].peek()) entry = changed(entry, f.key, values[i].peek()) })
       const undo = restore([s.key])
+      saving.value = true
       const o = await u.save([records ? { key: s.key, value: writeValue([...all(), entry]) } : { key: entryKey(s.key, first.peek()), value: writeValue(entry) }], { undo })
       if (o.tone !== 'bad') { adding.value = false; done(records ? String(all().length - 1) : first.peek()) }
+      saving.value = false
     }
     return (box = h('form.newentry', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); add() }, onkeydown: (/** @type {KeyboardEvent} */ e) => { if (e.key === 'Escape') { e.preventDefault(); adding.value = false } } },
       records ? null : h('label', cap(s.entry?.name || 'Name'), names.length ? choices({ value: name, label: s.entry?.name || 'Name', options: () => names.map((n) => ({ value: n.value, title: n.title || n.value })) })

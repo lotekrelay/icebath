@@ -770,6 +770,20 @@ export interface Target {
   launch: Launch | null
   /** Install step of a catalog row being installed, empty in every other state. */
   phase: string
+  /**
+   * Loopback address on the server's computer that receives the browser after the sign-in at connect_url. Empty when the sign-in uses a
+   * code or its browser returns to no address on that computer. A browser that cannot reach it ends on an address that does not load,
+   * which the user pastes for SignInService's AnswerRequest.pasted, or a client catches the return at the same address (relay).
+   */
+  redirect: string
+  /**
+   * True on a row with redirect when nothing shows that this client runs on the server's computer. A client whose user's browser is on the
+   * client's own computer, and that computer is not the server's, then catches the browser's return there: it listens at the host and port
+   * in redirect, over TLS when it uses https, sends the return in SignInService's AnswerRequest.relayed with signin as the ID, answers the
+   * browser with AnswerResponse.page, and stops when the row changes. A client that cannot listen at that address has the user paste the
+   * address the browser ended on instead (AnswerRequest.pasted).
+   */
+  relay: boolean
 }
 export const Target: $.Message<Target>
 
@@ -831,7 +845,10 @@ export const Operation: $.Message<Operation>
 export interface WatchRequest {
   /** Target profile. Defaults to the profile of the connection, then the active profile, when empty. */
   profile: string
-  /** Session to follow, empty for every session of the profile. */
+  /**
+   * Session to follow, empty for every session of the profile. The server asks in a connection prompt only while a client follows that very
+   * session: a watch of every session shows prompts and does not count as somebody who can answer them.
+   */
   session: string
 }
 export const WatchRequest: $.Message<WatchRequest>

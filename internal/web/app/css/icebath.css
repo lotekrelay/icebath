@@ -494,8 +494,8 @@ mark { background: none; color: var(--ice); font-weight: 600; }
 .door .card-in { background: rgba(10, 14, 19, .9); border: 1px solid var(--line-hi); padding: 22px 24px 22px; } .door .in { height: 38px; font-size: 14px; } .door label { display: block; color: var(--text-2); font-size: var(--t-12); margin: 0 0 6px; } .door .f + .f { margin-top: 15px; }
 .door .foot { position: absolute; z-index: 2; left: clamp(24px, 6.5vw, 130px); bottom: 22px; color: var(--muted); font-size: 11.5px; display: flex; gap: 22px; }
 .nope { padding: 0 10px 9px; font: 400 12px/1.4 var(--sans); color: var(--text-2); }
-.board.tight ~ *, .main:has(.board.tight) .who { display: none; }
-.crumb { flex: 0 1 auto; } .main:has(.board.tight) .crumb { flex: none; }
+.board.tight ~ *, .main:has(> .board.tight) .who { display: none; }
+.crumb { flex: 0 1 auto; } .main:has(> .board.tight) .crumb { flex: none; }
 
 /* ----------------------------------------------------------------- 10 narrow */
 .only-mid { display: none; }

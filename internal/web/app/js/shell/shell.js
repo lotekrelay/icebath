@@ -41,8 +41,11 @@ export function shell() {
     for (const page of made.values()) page.dispose()
   })
 
+  /** Counts how often the pages were thrown away. */
+  const turns = signal(0)
   // A page is made when it is opened first, and stays with its drafts, its scroll and its place while another one shows.
   effect(() => {
+    turns.value
     const place = at.value
     const known = pageOf(place.page) ?? pageOf(untrack(home))
     if (!known) return
@@ -61,11 +64,24 @@ export function shell() {
       drawer.value = ''
     })
   })
-  // A dialog and a menu were opened on something of the profile before, so they go when the window moves to another one.
+  // What a page holds itself belongs to the profile it was made in: the open item, the chosen row, what is typed in a filter or a form, a dialog. Every page
+  // is made anew when the window moves to another one, so nothing of it acts on something of the same name there. A profile that got another name, a
+  // server that restarted and another language leave the pages alone.
   effect(() => {
     here.profile.value
-    if (was !== here.at) untrack(() => { while (closeTop()) { /* The next one. */ } })
+    if (was === here.at) return
     was = here.at
+    untrack(() => {
+      while (closeTop()) { /* The next one. */ }
+      const outside = !stage.contains(document.activeElement)
+      for (const page of made.values()) { page.dispose(); page.el.remove() }
+      made.clear()
+      from = ''
+      const { page, item } = at.peek()
+      go(address(page, pageOf(page)?.page.everywhere ? item : ''), { replace: true })
+      turns.update((n) => n + 1)
+      if (!outside || document.activeElement === document.body) arrive(() => made.get(showing.peek())?.el ?? null)
+    })
   })
   effect(() => {
     visits.value
@@ -129,7 +145,7 @@ function makePage(page) {
     }
     provide(SHOWN, shown)
     provide(VISIT, visit)
-    const el = h('div.page', { data: { page: page.id } })
+    const el = h('div.page', { data: { page: page.id, place: pageOf(page.id)?.place.id } })
     try { el.append(...[page.view(visit)].flat().filter((x) => x instanceof Node)) } catch (error) {
       console.error(error)
       el.append(h('div.empty.broken', { role: 'alert' }, h('h3', `${page.title} could not be drawn`), h('p.help', error instanceof Error ? error.message : String(error))))

@@ -3,29 +3,42 @@
 # A method a person would use gets a control instead of a line here. TestCoverage fails for a line whose method is called or is gone.
 
 # A stream the client follows brings the same.
+icebath.botdesktop.v1.DesktopService/Status Watch sends the same state at once and again after every change, and the page follows it.
 icebath.extensions.v1.ExtensionService/List The followed Watch sends the same list.
+icebath.extensions.v1.WidgetService/List The followed Watch sends the same list.
+icebath.gateway.v1.GatewayService/List The followed Watch sends the same list.
 icebath.monitoring.v1.MonitoringService/Overview The followed Watch sends the same overview.
 icebath.pause.v1.PauseService/Get The followed Watch sends the same stops.
+icebath.peers.v1.PeersService/Runs The followed Watch sends the same runs.
+icebath.plugins.agent.v1.AgentService/Attached The followed Watch sends what is attached.
 icebath.plugins.agent.v1.AgentService/Events The followed Watch sends the same events.
 icebath.plugins.agent.v1.AgentService/ListQueue The followed Watch sends the queue.
 icebath.plugins.agent.v1.AgentService/Live The followed Ongoing sends the same sessions.
 icebath.plugins.agent.v1.AgentService/Todos The followed Watch sends the task list.
+icebath.plugins.bots.v1.BotsService/Bot The followed Watch sends the bot with its newest messages.
 icebath.plugins.bots.v1.BotsService/Roster The followed Watch sends the roster.
 icebath.plugins.cron.v1.CronService/List The followed Watch sends the same list.
 icebath.plugins.diskcleanup.v1.DiskCleanupService/Status The followed Watch sends the same status.
 icebath.plugins.hooks.v1.HooksService/List The followed Watch sends the same listing.
+icebath.plugins.kanban.v1.KanbanService/Boards The followed WatchBoards sends the same boards.
 icebath.plugins.llamacpp.v1.LocalModelsService/Catalog The followed WatchCatalog sends the same catalog.
 icebath.plugins.llamacpp.v1.LocalModelsService/Overview The followed WatchOverview sends the same overview.
 icebath.plugins.loops.v1.LoopsService/List The followed Watch sends the same list.
+icebath.plugins.nemorelay.v1.NemoRelayService/Status The followed Watch sends the same answer.
+icebath.plugins.relay.v1.RelayService/Status The followed Watch sends the same status.
 icebath.plugins.rooms.v1.RoomsService/List The followed Watch sends the same rooms.
+icebath.plugins.rooms.v1.RoomsService/Settings The followed Follow sends the settings with the room's state.
 icebath.plugins.rooms.v1.RoomsService/State The followed Follow sends the room's state.
 icebath.plugins.securityguidance.v1.SecurityGuidanceService/Status The followed Watch sends the same status.
 icebath.plugins.teamspipeline.v1.TeamsPipelineService/Jobs The followed Watch sends the same jobs.
+icebath.plugins.webhooks.v1.WebhooksService/Deliveries The followed WatchDeliveries sends the same calls.
 icebath.plugins.webhooks.v1.WebhooksService/List The followed Watch sends the same list.
 icebath.remote.v1.RemoteService/Get The followed Watch sends the same server.
 icebath.runner.v1.RunnerService/Jobs The followed WatchJobs sends the same jobs.
 icebath.runner.v1.RunnerService/List The followed Watch sends the same runs.
 icebath.runner.v1.RunnerService/Services The followed WatchServices sends the same services.
+icebath.sessions.v1.SessionService/Stored The followed Watch starts with the stored messages, and Page reads the earlier ones.
+icebath.setup.v1.ChatAppsService/List The followed Watch sends the same list.
 icebath.setup.v1.SetupService/State The followed Watch sends the same state.
 icebath.terminal.v1.ProcessService/List The followed Watch sends the same processes.
 icebath.webapp.v1.WebappService/Get The followed Watch sends the same state.
@@ -64,3 +77,9 @@ icebath.server.v1.ServerService/Capabilities Part of the answer to Hello.
 icebath.server.v1.ServerService/Declare Part of Hello, which carries the whole declaration of this client.
 icebath.server.v1.ServerService/Health Part of the answer to Hello.
 icebath.server.v1.ServerService/Hosting Tells a client on the server's computer which process to move to. A browser stays with the address it opened.
+icebath.speech.v1.VoiceService/Open For a client that cannot send a stream. The window's socket carries Duplex.
+icebath.speech.v1.SpeechService/Direct For a client that calls the speech service itself. The server hears and speaks for this one, so no key reaches the browser.
+icebath.tools.v1.ToolService/ClientEnvRules Says which variables of a client's own environment go to the server. A browser has none.
+icebath.plugins.lines.v1.LineService/Run Runs what is typed after "!" in a terminal, in the person's own shell. A browser is no terminal, so it has no such line.
+icebath.plugins.projects.v1.ProjectService/Record Takes the repositories a client found on its own disk. A browser cannot look there, and Repos has the server look.
+icebath.shellpath.v1.ShellPathService/SetUp Changes the start-up files of the shells of the terminal's own computer. The terminal does it, and this client shows the report.

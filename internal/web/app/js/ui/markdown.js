@@ -30,9 +30,11 @@ export function markdown(text, { live, open } = {}) {
   effect(() => {
     const now = read(text).replace(/\r\n?/g, '\n'), more = !!live?.()
     untrack(() => {
-      caret.remove()
       if (now !== was) write(now)
-      if (more && now) (deepest(el) ?? el).append(caret)
+      // It moves only when the text goes on somewhere else, since every element that comes or goes has the browser look at the whole page.
+      const at = more && now ? deepest(el) ?? el : null
+      if (!at) caret.remove()
+      else if (caret.parentNode !== at || caret.nextSibling) at.append(caret)
     })
   })
   onCleanup(() => drop(drawn))
@@ -92,15 +94,18 @@ export function markdown(text, { live, open } = {}) {
 
 /** Where the text goes on: inside the last paragraph, item or cell. @param {Element} el @returns {Element | null} */
 function deepest(el) {
-  let at = el.lastElementChild
+  let at = el.lastElementChild?.matches('.caret') ? el.lastElementChild.previousElementSibling : el.lastElementChild
   while (at) {
     if (at.matches('.codebox')) return at.querySelector('code')
-    const next = at.lastElementChild
+    const last = at.lastElementChild, next = last?.matches('.caret') ? last.previousElementSibling : last
     if (!next?.matches('p,li,ul,ol,blockquote,.li-text,.codebox')) break
     at = next
   }
   return at?.matches('hr,.md-table') ? null : at
 }
+
+/** The next node that is part of the text, which the caret is not. @param {ChildNode | null | undefined} n */
+const past = (n) => (n instanceof Element && n.matches('.caret') ? n.nextSibling : n ?? null)
 
 /**
  * Makes an element look like another one and keeps the nodes both have, so a selection in them stays. Text that grew gets only its new part.
@@ -113,9 +118,9 @@ function patch(old, now) {
   for (const { name } of [...old.attributes]) if (!now.hasAttribute(name) && name !== 'tabindex') old.removeAttribute(name)
   // The button of a code block has a life of its own.
   if (old.matches('.code-end')) return true
-  let a = old.firstChild, b = now.firstChild
+  let a = past(old.firstChild), b = now.firstChild
   while (b) {
-    const next = b.nextSibling, following = a?.nextSibling ?? null
+    const next = b.nextSibling, following = past(a?.nextSibling)
     if (a instanceof Text && b instanceof Text) {
       if (a.data !== b.data) { if (b.data.startsWith(a.data)) a.appendData(b.data.slice(a.data.length)); else a.data = b.data }
     } else if (a instanceof Element && b instanceof Element && a.nodeName === b.nodeName && a.className === b.className && patch(a, b)) { /* It is as the new one is. */ } else if (a) a.replaceWith(b)
@@ -123,7 +128,7 @@ function patch(old, now) {
     a = following
     b = next
   }
-  while (a) { const next = a.nextSibling; a.remove(); a = next }
+  while (a) { const next = past(a.nextSibling); a.remove(); a = next }
   return true
 }
 

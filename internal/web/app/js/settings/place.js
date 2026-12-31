@@ -30,13 +30,13 @@ export const settings = {
   },
   pages: [
     {
-      id: 'general', title: 'All settings', aliases: ['preferences', 'options', 'configuration', 'config.yaml', '.env', 'environment variables'],
+      id: 'general', title: 'All settings', everywhere: true, aliases: ['preferences', 'options', 'configuration', 'config.yaml', '.env', 'environment variables'],
       targets: ['settings'], areas: ['*'], services: ['icebath.config.v1.ConfigService'],
       open: (argument) => ({ more: { setting: argument } }), setting: (key) => ({ more: { setting: key } }),
       view: allSettings,
     },
     {
-      id: 'profiles', title: 'Profiles', aliases: ['accounts', 'persona', 'soul', 'distribution'], targets: ['profile'], services: ['icebath.profile.v1.ProfileService'],
+      id: 'profiles', title: 'Profiles', everywhere: true, aliases: ['accounts', 'persona', 'soul', 'distribution'], targets: ['profile'], services: ['icebath.profile.v1.ProfileService'],
       open: (argument) => ({ item: argument.replace(/^@/, '') }), view: profilesPage,
     },
     {

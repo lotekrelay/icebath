@@ -18,15 +18,16 @@ export const kbd = (key) => h('kbd', shownKey(key))
  * A button. Given a key it also makes the key work while its page shows, so what a button says and what the key does are one thing.
  * @param {Command} command
  * @param {{ kind?: 'go' | 'no' | 'ghost' | '', small?: boolean, action?: import('../link/act.js').Action<any, any>, disabled?: () => boolean,
- *   register?: boolean, label?: Child, class?: string, focus?: boolean, type?: 'button' | 'submit' }} [options] go is the one main action of a page. no removes something.
- *   action shows that it runs and keeps it from being pressed twice. register false leaves the key to someone else.
+ *   register?: boolean, inRow?: boolean, label?: Child, class?: string, focus?: boolean, type?: 'button' | 'submit' }} [options] go is the one main action of a page. no removes something.
+ *   action shows that it runs and keeps it from being pressed twice. register false leaves the key to someone else. inRow is for the pointer alone, in a row of a
+ *   table whose own keys do the same: the Tab key goes from row to row and not through every button.
  */
-export function button(command, { kind = '', small, action, disabled, register = true, label, class: extra = '', focus, type = 'button' } = {}) {
+export function button(command, { kind = '', small, action, disabled, register = true, inRow, label, class: extra = '', focus, type = 'button' } = {}) {
   const busy = () => !!action?.pending.value
   if (command.key && register) useCommands(() => [{ ...command, when: () => !busy() && !disabled?.() && command.when?.() !== false }])
   return h('button.btn', {
     // While its action runs it keeps the focus and does nothing, since a control that is turned off loses the focus.
-    type, class: `${kind} ${small ? 'sm' : ''} ${extra}`, disabled: () => !busy() && !!disabled?.(), 'aria-busy': () => (busy() ? 'true' : null), 'aria-disabled': () => (busy() ? 'true' : null), 'data-focus': focus,
+    type, tabindex: inRow ? -1 : undefined, class: `${kind} ${small ? 'sm' : ''} ${extra}`, 'data-key': command.key, disabled: () => !busy() && !!disabled?.(), 'aria-busy': () => (busy() ? 'true' : null), 'aria-disabled': () => (busy() ? 'true' : null), 'data-focus': focus,
     onclick: (/** @type {Event} */ e) => { if (action?.pending.peek()) return e.preventDefault(); if (type !== 'submit') command.run(e) },
   }, () => (action?.pending.value ? h('span.st.run.bare', 'Working') : null), label ?? command.title, command.key ? kbd(command.key) : null)
 }
@@ -128,7 +129,7 @@ export function copyButton(text) {
 }
 
 /** @param {string} text */
-async function copy(text) {
+export async function copy(text) {
   if (navigator.clipboard && isSecureContext) return navigator.clipboard.writeText(text)
   // A page over plain HTTP has no clipboard of its own, so the text is selected and copied the old way.
   const box = h('textarea.sr', { value: text, readonly: true })

@@ -26,6 +26,11 @@ export interface App {
   summary: string
   /** True if enabled and configured for the profile. */
   on: boolean
+  /**
+   * What a person gets who is added on this app by user ID, in sentences: where they may write to the agent, for how long, and which
+   * commands they may run. A client shows it in the question it asks before Add.
+   */
+  grants: string
 }
 export const App: $.Message<App>
 
@@ -41,6 +46,11 @@ export interface Pairing {
   /** Request creation and expiration timestamps. */
   asked: $.Time | null
   expires: $.Time | null
+  /**
+   * What approving this request gives the sender, in sentences: on which app and in which chats they may then write to the agent, for how
+   * long, and which commands they may run. A client shows it in the question it asks before Approve.
+   */
+  grants: string
 }
 export const Pairing: $.Message<Pairing>
 

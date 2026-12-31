@@ -1,0 +1,40 @@
+/* The Toolbox place: wiring. It joins toolbox.css. */
+@scope ([data-place='toolbox']) {
+/* A page with parts of its own: the parts take the height that is left, and a list with its detail fills it. */
+.w-parts { flex: 1; min-height: 0; display: flex; flex-direction: column; } .w-parts > .tabbody > .split { height: 100%; }
+.w-within { min-height: 320px; } .w-within > .split { min-height: 320px; }
+.w-pagesaid { flex: none; padding: 6px 24px; border-bottom: 1px solid var(--line); }
+.w-sheet { background: var(--raised); border-bottom: 1px solid var(--line); display: grid; gap: 12px; } .w-sheet > * { max-width: 620px; }
+.w-weight { width: 120px; } .w-parts code { overflow-wrap: anywhere; } .w-ends { justify-content: flex-end; }
+.w-lines { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 5px 0; }
+
+/* adding a server */
+.in.w-big { height: 44px; font-size: 14px; } .w-adding > div > .help { margin-top: 8px; }
+.w-picks { margin: 0 -20px -20px; border-top: 1px solid var(--line); max-height: 400px; overflow: auto; }
+.w-picks .pick { width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; color: var(--text-2); } .w-picks .pick b { font-weight: 500; color: var(--text); }
+.w-picks .pick:focus-visible { background: var(--select); box-shadow: inset 2px 0 0 var(--ice); outline: 0; } .w-picks .pick[aria-disabled='true'] { cursor: not-allowed; }
+.w-entry-name { font-size: 18px; font-weight: 500; } .w-adding details > .form, .confirm details > .form { padding: 10px 0 2px; }
+
+@media (max-width: 700px) {
+  .w-parts > .tabs, .w-parts .d > .tabs { overflow-x: auto; scrollbar-width: none; padding: 0 14px; } .w-parts > .tabs button, .w-parts .d > .tabs button { flex: none; }
+  .w-parts .d > .tabbody { overflow: visible; flex: none; } .w-parts .dh, .w-parts .facts { padding-left: 14px; padding-right: 14px; } .w-pagesaid { padding: 6px 14px; }
+  .w-picks .pick { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 8px 16px; } .w-picks .pick .help { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* memory */
+.w-fill { height: 100%; display: flex; flex-direction: column; } .w-fill > .split { flex: 1; } .w-entrytext { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 0; color: var(--text); }
+.w-wide-stack { max-width: 900px; } .w-happened { display: grid; grid-template-columns: 170px minmax(0, 1fr) auto; gap: 4px 14px; align-items: baseline; } .w-happened .link { text-align: left; overflow-wrap: anywhere; } .w-cats { flex-wrap: wrap; padding-top: 0; }
+
+/* hooks */
+.w-parts .dh h2.command { overflow-wrap: anywhere; min-width: 0; } .w-parts .dh .acts { margin-top: 12px; } .w-parts .dh .row .acts { margin-top: 0; }
+.w-result { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 8px; } .w-covers { margin-top: 6px; }
+.opts.events { max-height: 260px; overflow: auto; } .opts.events button { grid-template-columns: 14px 190px minmax(0, 1fr); } .opts.events button:focus-visible { outline-offset: -2px; } .confirm > .pad { padding: 0; } .w-awaits { max-height: 320px; overflow: auto; }
+
+/* tools and language servers */
+.w-two { padding: 7px 0; line-height: 1.35; }
+.w-toolname { font-weight: 400; font-size: 11.5px; } .w-fill > .set-h { flex: none; } .w-fill > .pad { flex: none; }
+
+/* the phone, after everything it changes */
+.w-more { display: none; }
+@media (max-width: 700px) { .w-parts .stack > .facts, .w-parts .stack > .w-pagesaid { padding-left: 0; padding-right: 0; } .ph .icon.w-more { display: grid; margin: auto 0; } .w-parts .grid th:first-child, .w-parts .grid td:first-child { padding-left: 14px; } .opts.events button { grid-template-columns: 14px minmax(0, 1fr); } .opts.events .help { grid-column: 2; } .w-happened { grid-template-columns: minmax(0, 1fr); } }
+}

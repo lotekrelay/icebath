@@ -32,8 +32,31 @@ func asking(t *testing.T, command string) *rig {
 		begin(r, "Please clean up.")
 	}})
 	r.Press("Escape")
-	r.See("1 waiting")
+	r.raised()
 	return r
+}
+
+// asks waits until something waits for the person. The agent takes a turn to get there, which has nothing to do with the page: on a computer with much to
+// do it takes a while. So this follows the server and not the clock.
+func (r *rig) asks() {
+	r.t.Helper()
+	start := time.Now()
+	for !waits(r) {
+		if time.Since(start) > 5*time.Minute {
+			r.t.Fatal("The agent never asked for anything.")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if took := time.Since(start); took > patience {
+		r.t.Logf("The agent took %s to ask.", took.Round(time.Second))
+	}
+}
+
+// raised waits until something waits for the person, and then gives the page its usual time to say so.
+func (r *rig) raised() {
+	r.t.Helper()
+	r.asks()
+	r.See("1 waiting")
 }
 
 // card opens the dialog of the requests.
@@ -192,9 +215,9 @@ func TestDoublePressAnswersOnce(t *testing.T) {
 	r.card()
 	r.Until("the answer that allows it", allows)
 	r.Press("1", "1")
-	r.See("1 waiting")
+	r.raised()
 	r.rest()
-	r.See("1 waiting")
+	r.raised()
 	if !waits(r) {
 		t.Fatal("The second press answered the second request.")
 	}
@@ -265,7 +288,7 @@ func TestKeysThatTypeText(t *testing.T) {
 
 	r.must(r.b.call(r.session, "Emulation.setUserAgentOverride", map[string]any{"userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "platform": "MacIntel"}, nil))
 	r.Go("http://" + r.Address + "/webapp/chat")
-	r.See("1 waiting")
+	r.raised()
 	r.Until("the focus in the message field", `document.activeElement === `+field)
 	press := func(modifiers int, key, code, text string) {
 		t.Helper()

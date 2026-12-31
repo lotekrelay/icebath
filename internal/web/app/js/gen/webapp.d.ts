@@ -57,6 +57,11 @@ export interface GetResponse {
   idleSeconds: number
   /** The browsers signed in, the newest first. */
   browsers: Browser[]
+  /**
+   * What every signed-in browser loses when all of them are signed out, by SignOut or by turning the web client off, in sentences and in
+   * the language of the request. A client shows it in the question it asks first.
+   */
+  signOutNote: string
 }
 export const GetResponse: $.Message<GetResponse>
 
@@ -90,6 +95,11 @@ export interface Browser {
   window: string
   /** How the browser signed in and what it may do because of that, in sentences and in the language of the request. */
   note: string
+  /**
+   * What the browser loses when it is signed out and what it needs to come back, in sentences and in the language of the request. A client
+   * shows it in the question it asks before SignOut.
+   */
+  signOutNote: string
 }
 export const Browser: $.Message<Browser>
 

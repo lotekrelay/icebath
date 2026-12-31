@@ -1,0 +1,40 @@
+/* the controls of a conversation: the block of the model, the line under the field, the pickers, and the panel with all of it */
+@scope ([data-place='chat']) {
+.knob { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 3px 6px; margin: 0 -6px; width: calc(100% + 12px); border: 0; border-radius: var(--r); background: none; text-align: left; font-size: var(--t-12); color: var(--muted); }
+.knob b { flex: 1; min-width: 0; font-weight: 400; color: var(--text); text-align: right; overflow-wrap: anywhere; } .knob:hover { background: var(--hover); } .knob > span.muted { font-size: var(--t-11); }
+.model { display: grid; gap: 7px; } .model > .help, .effort > .help, .knobs > .help { font-size: var(--t-12); } .model .note { font-size: var(--t-12); }
+.model-at { display: flex; align-items: center; text-align: left; height: 32px; } .model-at .clip { flex: 1; }
+.effort { display: grid; gap: 7px; margin-top: 5px; } .link.plain { color: var(--muted); font-size: var(--t-11); } .link.plain:hover { color: var(--text); }
+.effort .row > span:last-child { font-size: var(--t-12); } .steps.aims button.lit { background: var(--ice-lo); } .steps button:focus-visible { outline: 0; background: var(--ice-hi); } .steps:has(:focus-visible) { outline: 2px solid var(--ice); outline-offset: 4px; }
+.knobs { display: grid; margin-top: 3px; }
+.btn.warned { color: var(--warn); } .btn.warned:hover { color: var(--warn); background: var(--warn-wash); }
+
+/* a picker, where its control stands or as a dialog */
+.picker { display: flex; flex-direction: column; min-height: 0; } .pop.picker { width: 440px; max-height: 560px; }
+.pop.picker > header { flex: none; display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); font-size: var(--t-12); } .pop.picker > header b { font-weight: 500; }
+.picker-in { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.picker .now { flex: none; padding: 10px 16px 0; } .picker .filter { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; }
+.picks { flex: 1; min-height: 66px; max-height: 400px; overflow: auto; border-block: 1px solid var(--line); padding: 4px 0; } .picks .label { padding: 10px 16px 4px; } .picks .none { padding: 12px 16px; } .picks .more { height: 1px; }
+.pick { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 8px; align-items: baseline; padding: 6px 16px; font-size: var(--t-12); cursor: pointer; } .pick:hover { background: var(--hover); }
+.pick b { font-weight: 400; overflow-wrap: anywhere; color: var(--text); } .pick .end { color: var(--muted); font-size: var(--t-11); white-space: pre; } .pick .help { grid-column: 2 / -1; font-size: var(--t-12); } .pick .wrong { color: var(--warn); }
+.pick[aria-selected='true'] { background: var(--select); box-shadow: inset 2px 0 0 var(--ice); } .pick[aria-disabled='true'] { cursor: not-allowed; } .pick[aria-disabled='true'] b { color: var(--muted); }
+.picker .below { flex: none; display: grid; gap: 9px; padding: 10px 16px 12px; max-height: 40%; overflow: auto; } .reach { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: var(--t-11); } .reach .seg button { height: 25px; font-size: var(--t-11); padding: 0 9px; }
+.guard { padding: 16px; display: grid; gap: 14px; overflow: auto; } .guard b { font-weight: 600; color: var(--text); } .guard .row { flex-wrap: wrap; }
+.dialog > .picker { overflow: hidden; } .picker .empty, .picker .loading { padding: 16px; }
+
+.picker .below:not(:has(*)) { display: none; }
+
+/* all of it in one panel */
+.holds .tableedit { overflow-x: auto; } .holds .tb th, .holds .tb td { padding-inline: 7px; } .checks .kv { margin-top: 8px; }
+.holds { min-height: 100%; display: flex; flex-direction: column; } .holds > .tabs { padding: 0 18px; } .holds .label { padding: 18px 18px 4px; }
+.hold { padding: 5px 18px 9px; border-bottom: 1px solid var(--line); } .hold .knob span:first-child { color: var(--text-2); } .hold .help { font-size: var(--t-12); } .hold.warned .knob b { color: var(--warn); }
+.holds .reset, .holds .more-of { padding: 14px 18px; } .holds .more-of { padding-top: 6px; }
+.checks { padding-bottom: 24px; } .checks > :not(.label) { margin: 0 18px; } .checks > .row { margin: 8px 18px; }
+.verdicts { margin-top: 6px !important; } .verdicts li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: var(--t-12); } .verdicts b { font-weight: 500; overflow-wrap: anywhere; } .verdicts .help { flex-basis: 100%; font-size: var(--t-12); } .verdicts .st { white-space: normal; }
+@media (max-width: 700px) {
+  .pop.picker { position: fixed; inset: auto 0 0 0; width: auto; max-height: 78vh; } .pick { padding-block: 9px; } .knob { min-height: 40px; } .steps button { height: 26px; } .reach .seg button { height: 34px; padding: 0 6px; }
+}
+/* side by side the line under the field has room for the word that counts alone */
+.with-others .asks-lead { display: none; }
+.picker-in:focus { outline: 0; }
+}

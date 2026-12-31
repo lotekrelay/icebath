@@ -82,7 +82,7 @@ export function diff(before, after, { label = 'Changes', around = 3, plain = fal
 }
 
 /** The words of one side, with what the other side does not have marked. @param {string} a @param {string} b @param {'+' | '-'} side */
-function marked(a, b, side) {
+export function marked(a, b, side) {
   const cut = (/** @type {string} */ s) => s.match(/\w+|\s+|[^\w\s]/g) ?? []
   const x = cut(a), y = cut(b)
   const all = edits(x, y)

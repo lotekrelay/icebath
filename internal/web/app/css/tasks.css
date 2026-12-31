@@ -1,0 +1,76 @@
+/* icebath-web: the pages of Tasks, in the language of icebath.css. The order: the line of pages, the board, a card, forms, projects, worktrees. */
+@scope ([data-place='tasks']) {
+/* the pages stand over the page, so the board keeps the whole width. A narrow window has the column too, in its drawer */
+.pages { flex: none; display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--deep); }
+.pages a { position: relative; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; color: var(--muted); font-size: var(--t-12); text-decoration: none; }
+.pages a:hover { color: var(--text); } .pages a[aria-current] { color: var(--text); } .pages a:focus-visible { outline-offset: -2px; }
+.pages a[aria-current]::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--ice); }
+.pages b { font-weight: 500; font-size: var(--t-11); color: var(--text-2); } .pages b.need { color: var(--red-text); }
+@media (min-width: 1141px) { .page:is([data-page='board'], [data-page='projects'], [data-page='worktrees'], [data-page='goals']) > .body { grid-template-columns: minmax(0, 1fr); } .page:is([data-page='board'], [data-page='projects'], [data-page='worktrees'], [data-page='goals']) > .body > .side { display: none; } }
+
+/* board */
+.desk { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); } .desk.withcard { grid-template-columns: minmax(0, 1fr) 476px; }
+.deskmain { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.findcards { width: 230px; flex: 0 1 230px; min-width: 120px; } .who .sel { width: 170px; } .working { text-decoration: none; } .withcard .who { display: none; } .viewpick { display: none; } .viewpick .sel { width: 170px; }
+.crumb .icon { margin-left: -4px; }
+.bars { flex: none; } .bars .note { border-bottom: 1px solid var(--line); padding-block: 8px; } .waits > div { min-width: 0; }
+.pickbar { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px 16px; background: var(--ice-wash); border-bottom: 1px solid var(--line-hi); font-size: var(--t-12); } .pickbar b { font-weight: 500; }
+.board:not(.waitcols) { grid-template-columns: var(--cols); grid-template-rows: minmax(0, 1fr); } .board.waitcols { display: block; } .colstrip { display: none; }
+.cards { padding-top: 3px; } .stay { white-space: nowrap; flex: none; }
+.board:focus { outline: none; }
+.col > header .fold { margin: -4px -6px -4px 0; width: 22px; height: 20px; align-self: center; }
+.card { cursor: pointer; } .card p { overflow-wrap: anywhere; } .card .wh > span:last-child { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; } .card .wh.asks { color: var(--red-text); }
+.card.chosen { border-color: var(--ice); background: var(--select); } .card .check { margin-right: 7px; vertical-align: -2px; }
+.card:focus-visible { outline-offset: 0; } .slot b { font-weight: 600; } .col > .btn { align-self: flex-start; }
+.check.yes { background: var(--ice); border-color: var(--ice); position: relative; } .check.yes::after { content: ''; width: 9px; height: 8px; background: var(--on-ice); clip-path: polygon(0 52%, 17% 36%, 38% 60%, 83% 6%, 100% 22%, 40% 100%); }
+.spine.over { background: var(--ice-wash); } .spine.refuse { opacity: .42; } .spine:focus-visible { outline-offset: -2px; }
+.pri .over { font-size: 11px; color: var(--text-2); }
+.viewhead { flex: none; padding: 12px 24px; border-bottom: 1px solid var(--line); } .boardsview, .treespage { flex: 1; min-height: 0; display: flex; flex-direction: column; } .row.end { justify-content: flex-end; }
+.padded { padding: 0 24px 14px; } .padded .label, .stackish .label { margin-bottom: 8px; } .row.wrap { flex-wrap: wrap; } .fullform { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.stackish { display: grid; gap: 10px; justify-items: stretch; } .viewhead.padded { padding: 10px 24px; }
+
+/* a card */
+.carddrawer > .ph { padding: 0 12px 0 20px; } .carddrawer .ph .st { font-size: var(--t-12); }
+.cardbody { flex: 1; min-height: 0; display: flex; flex-direction: column; } .cardbody > .tabs { padding: 0 20px; overflow-x: auto; scrollbar-width: none; } .cardbody > .tabs button { flex: none; } .cardbody > .tabs button:focus-visible { outline-offset: -2px; } .cardbody > .tabbody { overflow: hidden; display: flex; flex-direction: column; }
+.cardscroll { padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 12px; } .cardscroll > * { flex: none; }
+.cardtitle { align-items: flex-start; } .cardtitle h2 { font: 600 18px/1.35 var(--sans); overflow-wrap: anywhere; }
+.cardscroll .prose { font-size: 14px; } .cardscroll .ask .question { padding: 14px 16px; } .cardscroll > .label { margin-top: 6px; }
+.cardfacts { grid-template-columns: 96px minmax(0, 1fr); gap: 9px 16px; } .cardfacts dt { padding-top: 3px; } .cardfacts dd { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; } .cardfacts .sel { width: auto; min-width: 150px; height: 26px; } .cardfacts .link { text-align: left; overflow-wrap: anywhere; } .links { width: 100%; } .links:empty { display: none; }
+.cardfoot { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 12px 20px; border-top: 1px solid var(--line); } .cardfoot textarea { flex: 1; min-width: 0; height: 30px; padding: 5px 10px; resize: none; field-sizing: content; max-height: 140px; } .cardfoot .outcome { width: 100%; }
+.cardscroll .log > div { grid-template-columns: 92px minmax(0, 1fr); } .log.broad { margin-top: 12px; } .log.broad > div { grid-template-columns: 120px minmax(0, 1fr); } .log b { font-weight: 500; font-family: var(--mono); font-size: var(--t-12); color: var(--text); } .log .comment p { color: var(--text); } .log p { overflow-wrap: anywhere; }
+.attempt { border-bottom: 1px solid var(--line); padding: 8px 0 12px; display: grid; gap: 8px; } .attempt header b { font-weight: 500; } .addfile { border-top: 1px solid var(--line); padding-top: 14px; }
+.posted { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-12); color: var(--text-2); }
+
+.cardscroll > .btn { align-self: flex-start; } .page:is([data-page='projects'], [data-page='worktrees'], [data-page='goals']) .tabs { overflow-x: auto; scrollbar-width: none; } .page:is([data-page='projects'], [data-page='worktrees'], [data-page='goals']) .tabs button { flex: none; white-space: nowrap; } .page:is([data-page='projects'], [data-page='worktrees'], [data-page='goals']) .tabs button:focus-visible { outline-offset: -2px; } .dh code { overflow-wrap: anywhere; }
+.log .prose { font-size: var(--t-13); }
+
+/* forms */
+.trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: start; } .inner { padding: 12px 0 4px; } .quick { flex-wrap: wrap; } .in.time { max-width: 260px; }
+.pickone { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr); gap: 8px; } .several { max-height: 190px; overflow: auto; } .several button { grid-template-columns: 14px minmax(110px, max-content) minmax(0, 1fr); } .flabel .muted { font-size: 11.5px; }
+.how button { grid-template-columns: 14px 104px minmax(0, 1fr); padding: 9px 12px; } .names { display: grid; gap: 3px; padding: 4px 0 4px 15px; font-size: var(--t-12); color: var(--text-2); overflow-wrap: anywhere; } .names li::before { content: '· '; color: var(--ice); margin-left: -13px; }
+.swarmers { display: grid; gap: 8px; margin-bottom: 8px; } .swarmer { display: grid; grid-template-columns: 130px minmax(0, 1fr) minmax(0, 1fr) 26px; gap: 8px; align-items: end; } .swarmer > .icon { margin-bottom: 2px; }
+.warned { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 8px; } .warnline { display: grid; gap: 3px; padding-left: 12px; } .warnline .st { white-space: normal; }
+
+/* projects */
+.folder { border-bottom: 1px solid var(--line); padding-bottom: 12px; display: grid; gap: 8px; } .folder code { overflow-wrap: anywhere; } .checks { max-width: 860px; }
+.phases { border: 1px solid var(--line-hi); } .phase + .phase { border-top: 1px solid var(--line); } .phasepick { display: grid; grid-template-columns: 14px 90px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%; min-height: 36px; padding: 0 12px; border: 0; background: none; text-align: left; font-size: var(--t-12); } .phasepick:hover { background: var(--hover); } .phasepick b { font-weight: 500; } .phasepick:focus-visible { outline-offset: -2px; }
+.phaseline { display: flex; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 4px 12px 8px 36px; font-size: var(--t-12); } .phaseline code { overflow-wrap: anywhere; min-width: 0; color: var(--text-2); }
+.found { max-height: 50vh; overflow: auto; }
+
+/* worktrees and goals */
+.repo { padding-top: 12px; border-bottom: 1px solid var(--line); } .folderpick { max-width: 760px; align-items: flex-start; } .folderpick > .btn { margin-top: 24px; } .refused { gap: 16px; } .refused h3 .st { font-size: 15px; color: var(--text); white-space: normal; } .goaltitle { align-items: flex-start; } .goaltitle h2 { overflow-wrap: anywhere; }
+
+@media (max-width: 1320px) { .viewseg { display: none; } .viewpick { display: inline-flex; } .page[data-page='worktrees'] .viewseg { display: inline-flex; } }
+@media (max-width: 1140px) { .desk.withcard { grid-template-columns: minmax(0, 1fr) minmax(0, 420px); } .page[data-page='worktrees'] .ph { flex-wrap: wrap; padding-block: 8px; } }
+@media (max-width: 900px) { .desk.withcard { grid-template-columns: minmax(0, 1fr); } .withcard > .deskmain { display: none; } .carddrawer { border-left: 0; } }
+@media (max-width: 700px) {
+  .pages { padding: 0 4px; overflow-x: auto; scrollbar-width: none; } .pages a { flex: none; height: 40px; }
+  .ph .who, .working { display: none; } .deskmain > .ph { flex-wrap: wrap; padding-block: 6px !important; } .ph .findcards { flex: 1 1 100%; order: 9; width: auto; } .ph .findcards .search { display: block; }
+  .colstrip { display: block; flex: none; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; } .colstrip .seg { border: 0; } .colstrip .seg button { height: 40px; }
+  .board, .board.tight { grid-template-columns: var(--cols) !important; overflow: hidden; padding: 0; } .col { border: 0; } .col > header { display: none; } .cards { padding: 10px 12px 16px; gap: 8px; } .card p { font-size: 14px; } .card { padding: 12px; }
+  .cardfacts { grid-template-columns: 82px minmax(0, 1fr); } .cardfacts .sel { height: 36px; } .cardscroll { padding: 14px; } .cardfoot { padding: 10px 14px; } .cardfoot textarea { height: 38px; }
+  .pickone, .swarmer { grid-template-columns: minmax(0, 1fr); } .padded, .viewhead { padding-left: 14px; padding-right: 14px; } .viewhead { flex-wrap: wrap; } .page:is([data-page='projects'], [data-page='worktrees'], [data-page='goals']) .ph { flex-wrap: wrap; padding-block: 8px !important; }
+  .carddrawer > .ph > .st { display: inline-flex; } .folderpick > .btn { margin-top: 26px; }
+  .waits { flex-wrap: wrap; } .pickbar { flex-wrap: wrap; } .how button { grid-template-columns: 14px minmax(0, 1fr); } .how .help { grid-column: 2; } .log.broad > div { grid-template-columns: 84px minmax(0, 1fr); }
+}
+}

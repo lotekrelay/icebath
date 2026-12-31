@@ -64,6 +64,27 @@ export const UiAction = message('icebath.slash.v1.UiAction', () => [
   ['target', 'string', '', 2],
   ['argument', 'string', '', 3],
   ['extension', 'string', '', 4],
+  ['expires', 'time', 'maybe', 5],
+])
+
+export const NamedCommand = message('icebath.slash.v1.NamedCommand', () => [
+  ['line', 'string', '', 1],
+  ['action', 'message', 'maybe', 2, UiAction],
+])
+
+export const NamedCommands = message('icebath.slash.v1.NamedCommands', () => [
+  ['commands', 'message', 'list', 1, NamedCommand],
+])
+
+export const NamedRequest = message('icebath.slash.v1.NamedRequest', () => [
+  ['profile', 'string', '', 1],
+  ['surface', 'string', '', 2],
+  ['folder', 'string', '', 3],
+  ['texts', 'string', 'list', 4],
+])
+
+export const NamedResponse = message('icebath.slash.v1.NamedResponse', () => [
+  ['texts', 'message', 'list', 1, NamedCommands],
 ])
 
 export const ListRequest = message('icebath.slash.v1.ListRequest', () => [
@@ -114,5 +135,6 @@ export const Offer = message('icebath.slash.v1.Offer', () => [
 export const SlashService = service('icebath.slash.v1.SlashService', {
   List: ['unary', () => ListRequest, () => ListResponse, ['reads']],
   Complete: ['unary', () => CompleteRequest, () => CompleteResponse, ['reads']],
+  Named: ['unary', () => NamedRequest, () => NamedResponse, ['reads']],
   Suggest: ['unary', () => SuggestRequest, () => SuggestResponse, ['reads']],
 })

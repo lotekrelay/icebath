@@ -4,10 +4,10 @@ import { h, when } from '../core/dom.js'
 import { computed, signal } from '../core/signal.js'
 import { ConfigService } from '../gen/config.js'
 import { act } from '../link/act.js'
-import { ask } from '../link/desk.js'
+import { actIn } from '../link/here.js'
 import { load } from '../link/load.js'
 import { did, partly } from '../link/outcome.js'
-import { schema } from '../settingsform/schema.js'
+import { schema, sure } from '../settingsform/schema.js'
 import { writeValue } from '../settingsform/yaml.js'
 import { table } from '../ui/list.js'
 import { input, search } from '../ui/fields.js'
@@ -24,7 +24,11 @@ export function variables(visit) {
   const again = () => { check.reload(); summary.reload(); source.reload() }
   const set = act('Save the variable', (/** @type {string} */ name, /** @type {string} */ value) => ConfigService.Set({ key: name, value: writeValue(value) }), (a, name) => { again(); return did(a.note || `${name} is saved.`) })
   const remove = act('Remove the variable', (/** @type {string} */ name) => ConfigService.Unset({ key: name }), (a) => { again(); return a.found ? did(a.note || `Removed from ${a.destination}.`) : partly('It was not set in this profile.', { detail: a.note }) },
-    { confirm: (name) => ({ title: `Remove ${name}?`, text: 'Its value is gone then and cannot be shown again. What reads it stops working until it is set.', yes: 'Remove', danger: true }) })
+    { worded: (name) => ({ title: `Remove ${name}?`, yes: 'Remove' }) })
+  const drop = async (/** @type {string} */ name) => {
+    const by = await sure(name, 'null', { title: `Remove ${name}?`, text: 'Its value is gone then and cannot be shown again. What reads it stops working until it is set.', yes: 'Remove', danger: true })
+    return !!by && (await actIn(by, () => remove.run(name))).tone === 'good'
+  }
 
   const edit = (/** @type {Variable} */ v) => {
     const value = signal('')
@@ -32,7 +36,7 @@ export function variables(visit) {
       v.about ? h('p.prose', inline(v.about)) : null, v.signupUrl ? h('p', h('a', { href: v.signupUrl, target: '_blank', rel: 'noreferrer' }, 'Get a key')) : null,
       input({ label: v.prompt || 'Value', value, type: v.secret ? 'password' : 'text', complete: 'new-password', focus: true, placeholder: v.set ? 'Set. Type to replace it' : '' }), outcome(set),
       h('div.row.acts', button({ title: v.set ? 'Replace' : 'Save', run: () => {} }, { type: 'submit', kind: 'go', action: set, disabled: () => !value.value }),
-        v.set ? button({ title: 'Remove', run: async () => { if ((await remove.run(v.name)).tone === 'good') close() } }, { kind: 'no', action: remove }) : null)))
+        v.set ? button({ title: 'Remove', run: async () => { if (await drop(v.name)) close() } }, { kind: 'no', action: remove }) : null)))
   }
 
   return [
@@ -50,7 +54,7 @@ export function variables(visit) {
           { title: 'Variable', class: 'name', width: '320px', cell: (v) => () => v().name },
           { title: 'State', width: '120px', cell: (v) => st(() => (v().set ? 'ok' : v().group.startsWith('Missing') ? 'need' : 'off'), () => (v().set ? 'set' : 'not set')) },
           { title: 'What it is for', class: 'desc', wide: true, cell: (v) => () => v().about || v().settings.join(', ') },
-          { title: '', right: true, width: '110px', cell: (v) => button({ title: 'Set it', run: () => edit(v()) }, { small: true, kind: 'ghost', label: () => (v().set ? 'Replace' : 'Set') }) },
+          { title: '', right: true, width: '110px', cell: (v) => button({ title: 'Set it', run: () => edit(v()) }, { small: true, kind: 'ghost', inRow: true, label: () => (v().set ? 'Replace' : 'Set') }) },
         ],
         empty: () => empty('No variable has that in its name'),
       })
@@ -78,7 +82,7 @@ function lookUp(again) {
         () => (now().found ? code(now().yaml.trimEnd(), { label: 'The value' }) : h('p.help', 'Nothing has a value under that key.')), () => (now().note ? h('p.help', now().note) : null),
         h('form.row.bottom', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); put.run(asked.peek(), text.peek()) } }, input({ label: 'New value', value: text, help: 'As you would type it: 90s, 2GiB, yes, or a list of words.' }),
           button({ title: 'Save', run: () => {} }, { type: 'submit', action: put, disabled: () => !text.value }),
-          when(() => now().found, () => button({ title: 'Remove', run: async () => { if (await ask({ title: `Remove ${asked.peek()}?`, text: 'The saved value goes, and the default applies.', yes: 'Remove', danger: true })) unset.run(asked.peek()) } }, { kind: 'no', action: unset }))),
+          when(() => now().found, () => button({ title: 'Remove', run: async () => { const key = asked.peek(), by = await sure(key, 'null', { title: `Remove ${key}?`, text: 'The saved value goes, and the default applies.', yes: 'Remove', danger: true }); if (by) actIn(by, () => { unset.run(key) }) } }, { kind: 'no', action: unset }))),
         outcome(put), outcome(unset)], { idle: () => null, what: 'The value' }))
   }, { wide: true })
 }

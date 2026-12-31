@@ -1,0 +1,205 @@
+# RPCs the terminal client leaves out on purpose, one per line: the method, then why.
+# Three reasons count: the method is for the server, the SDK or another program, a stream the client follows delivers the same, or "web:"
+# and why the browser is the place for it: the agent does not wait on it, and nobody needs it within a minute while a task runs. A page
+# that leaves a method to the browser has a row that leads there, ui.InBrowser or ui.UseInBrowser with the ID of the page.
+# Any other method a person would use gets a control instead of a line here. TestCoverage fails for a line whose method is called or is gone.
+
+icebath.backup.v1.BackupService/UploadPart For a browser that cannot send a client stream. The SDK's UploadBackup sends the archive with Upload.
+icebath.sessions.v1.SessionService/UploadPart For a browser that cannot send a client stream. The SDK's UploadSessions sends the export with Upload.
+icebath.botdesktop.v1.DesktopService/View Carries the bytes of a graphical remote desktop viewer. A terminal shows the desktop with Thumbnail.
+icebath.botdesktop.v1.DesktopService/Observe Mints a ticket for the viewer a web page embeds. A terminal embeds none.
+icebath.config.v1.ConfigService/Value Returns the value of one key, which the followed Watch sends as it starts and at every change.
+icebath.doctor.v1.DoctorClientService/Asks The SDK answers the server's asks with the checks in ClientOptions.Own.
+icebath.doctor.v1.DoctorClientService/Answer The SDK answers the server's asks with the checks in ClientOptions.Own.
+icebath.status.v1.StatusClientService/Asks The SDK answers the server's asks with the sections in ClientOptions.Own.
+icebath.status.v1.StatusClientService/Answer The SDK answers the server's asks with the sections in ClientOptions.Own.
+icebath.server.v1.ServerService/Capabilities Part of the answer to the hello the SDK says.
+icebath.server.v1.ServerService/Declare Part of the hello the SDK says.
+icebath.server.v1.ServerService/Health Part of the answer to the hello the SDK says.
+icebath.server.v1.ServerService/Hello The SDK says hello on every server it joins.
+icebath.server.v1.ServerService/Hosting The SDK follows the host of the settings folder to move with it.
+icebath.server.v1.ServerService/Ping The SDK asks a quiet server whether it still answers.
+icebath.install.v1.DaemonService/Purposes Lists what a ticket can be minted for, for programs that mint them.
+icebath.install.v1.DaemonService/Ticket Mints a ticket another program signs in with.
+icebath.plugins.device.v1.DeviceService/Serve The SDK serves this computer to a remote server (ClientOptions.Device).
+icebath.extensions.v1.ExtensionService/List The followed Watch sends the same list.
+icebath.monitoring.v1.MonitoringService/Overview The followed Watch sends the same overview.
+icebath.pause.v1.PauseService/Get The followed Watch sends the same stops.
+icebath.languages.v1.LanguageService/Resolve Resolves a typed name to a language ID. List gives the IDs a person picks from.
+icebath.packages.v1.PackageService/Environment Prepares a Python environment for a program or an extension that asks for its interpreter.
+icebath.plugins.agent.v1.AgentService/Acknowledge Tells whether a prompt still waits, which the followed Watch withdraws by itself.
+icebath.plugins.agent.v1.AgentService/Call Calls a method an extension offers to client programs.
+icebath.plugins.agent.v1.AgentService/Methods Lists the methods extensions offer to client programs.
+icebath.plugins.agent.v1.AgentService/End Ends a session a program replaces with another. A person starts a new one with Renew.
+icebath.plugins.agent.v1.AgentService/EventStats Reports how full the server's event buffers are.
+icebath.plugins.agent.v1.AgentService/Events The followed Watch sends the same events.
+icebath.plugins.agent.v1.AgentService/Finalize Ends sessions a program names as it exits. The window leaves its own with Depart.
+icebath.plugins.agent.v1.AgentService/Inject Queues a message under the name of another sender, for programs.
+icebath.plugins.agent.v1.AgentService/Leave Leaves one session. The window leaves all of its sessions with Depart as it quits.
+icebath.plugins.agent.v1.AgentService/ListQueue The followed Watch sends the queue.
+icebath.plugins.agent.v1.AgentService/Live The followed Ongoing sends the same sessions.
+icebath.plugins.agent.v1.AgentService/Observe Reports a slash command a client performs itself. This client performs none.
+icebath.plugins.agent.v1.AgentService/OneShot Runs a completion outside any conversation, for programs.
+icebath.plugins.agent.v1.AgentService/Run Runs one message to its end, for a program without a window. The window sends with Send and follows with Watch.
+icebath.plugins.agent.v1.AgentService/Shut Drops a session from the server's memory, which the SDK does before it leaves a server.
+icebath.plugins.agent.v1.AgentService/Todos The followed Watch sends the task list.
+icebath.plugins.bots.v1.BotsService/Deliver For a client that relays bots between servers. This client relays none.
+icebath.plugins.bots.v1.BotsService/Drain For a client that relays bots between servers. This client relays none.
+icebath.plugins.bots.v1.BotsService/Outbox For a client that relays bots between servers. This client relays none.
+icebath.plugins.bots.v1.BotsService/Reply For a client that relays bots between servers. This client relays none.
+icebath.plugins.bots.v1.BotsService/Sync For a client that relays bots between servers. This client relays none.
+icebath.plugins.bots.v1.BotsService/Roster The followed Watch sends the roster.
+icebath.plugins.cron.v1.CronService/List The followed Watch sends the same list.
+icebath.plugins.diskcleanup.v1.DiskCleanupService/Status The followed Watch sends the same status.
+icebath.plugins.hooks.v1.HooksService/List The followed Watch sends the same listing.
+icebath.plugins.kanban.v1.KanbanService/Post Posts a value on the blackboard the workers of a swarm share, for those workers.
+icebath.plugins.llamacpp.v1.LocalModelsService/Catalog The followed WatchCatalog sends the same catalog.
+icebath.plugins.llamacpp.v1.LocalModelsService/Overview The followed WatchOverview sends the same overview.
+icebath.plugins.loops.v1.LoopsService/List The followed Watch sends the same list.
+icebath.plugins.mcp.v1.McpService/Bridge Runs a chat app tool for an MCP client.
+icebath.plugins.mcp.v1.McpService/CallTool Runs a tool for an MCP client.
+icebath.plugins.mcp.v1.McpService/Serve Speaks MCP with a program that relays an MCP client.
+icebath.plugins.mcp.v1.McpService/HasValue Reports whether one value is set, which each server in List says of the values it needs.
+icebath.plugins.mcp.v1.McpService/InstallConfig Builds what Add saves, without saving it, for a program that writes the settings itself.
+icebath.plugins.pet.v1.PetService/Sheet Returns the picture sheet a client animates a pet from. The pet's widget draws it in a terminal.
+icebath.plugins.rooms.v1.RoomsService/List The followed Watch sends the same rooms.
+icebath.plugins.rooms.v1.RoomsService/State The followed Follow sends the room's state.
+icebath.plugins.securityguidance.v1.SecurityGuidanceService/Status The followed Watch sends the same status.
+icebath.plugins.teamspipeline.v1.TeamsPipelineService/Jobs The followed Watch sends the same jobs.
+icebath.plugins.webhooks.v1.WebhooksService/List The followed Watch sends the same list.
+icebath.plugins.workspace.v1.WorkspaceService/Stream Streams a byte range of a file, for a client that plays media.
+icebath.profile.v1.ProfileService/Elsewhere Marks a profile as run by a plugin on another computer, for that plugin.
+icebath.references.v1.ReferencesService/Prefixes Lists the kinds of reference, which Complete offers as the person types.
+icebath.references.v1.ReferencesService/Previewers Lists which hosts have previews. Preview answers for any link.
+icebath.remote.v1.RemoteService/Get The followed Watch sends the same server.
+icebath.runner.v1.RunnerService/Jobs The followed WatchJobs sends the same jobs.
+icebath.runner.v1.RunnerService/List The followed Watch sends the same runs.
+icebath.runner.v1.RunnerService/Services The followed WatchServices sends the same services.
+icebath.runner.v1.RunnerService/Wait Blocks until services reach a state, for scripts. The followed WatchServices tells each change.
+icebath.sessions.v1.SessionService/Stored The followed AgentService.Watch sends stored sessions too.
+icebath.setup.v1.SetupService/State The followed Watch sends the same state.
+icebath.speech.v1.SpeechService/Converse Exchanges a WebRTC offer, for a browser.
+icebath.speech.v1.SpeechService/Direct Hands out routes and credentials for a client that calls a speech service itself.
+icebath.terminal.v1.ProcessService/List The followed Watch sends the same processes.
+icebath.plugins.agent.v1.AgentService/Attached The followed Watch sends the staged attachments, whole and after every change.
+icebath.plugins.llamacpp.v1.LocalModelsService/Files web: Lists the builds of a repository found by searching, which is browsing.
+icebath.plugins.llamacpp.v1.LocalModelsService/License web: Reads the license of a repository found by searching, which is browsing.
+icebath.plugins.llamacpp.v1.LocalModelsService/Search web: Searching a public catalog is browsing. The terminal lists what fits this computer.
+icebath.plugins.relay.v1.RelayService/Status The followed Watch sends the same status.
+icebath.provider.v1.ProviderService/Connect Saves a credential by its field names, for programs. SignInService.Start connects every provider the same way without them.
+icebath.provider.v1.ProviderService/RemoveModelTimeouts web: Belongs to the table of waits for each model, set once and not mid-task.
+icebath.provider.v1.ProviderService/RenameAccount web: An account's title changes nothing the agent waits on, and nobody needs it mid-task.
+icebath.provider.v1.ProviderService/Rename web: A provider's title changes nothing the agent waits on, and nobody needs it mid-task.
+icebath.provider.v1.ProviderService/SetDefaultModel web: The provider's own default counts only while no model is chosen. SetPrimary, which has a control, decides what answers.
+icebath.provider.v1.ProviderService/SetModels web: Curating which models of a catalog are offered is bulk editing that no running task waits on.
+icebath.provider.v1.ProviderService/SetModelTimeouts web: A table of waits for each model, set once and not mid-task.
+icebath.provider.v1.ProviderService/SetOffered web: Hiding a provider from the pickers tidies a list, which no running task waits on.
+icebath.sessions.v1.SessionService/Analytics web: Rows by day, route and task for charts. Insights gives the terminal the same totals.
+icebath.config.v1.ConfigService/Write web: Replaces a whole settings file as text. No agent waits on it and nobody needs it within a minute, since every setting has an editor here, and it wants a wide editor with a diff.
+icebath.config.v1.ConfigService/Seed web: Creates a settings file full of commented-out defaults, the starting point of editing the file as text, which the web client does.
+icebath.plugins.kanban.v1.KanbanService/Boards The followed WatchBoards sends the same boards.
+icebath.plugins.kanban.v1.KanbanService/Events The followed WatchEvents sends the same events.
+icebath.plugins.kanban.v1.KanbanService/InitBoard Makes the database of a board, which the first use of a board does by itself. Tasks says why ready cards wait.
+icebath.plugins.kanban.v1.KanbanService/Runs Task sends the same attempts with the card.
+icebath.plugins.kanban.v1.KanbanService/Run Task sends the same attempt with the card.
+icebath.plugins.kanban.v1.KanbanService/Workflow Each card brings the moves it can take, and Tasks brings the columns.
+icebath.plugins.kanban.v1.KanbanService/Claim web: A person takes a card for work of their own outside icebath. No agent waits on that, and a worker is stopped or a card moved from here.
+icebath.plugins.kanban.v1.KanbanService/Heartbeat web: Renews a card a person took by hand, which is done where it was taken.
+icebath.plugins.kanban.v1.KanbanService/Bulk web: Changes many cards at once, which is planning. A card that waits is moved, assigned or answered here one at a time.
+icebath.plugins.kanban.v1.KanbanService/Swarm web: Plans a whole swarm in a long form before any work starts. Its cards are followed here like all others.
+icebath.plugins.kanban.v1.KanbanService/Blackboard web: Reads what the workers of a swarm share with each other. No worker waits on a person for it.
+icebath.plugins.kanban.v1.KanbanService/Estimate web: Guesses the size of a card for planning, before anybody works on it.
+icebath.plugins.kanban.v1.KanbanService/Stats web: Counts of a board over all its cards, for looking back. The columns carry their counts here.
+icebath.plugins.kanban.v1.KanbanService/Subscribe web: Has one conversation or one chat of many hear of a card, which needs a form. The home chat of a chat app is told from here.
+icebath.plugins.kanban.v1.KanbanService/Subscriptions web: Lists who hears of the cards of a board, to put it in order.
+icebath.plugins.kanban.v1.KanbanService/Unsubscribe web: Takes one of those listeners off, to put it in order.
+icebath.plugins.kanban.v1.KanbanService/ExportBoard web: Writes a board into an archive to move it to another computer.
+icebath.plugins.kanban.v1.KanbanService/ImportBoard web: Makes a board from such an archive.
+icebath.plugins.kanban.v1.KanbanService/Gc web: Removes old events, logs and workspaces of a board, which the server also does by itself.
+icebath.plugins.kanban.v1.KanbanService/Repair web: Checks the database of a board. A board that cannot be opened says so here.
+icebath.plugins.projects.v1.ProjectService/Bind web: Ties a board to a project once, while both are set up.
+icebath.plugins.projects.v1.ProjectService/Label web: Names the role of a folder that a project has already. A new folder gets its role here.
+icebath.plugins.projects.v1.ProjectService/Repos web: Searches the disk for repositories to make projects of, which is setting up.
+icebath.plugins.projects.v1.ProjectService/Enter web: Moves a conversation into a project. A person in the terminal starts a conversation there, or moves the one they are in with /projects.
+icebath.plugins.projects.v1.ProjectService/Record Takes what a client found on its own disk, for a client on another computer that scans for the server. This client scans nothing.
+icebath.plugins.worktrees.v1.WorktreeService/List Audit sends the same worktrees with what each one holds.
+icebath.plugins.cron.v1.CronService/Suggestions The followed Watch sends the pending suggestions.
+icebath.plugins.webhooks.v1.WebhooksService/Deliveries The followed WatchDeliveries sends the same calls.
+icebath.trajectories.v1.TrajectoriesService/Job The followed RunnerService.WatchJobs carries the same message in Job.record.
+icebath.gateway.v1.GatewayService/List The followed Watch sends the same apps.
+icebath.peers.v1.PeersService/Runs The followed Watch sends the same runs.
+icebath.plugins.bots.v1.BotsService/Bot The followed Watch sends the bot with its newest messages.
+icebath.plugins.rooms.v1.RoomsService/Settings The followed Follow sends the settings with the state of the room.
+icebath.setup.v1.ChatAppsService/List The followed Watch sends the same list.
+icebath.plugins.skills.v1.SkillsService/Modified Each skill in List says whether the person changed it.
+icebath.plugins.skills.v1.SkillsService/Search web: Finding a skill in the registries is browsing a catalog. The terminal installs one by its name or address.
+icebath.plugins.skills.v1.SkillsService/Browse web: A catalog of thousands of skills to page through. No task waits on it.
+icebath.plugins.skills.v1.SkillsService/Inspect web: The preview of an entry of the catalog. The terminal shows what the scan says of a skill before it installs it.
+icebath.plugins.skills.v1.SkillsService/PublishTargets web: Publishing a skill is a form that depends on the registry. No task waits on it.
+icebath.plugins.skills.v1.SkillsService/Publish web: Publishing a skill is a form that depends on the registry. No task waits on it.
+icebath.plugins.skills.v1.SkillsService/Export web: Moves a set of skills to another installation as a file.
+icebath.plugins.skills.v1.SkillsService/Import web: Brings a set of skills from another installation as a file.
+icebath.plugins.skills.v1.SkillsService/Taps web: The repositories the catalog lists, which are set once.
+icebath.plugins.skills.v1.SkillsService/Tap web: The repositories the catalog lists, which are set once.
+icebath.plugins.skills.v1.SkillsService/Bundles web: Bundles are composed from a list of skills in a form. The conversation runs one by its slash command.
+icebath.plugins.skills.v1.SkillsService/SaveBundle web: Bundles are composed from a list of skills in a form.
+icebath.plugins.skills.v1.SkillsService/DeleteBundle web: Goes with the form that composes bundles.
+icebath.plugins.skills.v1.SkillsService/Revise web: Edits the operations of a waiting change as JSON. The terminal approves or rejects it, and its dialog leads to the browser.
+icebath.plugins.design.v1.DesignService/Status web: Describes the design packs with their engine and tallies. The settings of the page turn each pack on and off.
+icebath.plugins.curator.v1.CuratorService/Prune web: Archives many skills at once by age. The terminal archives and restores each one.
+icebath.plugins.curator.v1.CuratorService/Purge web: Deletes many archived skills at once by age, which no task waits on.
+icebath.plugins.curator.v1.CuratorService/Snapshots web: Backups of the whole skill folder. The terminal undoes a run and takes back single changes.
+icebath.plugins.curator.v1.CuratorService/SnapshotDiff web: Compares backups of the whole skill folder.
+icebath.plugins.curator.v1.CuratorService/RestoreSnapshot web: Restores a backup of the whole skill folder.
+icebath.plugins.curator.v1.CuratorService/RemoveSnapshot web: Deletes a backup of the whole skill folder.
+icebath.plugins.curator.v1.CuratorService/TakeSnapshot web: Takes a backup of the whole skill folder. Each run takes one by itself.
+icebath.extensions.v1.ExtensionService/Events Carries the data an extension sends to clients made for it, under names and with fields only that client knows. The lists they could change are followed.
+icebath.extensions.v1.ExtensionService/Presence web: Says of entries of the catalog whether their program is on the computer.
+icebath.extensions.v1.ExtensionService/Onboarding web: The entries of the catalog picked for new users.
+icebath.extensions.v1.ExtensionService/Validate web: Checks an extension or a pack for the person who writes it.
+icebath.extensions.v1.ExtensionService/SetProjectSetting web: A form for the settings of an extension of one project. The terminal shows their values.
+icebath.extensions.v1.ExtensionService/ShowPack web: A pack is a long review with values and answers for each of its parts.
+icebath.extensions.v1.ExtensionService/InstallPack web: A pack is a long review with values and answers for each of its parts.
+icebath.extensions.v1.ExtensionService/CancelPack web: Goes with the review of a pack.
+icebath.extensions.v1.ExtensionService/ExportPack web: Writes the profile's extensions into a pack for others.
+icebath.extensions.v1.ExtensionService/Packs web: Lists the packs. The terminal says of each extension which packs it is in.
+icebath.extensions.v1.ExtensionService/RemovePack web: Goes with the list of packs.
+icebath.extensions.v1.WidgetService/List The followed Watch sends the same list.
+icebath.plugins.pet.v1.PetService/Index web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Install web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Remove web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Rename web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Export web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Refetch web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Quote web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Hatch web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Hatches web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Follow web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Look web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Pick web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Another web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Keep web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Discard web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Resume web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.pet.v1.PetService/Thumb web: Getting, hatching and changing pets is a gallery of pictures. The terminal lists the installed ones and shows each in its widget.
+icebath.plugins.teamspipeline.v1.TeamsPipelineService/Job The followed Watch sends the same job, with its summary and where it was delivered.
+icebath.vault.v1.VaultService/Add web: Entering an account, a card or an address is a form with secrets. The terminal lists, unlocks, locks and removes.
+icebath.vault.v1.VaultService/Item web: Opens an item with its fields to edit them.
+icebath.vault.v1.VaultService/Change web: Edits the fields of an item, which is the form of the browser.
+icebath.vault.v1.VaultService/MoveKey web: Moves the vault key between the keychain and a file, which is set once.
+icebath.plugins.generate.v1.GenerateService/Generate web: Makes a picture for the person to look at in a gallery. The agent makes its own with its tool.
+icebath.plugins.generate.v1.GenerateService/Preview web: Shows a small picture of one in the gallery.
+icebath.botdesktop.v1.DesktopService/Status The followed Watch sends the same state.
+icebath.plugins.nemorelay.v1.NemoRelayService/Status The followed Watch sends the same state.
+icebath.plugins.hooks.v1.HooksService/AddWebhook web: Adding a webhook is a form with an address, a secret and its events. The terminal tests, removes and shows the ones there are.
+icebath.plugins.hooks.v1.HooksService/EditWebhook web: Edits the form a webhook was added with.
+icebath.plugins.nemorelay.v1.NemoRelayService/Plugins web: Reads the plugins file as text to edit it.
+icebath.plugins.nemorelay.v1.NemoRelayService/Save web: Edits the plugins file as text, with the checks of the runtime.
+icebath.plugins.mcp.v1.McpService/Catalog web: A catalog to browse. The terminal adds a server by its command or its address, and a row leads to the catalog.
+icebath.plugins.mcp.v1.McpService/GitInstall web: Installs an entry of the catalog from its source, with its setup steps.
+icebath.plugins.mcp.v1.McpService/Save web: Edits the settings of a server as JSON. The terminal changes how it is reached, its tools, its values and its key.
+icebath.plugins.mcp.v1.McpService/Check web: Checks the JSON of a server while it is edited.
+icebath.plugins.mcp.v1.McpService/ServeTools web: Lists the tools another program gets from icebath as an MCP server.
+icebath.plugins.mcp.v1.McpService/SaveBearer Saves a token and returns the headers for a program that writes the settings of the server itself. SaveKey saves the token and the settings together.
+icebath.sessions.v1.SessionService/Import Takes transcripts a program holds in memory. A person has files, which Restore and Adopt read.
+icebath.slash.v1.SlashService/Named For a client whose person types no commands. At the terminal the person types the command a text names.

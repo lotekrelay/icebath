@@ -2104,6 +2104,7 @@ export interface Subagent {
   filesRead: string[]
   filesWritten: string[]
   outputTail: SubagentOutput[]
+  /** When the subagent started, unset while it waits to start. */
   started: $.Time | null
   /** Live transcript stream path. */
   transcript: string
@@ -2329,6 +2330,7 @@ export interface LiveSubagent {
   goal: string
   delegationId: string
   model: string
+  /** When the subagent started, unset while it waits to start. */
   started: $.Time | null
   /** Execution status: "queued" or "running". */
   status: string
@@ -2880,6 +2882,7 @@ export interface RosterTask {
   goal: string
   /** Execution status: "queued" or "running". */
   status: string
+  /** When the subagent started, unset while it waits to start. */
   started: $.Time | null
 }
 export const RosterTask: $.Message<RosterTask>
@@ -3058,7 +3061,7 @@ export interface ChangesRequest {
   profile: string
   /**
    * Topics to send, such as "cron", "projects", "skills", "platforms", "pairing", "pet", "hatches", "webhooks", "webhook_deliveries",
-   * "languages" and "readiness". Empty sends every topic.
+   * "languages", "memory" and "readiness". Empty sends every topic.
    */
   topics: string[]
 }
@@ -3069,7 +3072,9 @@ export interface Change {
   /**
    * What changed: "cron", "projects", "skills", "platforms", "pairing", "pet", "hatches", "webhooks", "webhook_deliveries",
    * "languages" (the catalogs a client carries through LanguageService.Carry changed, the id is the client name), "readiness" (whether
-   * a new message of the profile can be answered changed: ChatResponse.ready, the id is empty), or another topic a feature raises.
+   * a new message of the profile can be answered changed: ChatResponse.ready, the id is empty), "memory" (the agent's notes changed, the
+   * ids are the note files that did, or a note change started or stopped waiting for approval, without ids. A note file another program
+   * edits raises nothing), or another topic a feature raises.
    */
   topic: string
   /** Profile the change belongs to, or empty when it is not tied to one profile. */

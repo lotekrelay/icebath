@@ -12,7 +12,7 @@ app/js/core/           signals, elements, router, keys, focus, storage
 app/js/link/           the only code that talks to the server. Import from link/link.js or from the file you need
 app/js/gen/            one function for each RPC. Never edit it: go generate ./internal/web
 app/js/ui/             shared components
-app/js/shell/          the window, the registry, going somewhere, the page's shape, the arrival, the message field
+app/js/shell/          the window, the registry, going somewhere, the page's shape, the arrival, the requests that wait
 app/js/settingsform/   the schema renderer: any sections of the server's settings, with every editor
 app/js/voice/          this browser's microphone and speaker, and the wake word
 app/js/settings/       the reference place. Copy its idioms
@@ -27,6 +27,11 @@ app/js/<place>/        yours
 4. Take the page IDs from `owners` in `coverage_test.go`. They are the terminal client's, so its links land on your page.
 5. `go test -tags goolm -run TestCoverage/<place> ./internal/web` lists the RPCs you still have to give a control. You are done when it
    passes. A line in `testdata/exclusions.txt` is only for a method that no person would use, or that a stream you follow delivers.
+
+Styles of your own go into `app/css/<place>.css`, linked in `app/index.html` after `parts.css`. Every rule in it stands in
+`@scope ([data-place='<place>']) { ... }`, so two places may use the same class name for different things. A page and every overlay opened from it
+carry `data-place`. What a place draws for another one names its own: `h('div.account', { data: { place: 'models' } }, ...)` for a part of a page, and
+`dialog(title, view, { place: 'models' })` for a dialog.
 
 ```js
 import { mcpPage } from './mcp.js'
@@ -71,6 +76,12 @@ choose(() => tab.value, (now) => (now === 'a' ? partA() : partB()))
 
 Elements are made once and then change in place, so a field keeps its focus and its caret. Read a signal inside a function, or it is read once.
 Never write a color, a size or `innerHTML`. The content security policy refuses inline scripts, `data:` addresses and other origins.
+
+## Another profile
+
+When the window moves to another profile every page is made anew, so what your page holds in signals never needs clearing. The address loses its item too,
+unless the page says `everywhere: true`: its items are the same in every profile. What has to outlive that, such as a draft, is kept with
+`draft` of `core/store.js` under a name with the profile in it.
 
 ## Calling the server
 
@@ -171,10 +182,15 @@ dialog('New profile', (close) => h('div.confirm', form({ action: add, submit: 'C
 ```
 
 `layout({ side, main, info, head })`: without `side` the column lists the place's pages. `[data-focus]` is where the focus lands on arrival, once.
+The first one on the page counts, and it is waited for. With `focus: true` an empty `browse` gives the focus to its empty state: to the button
+with `{ focus: true }`, else to the first control. A part that is still being read has no `[data-focus]` yet, so on a page with another one
+further down put one around its loading lines: `show(list, view, { loading: () => h('div', { 'data-focus': true }, skeleton()) })`.
 `markdown(text, { live, open })` of `ui/markdown.js` draws text of the agent or of somebody else: its links never leave by themselves, HTML shows as
 text and hidden characters show. `codeLines(text, language)` of `ui/highlight.js` colors code.
 `table`, `tabs`, `segments`, `select`, `toggle`, `search`, `chart`, `diff`, `code`, `kv`, `facts`, `meter`, `menu` and `overlay` are in `ui/`.
-A list the arrows move in has `data-rows` on it and `data-row` with `tabindex: -1` on each row.
+A list the arrows move in has `data-rows` on it and `data-row` with `tabindex: -1` on each row. A button in a row of a `table` is for the pointer:
+give it `{ inRow: true }`, and give the row a command with a key, or `open` for Enter, that does the same. On a phone the small buttons of `pageHead`
+go into its menu Actions by themselves.
 
 ## Settings on your page
 
@@ -199,9 +215,11 @@ feature manages with calls of its own (`Setting.custom`) gets its editor from `P
 ## Conversations
 
 `show(profile, id)` of `link/link.js` follows a conversation the page shows, and `session.listen({ event, restart })` hears it from its start.
-However many parts show one, there is one stream. `writing(id).can` is true, false, or undefined until the server said, and `composer` of
-`shell/composer.js` follows it. A browser opened from a terminal writes beside it, and the terminal keeps the conversation's life: when
-`writing(id).holder` is `'launcher'`, do not offer to end, close, renew or delete it. `waiting` is everything that waits for the person, and
+However many parts show one, there is one stream. `writing(id).can` is true, false, or undefined until the server said, by the
+server's word alone. A browser opened from a terminal writes beside it, and the terminal keeps the conversation's life: when
+`writing(id).holder` is `'launcher'`, do not offer to end, close, renew or delete it. No window writes in a conversation of a chat app, a schedule
+or a subagent, and none holds it. The one message field of the client is that of the Chat place (`chat/compose`). Another place puts text into it
+with `openChat({ session, text })` of `shell/nav.js`. `waiting` is everything that waits for the person, and
 `requestCard` draws one: draw it anew when `meaningOf(request)` changes, because
 what a person saw of a request counts for what it asked then. What lets something happen works once all of it was on screen (`judged` of `ui/seen.js`). `onWake(f)` of `voice/wake.js` sets what the wake word does. Until a place sets it, a conversation opens.
 

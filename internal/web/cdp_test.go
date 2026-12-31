@@ -594,7 +594,7 @@ func (p *tab) Shot(name string) {
 	}
 }
 
-var errGivesAway = errors.New("the page shows the real name of this computer")
+var errGivesAway = errors.New("the page shows a real name of this computer or its account")
 
 // picture writes what the page shows into a folder, unless that would show the real name of this computer.
 func (p *tab) picture(dir, name string) error {
@@ -607,6 +607,7 @@ func (p *tab) picture(dir, name string) error {
 	if givesAway(text) {
 		return errGivesAway
 	}
+	defer p.cover()()
 	var shot struct{ Data string }
 	if err := p.b.call(p.session, "Page.captureScreenshot", map[string]any{"format": "png"}, &shot); err != nil {
 		return err

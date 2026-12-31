@@ -1,0 +1,46 @@
+/* The Safety place, from the parts of the design system. */
+@scope ([data-place='safety']) {
+.safety { flex: 1; min-height: 0; display: flex; flex-direction: column; } .tabbed { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.tabbody > .modes, .tabbody > .setform, .tabbody > .tabbed { height: 100%; } .safety .tabbed > .outcome { flex: none; padding: 9px 24px; border-bottom: 1px solid var(--line); }
+
+/* the emergency stop, under every head */
+.stopline { flex: none; border-bottom: 1px solid var(--line); } .stop-in { min-height: 42px; padding: 0 24px; }
+.stopline .note { padding: 9px 24px 9px 0; } .stopline .note + .note { border-top: 1px solid var(--line); } .stopline .note > .cut { margin-right: 9px; } .stopline .note .row { gap: 12px; } .stopline .note .row > .row { flex: none; gap: 8px; } .stopline strong { font-weight: 600; color: var(--text); }
+.stopline details { margin-top: 4px; } .stopline details .kv { padding: 6px 0 10px; font-family: var(--mono); } .stopline details[open] { max-height: 38vh; overflow: auto; }
+.holds { display: grid; gap: 7px; } .holds li { display: grid; grid-template-columns: 190px auto minmax(0, 1fr); gap: 0 12px; align-items: baseline; font-size: var(--t-12); } .holds b { font-weight: 500; color: var(--text); font-family: var(--mono); } .holds .help { grid-column: 3; }
+
+/* what waits */
+.waits { padding: 18px 24px 24px; display: grid; gap: 18px; max-width: 908px; } .waits > .empty { padding: 22px 0; }
+.wait-of { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0 0 16px; } .wait-of b { font-weight: 500; color: var(--text-2); font-family: var(--mono); font-size: var(--t-12); }
+
+/* who asks */
+.modes { display: flex; flex-direction: column; } .modes .split > .d { overflow: hidden; }
+.modelist button { grid-template-columns: 14px 128px minmax(0, 1fr); min-height: 38px; } .modelist b { font-weight: 500; } .modelist .below { color: var(--warn); }
+.safety .srv .st { justify-self: end; } .modes .srv > .muted:last-child { justify-self: end; } .safety .stack .label { margin-bottom: 7px; }
+
+/* the rules */
+.tester { padding: 16px 24px 14px; border-top: 0; } .tester > .row { align-items: stretch; gap: 16px; } .tester .in { height: 36px; font-size: 14px; } .tester .skel { max-width: 300px; }
+.verdict { display: grid; gap: 4px; padding: 12px 0 2px 19px; } .verdict .st { font-weight: 500; white-space: normal; } .verdict .help { overflow-wrap: anywhere; }
+.set-h .outcome { padding: 0; }
+.rule { overflow-wrap: anywhere; display: block; padding: 7px 0; } .rowacts { justify-content: flex-end; gap: 0; } .rowacts .icon[disabled] { visibility: hidden; }
+.kinds { max-height: 264px; overflow: auto; margin-top: 10px; } .kinds button { grid-template-columns: 14px minmax(0, 1fr) minmax(0, 1fr); } .kinds b { font-weight: 500; } .kinds button[disabled] { opacity: .6; cursor: default; } .kinds .none { padding: 10px; }
+.example { display: block; font-size: 11.5px; color: var(--text-2); overflow-wrap: anywhere; padding-top: 2px; }
+
+/* the record */
+.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .clamped { padding: 7px 0; } .whole { max-height: 46vh; overflow: auto; flex: none; }
+
+@media (max-width: 700px) {
+  .stop-in { padding: 0 14px; min-height: 48px; } .stopline .note { padding-right: 14px; } .stopline .note .apart { flex-direction: column; align-items: flex-start; } .holds li { grid-template-columns: minmax(0, 1fr) auto; } .holds .help { grid-column: 1 / -1; }
+  .waits { padding: 14px; } .wait-of { padding-left: 0; } .tester { padding: 14px; } .modelist button { grid-template-columns: 14px minmax(0, 1fr); padding: 8px 10px; } .modelist .help { grid-column: 2; }
+  .modes .split > .d { overflow: auto; } .rowacts { flex-wrap: nowrap; } .safety .tabs { padding: 0 14px; overflow-x: auto; scrollbar-width: none; } .safety .tabs button { flex: none; }
+}
+
+/* where commands run, the check, the proxy and the stores */
+.check-line { display: grid; gap: 4px; justify-items: start; } .check-line .fix { color: var(--text-2); } .lines { max-height: 260px; }
+.short { width: 120px; } .todo { display: grid; gap: 10px; } .todo b { font-weight: 500; } .reportline { padding: 9px 24px; border-bottom: 1px solid var(--line); } .reportline b { font-weight: 500; color: var(--text-2); }
+.checks { flex: none; border-top: 1px solid var(--line); padding: 6px 24px; } .checklist { max-height: 34vh; overflow: auto; columns: 2; column-gap: 32px; } .checklist .line { break-inside: avoid; }
+.steps-said { background: var(--well); border: 1px solid var(--line); padding: 10px 14px; display: grid; gap: 5px; font: 400 var(--t-13)/1.5 var(--sans); } .steps-said p { display: flex; gap: 9px; align-items: baseline; overflow-wrap: anywhere; } .steps-said p.help { padding-left: 17px; }
+.proxylog { margin-top: 10px; } .proxylog > div { grid-template-columns: 86px minmax(0, 1fr); } .proxylog span { overflow-wrap: anywhere; font-size: 11.5px; }
+.orderlist { list-style: decimal; padding-left: 22px; font-size: var(--t-12); } .safety .dh ~ .note { margin: 0 24px 12px; } .safety .stack .grid td:first-child, .safety .stack .grid th:first-child { padding-left: 0; } .safety .stack b { font-weight: 500; }
+@media (max-width: 700px) { .checklist { columns: 1; } .checks, .reportline { padding: 8px 14px; } .safety .dh .row.apart { flex-wrap: wrap; } }
+}

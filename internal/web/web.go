@@ -18,7 +18,7 @@ import (
 
 // The declaration files in js/gen are for editors and checkers, so they stay out.
 //
-//go:embed app/index.html app/css app/fonts app/img app/js/*.js app/js/core app/js/link app/js/gen/*.js app/js/ui app/js/shell app/js/settings app/js/settingsform app/js/voice
+//go:embed app/index.html app/css app/fonts app/img app/js/*.js app/js/core app/js/link app/js/gen/*.js app/js/ui app/js/shell app/js/settingsform app/js/voice app/js/automations app/js/chat app/js/messaging app/js/models app/js/safety app/js/settings app/js/system app/js/tasks app/js/toolbox
 var bundle embed.FS
 
 // Files returns the client's files with index.html at the root. The page names the version of the program they are compiled into, which the

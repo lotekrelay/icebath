@@ -247,7 +247,7 @@ export interface Approval {
   reason: string
   /** Prompt title. */
   title: string
-  /** Accepted choices for Approve. */
+  /** Accepted choices for Approve. offered holds the same ones with words to show. */
   choices: string[]
   /** Request time. */
   asked: $.Time | null
@@ -255,8 +255,21 @@ export interface Approval {
   deadline: $.Time | null
   /** Given choice the reply has not picked up yet, empty while the prompt waits. */
   choice: string
+  /** The choices in the order a client offers them. */
+  offered: ApprovalChoice[]
 }
 export const Approval: $.Message<Approval>
+
+/** One choice of an approval prompt in a room. */
+export interface ApprovalChoice {
+  /** Value Approve takes, as in Approval.choices. */
+  value: string
+  /** Words for the control, such as "Allow once", in the language of the request. */
+  label: string
+  /** What the choice does, in one sentence and in the language of the request. */
+  about: string
+}
+export const ApprovalChoice: $.Message<ApprovalChoice>
 
 /** Deferred reply, reply with an unknown outcome, or stalled room preparation waiting for the user. */
 export interface Pending {

@@ -403,6 +403,8 @@ export const Target = message('icebath.plugins.mcp.v1.Target', () => [
   ['resolved', 'bool', '', 12],
   ['launch', 'message', 'maybe', 13, Launch],
   ['phase', 'string', '', 17],
+  ['redirect', 'string', '', 18],
+  ['relay', 'bool', '', 19],
 ])
 
 export const Display = message('icebath.plugins.mcp.v1.Display', () => [

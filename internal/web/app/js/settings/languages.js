@@ -37,12 +37,13 @@ export function languagesPage(visit) {
       settingsForm({ visit }),
       table({
         label: 'Languages', items: () => now().languages, key: (l) => l.id,
+        commands: (l) => (l.said < l.texts ? [{ title: 'Write the missing texts', key: 'w', group: 'On a language', run: () => { missing.run(l.id) } }] : []),
         columns: [
           { title: 'Language', class: 'name', width: '220px', cell: (l) => [() => l().endonym || l().english, () => (l().id === spoken.value?.id ? [' ', tag('speaking', { ice: true })] : null)] },
           { title: 'In English', width: '180px', wide: true, cell: (l) => () => l().english },
           { title: 'Translated', width: '260px', cell: (l) => h('div.row', meter(() => [l().texts ? l().said / l().texts : 0], () => `${l().said} of ${l().texts} texts`, { small: true }), h('span.num', () => (l().texts ? `${Math.floor((l().said / l().texts) * 100)}%` : ''))) },
           { title: 'From', class: 'desc', wide: true, cell: (l) => () => l().sources.join(', ') },
-          { title: '', right: true, cell: (l) => () => (l().said < l().texts ? button({ title: 'Write the missing texts', run: () => { missing.run(l().id) } }, { small: true, kind: 'ghost', action: missing }) : null) },
+          { title: '', right: true, cell: (l) => () => (l().said < l().texts ? button({ title: 'Write the missing texts', key: 'w', run: () => { missing.run(l().id) } }, { small: true, kind: 'ghost', action: missing, register: false, inRow: true }) : null) },
         ],
       })], { what: 'The languages' })),
   })

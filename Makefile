@@ -1,4 +1,4 @@
-.PHONY: test build dev notices release setup
+.PHONY: test build dev release
 
 GOTAGS ?= goolm
 GOBUILD ?= -trimpath -ldflags "-s -w"
@@ -24,11 +24,5 @@ dev:
 	GOMEMLIMIT=$(GOMEMLIMIT) GOTMPDIR="$$d" go build -tags "$(GOTAGS)" -o "$$d/icebath" ./cmd/icebath && \
 	{ trap - INT TERM HUP; GOMEMLIMIT=$(GOMEMLIMIT) "$$d/icebath"; }
 
-notices:
-	$(call go,run ./internal/notices)
-
 release:
 	bash scripts/release/pushReleaseTag.sh $(RELEASE_FLAGS)
-
-setup:
-	bash scripts/release/setup.sh

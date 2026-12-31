@@ -164,31 +164,30 @@ runs until it is stopped, by a termination signal, by `/service stop` from a cli
 
 ### The terminal client
 
-Type a message to start a session with the agent in the folder you started the program in. `/` completes slash commands, and `@`
-attaches a file or a folder. You can also drag a file onto the terminal to attach it, and a pasted link to a pull request or an issue
-shows a preview. The agent's requests appear above the message field: approvals, questions, passwords for sudo, codes for a browser,
-values that a skill needs and connections to MCP servers.
+The window has nine places: Chat, Tasks, Automations, Messaging, Toolbox, Models, Safety, System and Settings. A place has pages, and
+a page shows the server's own data with a control for each thing the server can do there. Ctrl+O lists the places, and Ctrl+K
+searches the pages, the slash commands, the settings and your chats.
 
-Every part of the server has a view: sessions and their storage, settings, profiles, providers and models, scheduled jobs, runs,
-hooks and webhooks, the task board, chat apps, bots and rooms, skills, MCP servers, extensions and their widgets, voice, memory,
-backups, updates, the doctor, the logs and more. You can open a view from the Ctrl+K list or with the slash command that manages the
-same part. Views show the server's data as tables, forms and live logs. The view "All server calls" lists every
-server call, including calls without a place in another view.
+In Chat, type a message to start a session with the agent in the folder you started the program in. `/` completes slash commands, and
+`@` completes a file or a folder to attach. The agent's requests appear with the conversation: approvals, questions and connections to
+MCP servers.
+
+The same program brings the web client, which has every page of the terminal client under the same name. It is off until you turn it
+on or open it. Alt+K opens the page you are on in your browser, with the conversation and the draft you have there.
 
 | Key | Action |
 | --- | --- |
-| Ctrl+K | Lists every view, every slash command and the open view's actions |
-| Ctrl+R | Shows earlier sessions |
-| Ctrl+N | Starts a new session |
-| Ctrl+L | Returns to the chat from any view |
-| Esc | Closes a dialog, or goes back from a view |
-| Ctrl+C | Stops the reply, or clears the message field. Press it twice to quit |
-| Ctrl+Q | Quits. It asks first when a session is still working |
-| ? | Shows the available keys |
-
-Work that takes a while, such as an install or a backup, runs as a task with a log, and keeps running while its log is closed. The
-view "This window" has the settings that belong to the program and not to a server: its server connection, whether its new sessions
-start with approvals off, and whether agents on another computer's server may use this computer.
+| Ctrl+O | Lists the places |
+| Ctrl+K | Searches pages, slash commands, settings and chats |
+| Alt+K | Opens the page you are on in the browser |
+| Alt+R | Shows the requests that wait for you |
+| Alt+N | Shows the notices |
+| Alt+P | Changes the profile or the server |
+| Alt+T | Switches between dark and light |
+| Esc | Closes what is open, or goes back |
+| Ctrl+C | Stops what is running. Quits when nothing is |
+| Ctrl+Q | Quits |
+| ? | Shows the keys of the page |
 
 - **Settings folder.** The server serves the folder that `ICEBATH_HOME` names. Without it, the server serves the `icebath` folder in your
   user config folder: `$XDG_CONFIG_HOME/icebath` or `~/.config/icebath` on Linux, `~/Library/Application Support/icebath` on macOS,

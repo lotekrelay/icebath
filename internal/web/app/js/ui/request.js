@@ -7,7 +7,7 @@
 
 import { each, h } from '../core/dom.js'
 import { typesIn } from '../core/focus.js'
-import { SHOWN, layer, useCommands } from '../core/keys.js'
+import { LAYER, layer, useCommands } from '../core/keys.js'
 import { clock } from '../core/settled.js'
 import { computed, effect, inject, onCleanup, root, signal, untrack } from '../core/signal.js'
 import { AgentService, ApprovalScope, RemedyKind } from '../gen/plugins_agent.js'
@@ -17,6 +17,9 @@ import { SkillsService } from '../gen/plugins_skills.js'
 import { ProviderService } from '../gen/provider.js'
 import { SudoService } from '../gen/terminal.js'
 import { act } from '../link/act.js'
+import { want } from '../link/desk.js'
+import { here } from '../link/here.js'
+import { SURFACE } from '../link/host.js'
 import { did, partly } from '../link/outcome.js'
 import { waiting } from '../link/queue.js'
 import { counts, diff, diffLines } from './diff.js'
@@ -29,7 +32,7 @@ import { judged } from './seen.js'
 /** @typedef {import('../link/queue.js').Request} Request */
 /** @typedef {import('../link/act.js').Action<any, any>} Action */
 /** @typedef {import('./seen.js').Judged} Judged */
-/** @typedef {{ open: (href: string) => void, say: (line: string) => void, page: (target: string, argument: string) => void, shown?: () => boolean, reads?: string, layer?: number }} Ways What a card
+/** @typedef {{ open: (href: string) => void, page: (target: string, argument: string) => void, shown?: () => boolean, reads?: string, layer?: number }} Ways What a card
  *   does outside itself. shown says whether its keys work now, reads names the key that reads on in what it asks about, and layer is that of the dialog it is in. */
 /**
  * An answer. allows says that it lets something happen, so it waits until all of what this is was on screen.
@@ -57,7 +60,7 @@ export function titleOf(r) {
     case 'code': return `A code for ${r.item.site}`
     case 'sudo': return r.item.again ? 'That password was wrong' : 'Your computer password'
     case 'secret': return `${r.item.skill} needs ${r.item.variable}`
-    case 'connection': return r.item.action || 'Connect these?'
+    case 'connection': return r.item.display ? 'The agent offers to connect a server' : 'Connect for the agent'
   }
 }
 
@@ -134,10 +137,10 @@ root(() => effect(() => { front.value; untrack(() => turned.begin()) }))
 
 /** @typedef {ReturnType<typeof gate>} Gate */
 
-/** Says when a card takes an answer. @param {Ways} ways */
-function gate({ shown = () => true, layer: dialog }) {
-  // A card may be drawn anew while something else is open over it, so the layer that is open is not always its own.
-  const own = dialog ?? (inject(SHOWN) ? 0 : layer.peek())
+/** Says when a card takes an answer. A card that is no request, such as one with the ways out of a failure, stands behind the same gate.
+ * @param {Pick<Ways, 'shown' | 'layer'>} ways */
+export function gate({ shown = () => true, layer: dialog }) {
+  const own = dialog ?? inject(LAYER) ?? 0
   const sight = signal(/** @type {number | null} */ (null)), within = signal(false), fresh = signal(true), missed = signal(false)
   /** @type {Card | null} */
   let card = null
@@ -167,6 +170,8 @@ function gate({ shown = () => true, layer: dialog }) {
       if (!sight.peek()) { card?.el.scrollIntoView({ block: 'nearest' }); turned.begin(); return false }
       return untrack(() => !came.on && !turned.on) && performance.now() - typed >= TYPING
     },
+    /** The answers of the card mean something else from now on, such as when one of them went, so none counts for a moment. */
+    moved: () => came.begin(),
     /** Puts the card among those on the page. @param {HTMLElement} el */
     stands(el) {
       const me = card = { el, layer: own, shown, sight, within }
@@ -229,7 +234,7 @@ function free(b) { b.dataset.free = ''; return b }
 
 /** What a button of a card says, with its key while the card has the keys. The room for the key stays, so nothing moves when another card gets them.
  * @param {string} title @param {string | undefined} key @param {() => boolean} works */
-const named = (title, key, works) => [title, key ? h('span.has-key', { class: () => (works() ? '' : 'off') }, kbd(key)) : null]
+export const named = (title, key, works) => [title, key ? h('span.has-key', { class: () => (works() ? '' : 'off') }, kbd(key)) : null]
 
 /**
  * The card of one request. It is made for what the request asks now: see meaningOf. What takes text in it, or the button that opens that, carries
@@ -268,7 +273,7 @@ function body(r, now, ways, still) {
       act('Send the password', (password) => SudoService.Answer({ id: r.item.id, profile: r.profile, password }), (a) => (a.gone ? partly(LATE) : did())))
     case 'secret': return value(r, ways, still, { label: r.item.variable, what: [`The skill ${r.item.skill} gets it as ${r.item.variable}.`, r.item.prompt, r.item.requiredFor, r.item.help], yes: 'Save it', no: 'Skip' },
       act('Save the value', (text) => SkillsService.AnswerSecret({ scope: { profile: r.profile }, id: r.item.id, value: text }), (a) => (a.gone ? partly(LATE) : did())))
-    case 'connection': return connection(r.item, () => (now.value.kind === 'connection' ? now.value.item : r.item), ways, still)
+    case 'connection': return connection(r.profile, r.item, () => (now.value.kind === 'connection' ? now.value.item : r.item), ways, still)
   }
 }
 
@@ -472,9 +477,18 @@ function account(r, item, ways, still) {
       case RemedyKind.ROTATE_SESSION: return void set.run({ provider: m.provider, onExhausted: 'rotate' })
       case RemedyKind.ROTATE_ALWAYS: return void always.run(m.provider).then((o) => { if (o.tone !== 'bad') wait.run(m.provider, true) })
     }
-    if (m.line) ways.say(m.line)
+    // The sheet signs in for the profile it is given, and the message goes again once the account works.
+    if ((m.kind === RemedyKind.SIGN_IN || m.kind === RemedyKind.ADD_ACCOUNT) && r.profile === here.profile.peek()) {
+      return void want('signin', item.words, { provider: m.provider, account: m.account, profile: r.profile }).then((settled) => { if (settled) wait.run(m.provider, true) })
+    }
+    if (m.line) line.run(m.line)
     else ways.page('providers', m.provider)
   }
+  // The line runs in the conversation that ran into it, whatever is typed there, and what it opens is opened here.
+  const line = act('Run the command', (/** @type {string} */ text) => AgentService.Command({ ...at, line: text, surface: SURFACE, notify: true }), (a) => {
+    if (a.uiAction) ways.page(a.uiAction.target, a.uiAction.argument)
+    return a.outcome === 'ran' ? did(a.uiAction ? '' : a.output) : partly(a.output)
+  })
   const press = (/** @type {import('../gen/plugins_agent.js').Remedy} */ m) => (/** @type {Event | undefined} */ e = undefined) => { if (still.takes(e)) run(m) }
   const keyOf = (/** @type {number} */ i) => (i < 9 ? String(i + 1) : undefined)
   const group = 'The open request'
@@ -486,9 +500,9 @@ function account(r, item, ways, still) {
  * @type {Map<string, import('../core/signal.js').Signal<string>>} */
 const kept = new Map()
 
-/** @param {import('../gen/plugins_mcp.js').Operation} item What stays the same while the request goes on. @param {() => import('../gen/plugins_mcp.js').Operation} now @param {Ways} ways @param {Gate} still */
-function connection(item, now, ways, still) {
-  const at = { id: item.id, session: item.session }
+/** @param {string} profile @param {import('../gen/plugins_mcp.js').Operation} item What stays the same while the request goes on. @param {() => import('../gen/plugins_mcp.js').Operation} now @param {Ways} ways @param {Gate} still */
+function connection(profile, item, now, ways, still) {
+  const at = { id: item.id, session: item.session, profile }
   const respond = act('Answer the request', (/** @type {any} */ answer) => McpService.Respond({ ...at, ...answer }), (a) => {
     if (a.settled) for (const key of kept.keys()) if (key.startsWith(`${item.id} `)) kept.delete(key)
     return did()
@@ -532,7 +546,7 @@ function connection(item, now, ways, still) {
   made = true
   const said = signal('')
   return h('div.question', rows,
-    item.display ? [h('p.prose', 'The agent offers to connect these. Choose one, or say what you want instead.'), h('div.row.acts', item.display.suggested.map((name) => button({ title: name, run: () => { ways.page('mcp', name) } }))),
+    item.display ? [h('p.prose', 'The agent offers to connect these. Choose one, or say what you want instead.'), h('div.row.acts', item.display.suggested.map((name) => button({ title: name, run: () => { if (still.takes()) respond.run({ said: `Connect ${name}` }) } }, { action: respond }))),
       h('form', { onsubmit: (/** @type {Event} */ e) => { e.preventDefault(); if (still.takes()) respond.run({ said: said.peek() }) } }, input({ label: 'In your own words', value: said }))] : null,
     h('div.acts', outcome(respond), outcome(again), h('span.grow'), none(still, respond, 'Go on without the rest', () => { respond.run({ settle: true }) })))
 }

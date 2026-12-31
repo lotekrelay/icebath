@@ -13,9 +13,12 @@ import { layout, pageHead } from '../shell/layout.js'
 import { settingsForm } from '../settingsform/form.js'
 import { managedValue } from '../settingsform/managed.js'
 import { chart } from '../ui/chart.js'
-import { input, tabs } from '../ui/fields.js'
+import { form, input, tabs } from '../ui/fields.js'
 import { browse, table } from '../ui/list.js'
 import { button, outcome, show } from '../ui/parts.js'
+import { dialog } from '../ui/overlay.js'
+import { cardsPage } from './cards.js'
+import { emptyPages } from './empty.js'
 import { everywhere, keyPages } from './keys.js'
 
 const plain = (title) => () => layout({ head: pageHead({ title }), main: h('p.help.pad', `${title} is here.`) })
@@ -59,13 +62,31 @@ const modelEditor = (given) => {
 
 /** A table with a row the address chooses. */
 function rowsPage(visit) {
-  const all = Array.from({ length: 300 }, (_, i) => ({ id: `row-${i}`, title: `Row ${i}` }))
-  return layout({ head: pageHead({ title: 'Rows' }), main: h('div.scroll', table({ label: 'Rows', items: () => all, key: (r) => r.id, selected: () => visit.item.value, columns: [{ title: 'Name', cell: (r) => () => r().title }] })) })
+  const all = signal(Array.from({ length: 300 }, (_, i) => ({ id: `row-${i}`, title: `Row ${i}` })))
+  return layout({ head: pageHead({ title: 'Rows', actions: button({ title: 'Add above', run: () => all.update((now) => [{ id: `new-${now.length}`, title: 'A new row' }, ...now]) }) }), main: h('div.scroll', table({ label: 'Rows', items: () => all.value, key: (r) => r.id, selected: () => visit.item.value,
+    columns: [{ title: 'Name', cell: (r) => () => r().title }, { title: '', cell: () => button({ title: 'Open it', run: () => {} }, { small: true }) }] })) })
+}
+
+/** A list that other items come to: one above the first after a moment, and one a dialog makes, which the list has at once or only later. */
+function coming(visit) {
+  const items = signal(['Ash', 'Birch', 'Cedar'].map((title) => ({ id: title.toLowerCase(), title }))), took = signal(''), name = signal('')
+  const add = (title) => items.update((all) => [{ id: title.toLowerCase(), title }, ...all])
+  const make = act('Plant it', () => ProfileService.List({}), () => did())
+  const ask = (wait) => dialog('A new tree', (close) => form({ action: make, submit: 'Plant it', cancel: close, run: async () => {
+    if ((await make.run()).tone === 'bad') return
+    const title = name.peek()
+    if (wait) setTimeout(() => add(title), wait); else add(title)
+    visit.go(title.toLowerCase())
+    close()
+  } }, input({ label: 'Name', value: name, focus: true }), input({ label: 'Note', value: signal('') })))
+  return layout({ head: pageHead({ title: 'Coming', actions: [button({ title: 'Refresh', key: 'f', run: () => { took.value = 'Refreshed' } }, { small: true }), button({ title: 'Bring in', run: () => { took.value = 'Brought in' } }, { small: true })] }), main: [h('p.pad', { id: 'took' }, took), browse({ label: 'Trees', items: () => items.value, key: (i) => i.id, chosen: visit.item, focus: true, row: (i) => h('b', () => i().title), detail: (i) => h('h2', () => i().title),
+    commands: (i) => [{ title: 'Water it', run: () => { took.value = `Watered ${i.title}` } }, { title: 'Fell it', key: 'x', run: () => { took.value = `Felled ${i.title}` } }, { title: 'One comes', key: 'c', run: () => { setTimeout(() => add('Alder'), 300) } },
+      { title: 'Take it away', key: 'd', run: () => { items.update((all) => all.filter((x) => x.id !== i.id)) } }, { title: 'New', key: 'n', run: () => ask(0) }, { title: 'New, later', key: 'm', run: () => ask(900) }] })] })
 }
 
 export const others = [
   { id: 'tasks', title: 'Tasks', letter: 't', count: () => ({ n: 3 }), pages: [{ id: 'board', title: 'Tasks', targets: ['kanban'], view: plain('The board') }] },
-  { id: 'automations', title: 'Automations', letter: 'a', commands: everywhere, pages: [{ id: 'runs', title: 'Runs', view: probes }, { id: 'parts', title: 'Parts', view: strip }, { id: 'rows', title: 'Rows', view: rowsPage }, ...keyPages] },
+  { id: 'automations', title: 'Automations', letter: 'a', commands: everywhere, pages: [{ id: 'runs', title: 'Runs', view: probes }, { id: 'parts', title: 'Parts', view: strip }, { id: 'rows', title: 'Rows', view: rowsPage }, ...keyPages, ...emptyPages, { id: 'coming', title: 'Coming', view: coming }, cardsPage] },
   { id: 'messaging', title: 'Messaging', letter: 'g', count: () => ({ n: 1, need: true }), pages: [{ id: 'chat-apps', title: 'Chat apps', targets: ['chatapps'], view: plain('Chat apps') }, owner('access', 'Who may write', ['gateway.access'])] },
   { id: 'toolbox', title: 'Toolbox', letter: 'b', pages: [{ id: 'tools', title: 'Tools', view: lists }, owner('mcp', 'MCP servers', ['tools.mcp', 'auxiliary.mcp'], { services: ['icebath.plugins.mcp.v1.McpService'] }),
     owner('all-tools', 'Tools and their limits', ['tools', 'auxiliary.vision', 'auxiliary.video']), owner('skills', 'Skills', ['skills', 'curator', 'auxiliary.curator']),
@@ -73,7 +94,7 @@ export const others = [
     owner('browser', 'Browser', ['browser', 'vault', 'auxiliary.camofox_vision']), owner('desktop', 'Desktop', ['bot_desktop', 'tools.computer_use']), owner('lsp', 'Language servers', ['tools.lsp']),
     owner('web', 'Web search', ['web', 'tools.web', 'tools.x_search']), owner('images', 'Images', ['image_gen', 'video_gen']),
     owner('meetings', 'Meetings', ['meet', 'teams_pipeline', 'msgraph', 'auxiliary.meeting_summary', 'auxiliary.teams_meeting_summary']), owner('spotify', 'Spotify', ['tools.spotify']), owner('hooks', 'Hooks', ['hooks', 'nemo_relay']),
-    owner('steering', 'Steering', ['sessions', 'media', 'projects', 'tools.checkpoints', 'context', 'prompt_cache', 'references', 'agent.busy_input_mode', 'tools.terminal.line_shell']), owner('checks', 'Checks', ['tools.verify', 'tools.worktrees'])] },
+    owner('checks', 'Checks', ['projects', 'tools.verify', 'tools.worktrees'])] },
   { id: 'models', title: 'Models', letter: 'm', editors: { model: modelEditor }, pages: [{ id: 'providers', title: 'Providers', services: ['icebath.provider.v1.ProviderService'], areas: ['providers', 'models', 'credentials', 'tokenizers', 'codex_app', 'agent.provider', 'agent.model', 'agent.fallback_providers'],
     view: (visit) => layout({ head: pageHead({ title: 'Providers' }), main: [h('p.help.pad', 'The providers is here.'), settingsForm({ visit })] }) },
   owner('local-models', 'On this computer', ['llamacpp']), owner('relay', 'Share with other apps', ['relay', 'signin_proxy']), { id: 'usage', title: 'Usage and cost', targets: ['insights'], view: usage }] },

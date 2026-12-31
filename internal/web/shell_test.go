@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	icebath "github.com/lotekrelay/icebath-server/v2"
 	configv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1/configv1connect"
@@ -22,7 +23,7 @@ import (
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/webapp/v1/webappv1connect"
 )
 
-// field is the message field of the fixture's conversation.
+// field is the message field of the conversation.
 const field = `document.querySelector('.page:not([hidden]) textarea[aria-label=Message]')`
 
 // begin sends a message from the terminal, in a new conversation or in the one given, and returns its session.
@@ -100,7 +101,7 @@ func TestArrival(t *testing.T) {
 	})
 	// A request of the terminal's work is answered from here.
 	begin(r, "Please clean up.", session)
-	r.See("1 waiting")
+	r.raised()
 	r.Press("Alt+R")
 	r.See("rm -rf ./captures")
 	// A card that came takes no answer for a moment.
@@ -170,6 +171,121 @@ func TestTerminalGoes(t *testing.T) {
 	r.Gone("The terminal that opened this page has closed.")
 }
 
+// standing reads who holds a conversation, as the server tells the window behind conn.
+func standing(r *rig, conn *connect.Client, session string) (found, mine, shared bool, holder string) {
+	r.t.Helper()
+	for _, s := range ask(r, agentv1connect.NewAgentServiceClient(conn).Live, &agentv1.LiveRequest{}).GetSessions() {
+		if s.GetSessionId() == session {
+			return true, s.GetMine(), s.GetShared(), s.GetHolder()
+		}
+	}
+	return false, false, false, ""
+}
+
+// TestBrowserHoldsAfterRestart restarts the server while the terminal is away. The browser is back first and holds the conversation it shows, the
+// terminal is refused, and the page says so.
+func TestBrowserHoldsAfterRestart(t *testing.T) {
+	m := newModel(t)
+	var session string
+	r := open(t, options{Fixtures: true, Door: true, Prepare: func(r *rig) {
+		m.Connect(t, r.Conn)
+		session = begin(r, "Say hello.")
+	}})
+	r.Allow("401", "403", "404", "503", "WebSocket", "ERR_CONNECTION_REFUSED")
+	turnOn(r)
+	watch(r, session)
+	r.Go(r.LaunchURL(url.Values{"to": {"chat"}, "session": {session}, "terminal": {"atlas"}}))
+	r.See("Type in either window.")
+	if found, mine, _, _ := standing(r, r.Conn, session); !found || !mine {
+		t.Fatal("The terminal does not hold the conversation it began.")
+	}
+	r.Press("Escape")
+	address := r.Address
+	r.stop()
+	r.See("This window connects again by itself.")
+	r.start(t, address)
+	r.Gone("This window connects again by itself.")
+	r.Until("the focus in the message field", `document.activeElement === `+field)
+	r.Type("Now from here")
+	r.Press("Enter")
+	r.Until("the empty field", field+`.value === ''`)
+	r.Eventually("the message", func() bool { return strings.Contains(strings.Join(m.Asked(), " "), "Now from here") })
+	r.attach(t, terminal)
+	watch(r, session)
+	if _, mine, _, holder := standing(r, r.Conn, session); mine || holder == "" {
+		t.Errorf("The terminal that came back may write (%v), and the holder is %q.", mine, holder)
+	}
+	_, err := agentv1connect.NewAgentServiceClient(r.Conn).Send(t.Context(), &agentv1.SendRequest{SessionId: session, Text: "Me too"})
+	if err == nil {
+		t.Error("The terminal wrote in the conversation the browser holds.")
+	}
+	r.See("This browser holds the conversation now.")
+	r.Shot("arrival-browser-holds")
+}
+
+// TestCopiedTabIsAnotherWindow loads a page again, which stays the window it was, and copies the tab, which makes another one. A copy gets what the
+// first tab keeps for itself, as browsers do it.
+func TestCopiedTabIsAnotherWindow(t *testing.T) {
+	r := open(t, options{Fixtures: true, Path: "board"})
+	const window = `(await import('/webapp/js/link/here.js')).here.window`
+	name := func(expression string) string {
+		t.Helper()
+		var text string
+		r.Eval(`(async () => `+expression+`)()`, &text)
+		return text
+	}
+	first := name(window)
+	r.must(r.b.call(r.session, "Page.reload", nil, nil))
+	r.Until("the page after loading it again", `performance.getEntriesByType('navigation')[0].type === 'reload' && document.querySelector('.app .page:not([hidden])')`)
+	if again := name(window); again != first {
+		t.Errorf("The page loaded again is the window %s, and it was %s.", again, first)
+	}
+	r.Eval(`sessionStorage.setItem('mark', 'copied'); window.copy = window.open(location.href); null`, nil)
+	r.Until("the copy", `window.copy?.document.querySelector('.app .page:not([hidden])')`)
+	if mark := name(`window.copy.sessionStorage.getItem('mark')`); mark != "copied" {
+		t.Fatal("The tab was not copied with what it keeps, so this would show nothing.")
+	}
+	copied := name(`new Promise((done) => { const s = window.copy.document.createElement('script'); s.type = 'module'; s.src = '/webapp/js/fixtures/window.js'; window.copy.addEventListener('named', (e) => done(e.detail)); window.copy.document.head.append(s) })`)
+	if copied == first || len(copied) != len(first) {
+		t.Errorf("The copied tab is the window %q, and the first is %q.", copied, first)
+	}
+	// The first tab is still the window it was after the copy went.
+	r.Eval(`window.copy.close()`, nil)
+	r.must(r.b.call(r.session, "Page.reload", nil, nil))
+	r.Until("the first page after loading it again", `!window.copy && document.querySelector('.app .page:not([hidden])')`)
+	if again := name(window); again != first {
+		t.Errorf("The first tab is the window %s after its copy went, and it was %s.", again, first)
+	}
+}
+
+// TestEndedConversationTakesMessages opens a conversation that ended, as most of yesterday's have, and goes on in it.
+func TestEndedConversationTakesMessages(t *testing.T) {
+	m := newModel(t)
+	var session string
+	r := open(t, options{Fixtures: true, Door: true, Prepare: func(r *rig) {
+		m.Connect(t, r.Conn)
+		session = begin(r, "Say hello.")
+		r.Eventually("the reply", func() bool {
+			return strings.Contains(ask(r, sessionsv1connect.NewSessionServiceClient(r.Conn).Page, &sessionsv1.PageRequest{Id: session}).String(), "Understood.")
+		})
+		ask(r, agentv1connect.NewAgentServiceClient(r.Conn).End, &agentv1.EndRequest{SessionId: session})
+	}})
+	r.Until("the password field with the focus", `document.activeElement.id === 'door-password'`)
+	r.Type(password(r))
+	r.Press("Enter")
+	r.Until("the message field", field)
+	r.Visit("chat/" + session)
+	r.See("Understood.")
+	r.Until("the focus in the message field", `document.activeElement === `+field)
+	r.Type("Are you still there?")
+	r.Until("the text typed", field+`.value === 'Are you still there?'`)
+	r.Press("Enter")
+	r.Until("the empty field", field+`.value === ''`)
+	r.Eventually("the message in the same conversation", func() bool {
+		return strings.Contains(ask(r, sessionsv1connect.NewSessionServiceClient(r.Conn).Page, &sessionsv1.PageRequest{Id: session}).String(), "Are you still there?")
+	})
+}
+
 // TestHeldConversation signs in with the password and opens a conversation the terminal holds. The page offers no field that would be refused.
 func TestHeldConversation(t *testing.T) {
 	m := newModel(t)
@@ -202,7 +318,7 @@ func TestHeldConversation(t *testing.T) {
 	r.See("holds this conversation")
 	stop()
 	r.detach()
-	r.See("The window that held this conversation is gone.")
+	// The server keeps it for that window for its grace period, and names it as the holder until then.
 	r.Within(100*time.Second, "the message field", field)
 }
 
@@ -218,7 +334,7 @@ func TestRefusedSendKeepsTheDraft(t *testing.T) {
 	r.Shot("needs-model")
 	r.Reach("Cancel")
 	r.Press("Enter")
-	r.Until("the draft and the reason", `document.activeElement === `+field+` && `+field+`.value === 'Please answer' && shown('.composer .outcome.bad')`)
+	r.Until("the draft and the reason", `document.activeElement === `+field+` && `+field+`.value === 'Please answer' && shown('.composer .why[role=alert]')`)
 	r.Shot("refused-send")
 }
 
@@ -234,7 +350,7 @@ func TestRequestsWaitForThePerson(t *testing.T) {
 	r.Until("the conversation", `location.pathname.startsWith('/webapp/chat/') && document.activeElement === `+field)
 	r.Type("I am typ")
 	close(hold)
-	r.See("1 waiting")
+	r.raised()
 	r.Type("ing")
 	r.Until("the text typed while the request came", `document.activeElement === `+field+` && `+field+`.value === 'I am typing'`)
 	r.Shot("waiting")
@@ -247,7 +363,7 @@ func TestRequestsWaitForThePerson(t *testing.T) {
 	r.Shot("request")
 	r.Press("Enter", "Enter", "Space")
 	time.Sleep(300 * time.Millisecond)
-	r.See("1 waiting")
+	r.raised()
 	live := ask(r, agentv1connect.NewAgentServiceClient(r.Conn).Live, &agentv1.LiveRequest{})
 	if len(live.GetSessions()) == 0 || !live.GetSessions()[0].GetWaiting() {
 		t.Fatalf("Enter answered the request: %v", live)
@@ -350,6 +466,10 @@ func TestPaletteAndHelp(t *testing.T) {
 	r.Type("reasoning ef")
 	r.See("Reasoning effort")
 	r.Shot("palette")
+	// What the page itself can do is among what is found.
+	r.Clear()
+	r.Type("new conv")
+	r.Until("a command of the page", `[...document.querySelectorAll('.pal .pi')].some(e => e.innerText.includes('New conversation'))`)
 	r.Press("Escape")
 	r.Press("Ctrl+K")
 	r.Type("save model sw")

@@ -74,7 +74,7 @@ export function palette(first = '') {
       const word = q.replace(/^\//, '').toLowerCase()
       const lines = !special.console ? [] : (slash.value?.commands ?? []).filter((c) => c.name.startsWith(word) || c.aliases.some((a) => a.startsWith(word)) || (word.length > 2 && !q.startsWith('/') && has(c.help))).sort((a, b) => Number(b.name.startsWith(word)) - Number(a.name.startsWith(word)))
         .slice(0, 8).map((c) => ({ id: `cmd ${c.name}`, group: 'Commands', mark: '/', title: `/${c.name}`, about: c.help, run: leave(() => openChat({ text: `/${c.name}${c.argumentMode ? ' ' : ''}` })) }))
-      const here = own.filter((c) => has(`${c.title} ${c.about ?? ''}`)).map((c, i) => ({ id: `own ${i} ${c.title}`, group: 'Here', mark: icon('right'), title: c.title, about: c.about, key: c.key && shownKey(c.key), run: leave(() => c.run()) }))
+      const here = own.filter((c) => has(`${c.title} ${c.about ?? ''}`)).map((c, i) => ({ id: `own ${i} ${c.title}`, group: 'Here', mark: icon('right'), title: c.title, about: c.about, key: c.key ? shownKey(c.key) : '', run: leave(() => c.run()) }))
       const parts = q.startsWith('/') ? [requests, lines, pages()] : [requests, pages().slice(0, 6), here.slice(0, 5), change.slice(0, 7), lines, chat()]
       return parts.flat()
     }

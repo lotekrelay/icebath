@@ -1,0 +1,41 @@
+/* The Messaging place: what its pages need beside the design system, from the same tokens and the same shapes. */
+@scope ([data-place='messaging']) {
+.page .fill { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.plain > li { padding: 3px 0; } .plain .st { white-space: normal; }
+.narrow-form { max-width: 460px; align-items: flex-start; } .narrow-form > .btn { margin-top: 24px; }
+.wide-stack { max-width: 900px; } .none-asks h3 { font-size: 15px; margin-bottom: 4px; }
+.pad.tight { padding-top: 0; } .end { justify-content: flex-end; }
+.asks-you { padding-bottom: 4px !important; overflow-wrap: anywhere; } .split > .d > .pad > .ask .acts { padding-top: 8px; }
+.line-code pre.code { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 80px; }
+.sharedbot { display: grid; gap: 12px; } .hosting > .stack { padding-top: 10px; }
+
+/* the steps of setting an app up */
+.steps-list { display: grid; gap: 4px; max-width: 800px; } .stepped { border-bottom: 1px solid var(--line); padding: 14px 0 18px; } .stepped:last-child { border: 0; }
+.stepped > header { display: flex; align-items: center; gap: 12px; } .stepped > header h3 { flex: 1; font-size: var(--t-13); } .stepped .no { width: 18px; color: var(--ice); font-weight: 500; }
+.stepped-in { padding: 10px 0 0 30px; display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); } .stepped-in .note { margin-bottom: 14px; } .stepped-in > .btn { justify-self: start; } .stepped-in .after-form { margin-top: 12px; }
+.do { list-style: decimal; padding-left: 20px; font: 400 14px/1.55 var(--sans); color: var(--text-2); display: grid; gap: 7px; overflow-wrap: anywhere; } .do li::marker { color: var(--muted); font-family: var(--mono); font-size: .86em; } .do code { font: 400 .9em var(--mono); color: var(--ice); }
+.filed { display: grid; gap: 8px; } .filed b { font-weight: 500; } .stepped details .form, .stepped details > .kv { padding-top: 10px; }
+
+/* messages of bots and work on other icebaths */
+.msg { padding: 12px 0; border-bottom: 1px solid var(--line); display: grid; gap: 7px; grid-template-columns: minmax(0, 1fr); font-size: var(--t-12); } .msg b { font-weight: 500; } .msg header > .row { flex-wrap: wrap; }
+.msg .asked { font: 400 14px/1.5 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; } .msg .answer { padding-left: 14px; border-left: 2px solid var(--ice-lo); } .msg .prose { font-size: 14px; }
+
+/* a room */
+.dh.slim { padding-bottom: 10px; } .present { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; font-size: 11.5px; } .who b { font-weight: 500; color: var(--text); }
+.talkcol { height: 100%; min-height: 0; display: flex; flex-direction: column; } .composer.in-place { max-width: none; padding: 10px 24px 14px; } .composer.in-place .box { max-width: 860px; }
+.r-log { display: flex; flex-direction: column; gap: 14px; } .r-log > * { max-width: 860px; } .r-log > :first-child { margin-top: auto; } .r-log .prose { font-size: 14px; } .r-log header { font-size: var(--t-12); } .r-log header b { font-weight: 500; } .r-log time { font-size: var(--t-11); }
+.r-said { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 0 10px; padding: 10px 12px 11px 10px; background: var(--ice-wash); } .r-said .pr { color: var(--ice); padding-top: 3px; } .r-said p { font: 400 14px/1.5 var(--sans); margin-top: 3px; }
+.r-reply { display: grid; grid-template-columns: 3px minmax(0, 1fr); gap: 0 17px; padding-left: 10px; } .r-reply .prose { margin-top: 5px; } .used { font-size: 11.5px; } .used > summary { font-size: 11.5px; padding: 0; }
+.r-line { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; padding-left: 10px; font: 400 var(--t-12)/1.5 var(--sans); color: var(--muted); } .r-line .dot { width: 5px; height: 5px; border-radius: 1px; background: var(--line-ctl); align-self: center; } .r-line.bad { color: var(--red-text); } .more-said { color: var(--text-2); overflow-wrap: anywhere; }
+.r-files { display: grid; gap: 6px; margin-top: 8px; } .r-file { display: grid; gap: 6px; min-width: 0; } .r-file b { font-weight: 500; } .r-file img { max-width: min(100%, 420px); max-height: 320px; border: 1px solid var(--line); }
+.handles { position: absolute; left: 24px; bottom: calc(100% - 6px); z-index: 5; min-width: 260px; max-height: 220px; overflow: auto; background: var(--float); box-shadow: var(--shadow); } .handles .m { display: flex; gap: 12px; align-items: baseline; padding: 6px 12px; cursor: pointer; } .handles .m b { font-weight: 500; } .handles .m.at { background: var(--select); box-shadow: inset 2px 0 0 var(--ice); }
+.staged { padding: 0 2px 6px; font-size: var(--t-12); max-width: 860px; } .staged b { font-weight: 500; }
+.seat { display: grid; grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding-bottom: 12px; } .seat > b { font-weight: 500; align-self: center; overflow-wrap: anywhere; } .seat .help { display: none; }
+
+@media (max-width: 700px) {
+  .stepped-in { padding-left: 0; } .composer.in-place { padding: 8px 10px 10px; } .handles { left: 10px; right: 10px; } .seat { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .seat > .f { grid-column: 1 / -1; } .seat > .btn { grid-row: 1; grid-column: 2; }
+  .msg header { flex-wrap: wrap; } .r-line { grid-template-columns: 14px minmax(0, 1fr); } .r-line time { display: none; }
+}
+
+.part > .label + * { margin-top: 10px; } .srv .about { grid-column: 1 / -1; } .split > .d > .note, .split > .d > .pad + .note { margin-bottom: 14px; } .split > .d > .pad + .facts { padding-top: 0; }
+}

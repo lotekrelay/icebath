@@ -40,6 +40,8 @@ const faults = `(() => {
     // What a part of the page cuts off is just as far out of reach, and it makes nothing wider.
     if (r.width && clip) { const s = getComputedStyle(clip), c = clip.getBoundingClientRect(); if (s.overflowX === 'hidden' && s.textOverflow !== 'ellipsis' && r.right > c.right + 1) out.push('Out of reach: ' + nameOf(e)) }
   }
+  // The Tab key goes from row to row of a table. A button in a row is for the pointer, and the keys of the row do the same.
+  for (const e of document.querySelectorAll('.page:not([hidden]) .grid [data-row] button')) if (e.tabIndex >= 0 && e.checkVisibility()) { out.push('In the way of the Tab key: ' + nameOf(e)); break }
   // Text that is cut off at the edge of the window, with nothing to scroll it by.
   for (const e of document.querySelectorAll('dd,dt,p,h1,h2,h3,b,code,.ti,.va')) {
     if (!e.checkVisibility({ visibilityProperty: true }) || e.getBoundingClientRect().right <= innerWidth + 1) continue
@@ -77,6 +79,11 @@ const unreached = `(() => {
     .map(e => e.outerHTML.slice(0, 160))
 })()`
 
+// headActions lists the buttons of a page's head that a phone neither shows nor has in the menu of the head.
+const headActions = `[...document.querySelectorAll('.page:not([hidden]) .ph button')].filter(b => !b.checkVisibility() && !b.matches('.head-more,.only-mid,.btn.sm'))
+  .concat([...document.querySelectorAll('.page:not([hidden]) .ph .btn.sm:not(.head-more,.only-mid)')].filter(b => !b.checkVisibility() && !b.closest('.ph').querySelector('.head-more')?.checkVisibility()))
+  .map(b => b.innerText || b.getAttribute('aria-label') || b.textContent)`
+
 // TestLook draws every page of the Settings place in the dark, in the light and on a phone, and looks for what is wrong with each. The
 // pictures it saves are for a person to compare with the design.
 func TestLook(t *testing.T) {
@@ -90,7 +97,7 @@ func TestLook(t *testing.T) {
 			as.Prepare = func(r *rig) {
 				m.Connect(t, r.Conn)
 				c := configv1connect.NewConfigServiceClient(r.Conn)
-				ask(r, c.SetAll, &configv1.SetAllRequest{Values: []*configv1.KeyValue{{Key: "agent.goals.max_turns", Value: "40"}, {Key: "approvals.timeout", Value: "600"}, {Key: "terminal.env_passthrough", Value: "[GOPRIVATE, CGO_ENABLED]"}}})
+				ask(r, c.SetAll, &configv1.SetAllRequest{Values: []*configv1.KeyValue{{Key: "agent.goals.max_turns", Value: "40"}, {Key: "agent.orphan_end_grace", Value: "600"}, {Key: "terminal.env_passthrough", Value: "[GOPRIVATE, CGO_ENABLED]"}}, Consented: true})
 			}
 			r := open(t, as.options)
 			r.Until("the settings", `shown('.set')`)
@@ -102,6 +109,13 @@ func TestLook(t *testing.T) {
 				var wrong, far []string
 				r.Eval(faults, &wrong)
 				r.Eval(unreached, &far)
+				if as.Phone {
+					var gone []string
+					r.Eval(headActions, &gone)
+					if len(gone) > 0 {
+						t.Errorf("%s: a phone has no way to %s", page.name, strings.Join(gone, ", "))
+					}
+				}
 				if len(wrong) > 0 {
 					t.Errorf("%s:\n  %s", page.name, strings.Join(wrong, "\n  "))
 				}

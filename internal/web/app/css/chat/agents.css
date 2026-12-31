@@ -1,0 +1,9 @@
+/* the conversation: agents and goal */
+@scope ([data-place='chat']) {
+.agent { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; align-items: baseline; width: 100%; min-height: 44px; padding: 7px 0 7px calc(var(--depth, 0) * 18px); border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: var(--t-12); color: var(--text-2); }
+.agent:hover, .agent:focus-visible { background: var(--hover); color: var(--text); } .agent .goal { display: flex; gap: 8px; align-items: baseline; min-width: 0; color: var(--text); } .agent .goal .clip { min-width: 0; } .agent .does { grid-column: 1 / -1; font-size: 11.5px; }
+.fleet { margin: 4px 0 10px; border-top: 1px solid var(--line); }
+.saved-one { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; } .saved-one.chosen { background: var(--select); }
+.goal-part { display: flex; gap: 12px; align-items: flex-start; } .goal-part .btn { flex: none; } .goal-text { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .blk .goal-text { font-size: var(--t-12); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+ul.bare-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 3px; } .prose.said { white-space: pre-wrap; overflow-wrap: anywhere; }
+}

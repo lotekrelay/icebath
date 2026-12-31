@@ -4,11 +4,13 @@
 import { computed, root, signal, untrack } from '../core/signal.js'
 import { ConfigService, Kind, Source } from '../gen/config.js'
 import { act } from '../link/act.js'
+import { send } from '../link/call.js'
 import { load } from '../link/load.js'
-import { stayed } from '../link/here.js'
+import { here, press, stayed } from '../link/here.js'
 import { live } from '../link/live.js'
 import { did, partly } from '../link/outcome.js'
-import { tell } from '../link/desk.js'
+import { Detail } from '../link/refusal.js'
+import { ask, tell } from '../link/desk.js'
 import { writeValue } from './yaml.js'
 
 /** @typedef {import('../gen/config.js').Setting} Setting */
@@ -100,12 +102,28 @@ function worded(changes, of) {
   const [{ key, value }] = changes, title = of(key)?.title ?? key
   if (value === 'true') return { title: `Turn on ${title}?`, yes: 'Turn on' }
   if (value === 'false') return { title: `Turn off ${title}?`, yes: 'Turn off' }
+  if (value === 'null') return { title: `Put ${title} back to its default?`, yes: 'Put it back' }
   return { title: `Change ${title}?`, yes: 'Change it' }
 }
 
 /**
+ * Asks before something is removed that cannot simply be typed again. Where the server asks before that change by itself, in words of its own, this asks
+ * nothing, so nobody answers twice. It returns the press to go on with (actIn of link/here.js), or null for a no.
+ * @param {string} key @param {string} value What the setting would be after it, null for its default. @param {import('../link/desk.js').Question} question
+ * @returns {Promise<import('../link/here.js').Press | null>}
+ */
+export async function sure(key, value, question) {
+  const by = press()
+  const itself = await send(ConfigService.Validate({ key, value })).then((a) => a.refusal === Detail.CONSENT, () => false)
+  if (by.at !== here.at) return null
+  if (itself) return by
+  return (await ask(question, by.since)) ? { at: by.at, since: press().since } : null
+}
+
+/**
  * Saves settings, the one way every editor saves: at once, with what the server says about it, and with an undo that puts the earlier values
- * back. The server says which change needs a yes first, and act asks for it in the server's words, for the undo as well. The outcome carries the server's refusal for the editor to show at the field.
+ * back. The server says which change needs a yes first, and act asks for it in the server's words, for the undo as well. The outcome
+ * carries the server's refusal for the editor to show at the field.
  */
 export function saving() {
   const s = schema()
@@ -135,7 +153,7 @@ export function clearing() {
     s.check.reload()
     read.run(key)
     return a.found ? did(a.note || `${title} is at its default.`) : partly(`${title} has no saved value.`, { detail: a.note || 'What it has comes from the environment of the server.' })
-  })
+  }, { worded: (_, title) => ({ title: `Remove ${title}?`, yes: 'Remove' }) })
 }
 
 /** Whether saving null does not take a setting back to its default. @param {Setting} s */

@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -203,4 +204,49 @@ func TestAProfileThatGoesAwayTakesItsQuestionWithIt(t *testing.T) {
 	r.See("Nothing was done.")
 	r.Until("no question", `!`+inDialog)
 	r.holds("default", ticker, "false")
+}
+
+// TestAPageStartsAgainInAnotherProfile leaves a question, a filter and a half-typed value on pages of one profile, each about something the other profile has
+// under the same name.
+func TestAPageStartsAgainInAnotherProfile(t *testing.T) {
+	const overrides = "agent.reasoning_overrides"
+	r := twoProfiles(t)
+	for _, profile := range []string{"default", "work"} {
+		ask(r, configv1connect.NewConfigServiceClient(r.Conn).Set, &configv1.SetRequest{Key: overrides, Value: `{"model-a": "high"}`, Profile: profile})
+	}
+	r.setting(overrides)
+	r.Until("the entry", row(overrides)+`.innerText.includes('model-a')`)
+	r.Reach("Remove model-a")
+	r.Press("Enter")
+	r.Until("the question", inDialog+`?.innerText.includes('Remove model-a?')`)
+	r.moves("work")
+	r.Until("no question", `!`+inDialog)
+	r.Until("the page of the other profile", `shown('.set') && !shown('.set.open')`)
+	r.Press("Enter")
+	r.still()
+	for _, profile := range []string{"default", "work"} {
+		if v := r.in(profile, overrides); !strings.Contains(v, "model-a") {
+			t.Errorf("The entry is gone from %s: %s", profile, v)
+		}
+	}
+
+	// A filter and an open row.
+	r.Press("/")
+	r.Type("timeout")
+	r.Until("what was found", `shown('.ph h1').innerText === 'Search'`)
+	r.moves("default")
+	r.Until("a page without the filter", `shown('.set-h input')?.value === '' && shown('.ph h1').innerText !== 'Search'`)
+
+	// A form on a page that does not show at the moment of the switch, and the profiles, which are the same everywhere.
+	r.Visit("profiles/work")
+	r.Until("the profile", `shown('.dh h2')?.innerText === 'work'`)
+	r.Reach("What it is good at")
+	r.Type("half a thought")
+	r.Visit("general")
+	r.Until("the settings", `shown('.set')`)
+	r.moves("work")
+	r.Visit("profiles/work")
+	r.Until("the profile without what was typed", `shown('.dh h2')?.innerText === 'work' && ![...document.querySelectorAll('textarea')].some(e => e.value.includes('half a thought'))`)
+	r.moves("default")
+	r.Until("the same profile still open", `location.pathname === '/webapp/profiles/work' && shown('.dh h2')?.innerText === 'work'`)
 }

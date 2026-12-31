@@ -110,6 +110,13 @@ export interface ChatApp {
   links: boolean
   /** Indicates that Material answers for this app with the setup its bot needs at the vendor. */
   material: boolean
+  /**
+   * Keys of the settings that missing asks to fill in or to correct, for a client that marks exactly those fields as
+   * needed. When missing offers a choice, such as an access token or an account with its password, the settings of
+   * each choice that are still empty are here. Empty when ready, and when the app lacks something no setting holds, such as an account to
+   * link by QR code.
+   */
+  missingSettings: string[]
 }
 export const ChatApp: $.Message<ChatApp>
 

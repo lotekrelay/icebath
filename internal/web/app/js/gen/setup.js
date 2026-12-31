@@ -52,6 +52,7 @@ export const ChatApp = message('icebath.setup.v1.ChatApp', () => [
   ['missing', 'string', '', 11],
   ['links', 'bool', '', 12],
   ['material', 'bool', '', 13],
+  ['missingSettings', 'string', 'list', 14],
 ])
 
 export const CatalogApp = message('icebath.setup.v1.CatalogApp', () => [

@@ -15,6 +15,7 @@ export const App = message('icebath.gateway.access.v1.App', () => [
   ['title', 'string', '', 2],
   ['summary', 'string', '', 3],
   ['on', 'bool', '', 4],
+  ['grants', 'string', '', 5],
 ])
 
 export const Pairing = message('icebath.gateway.access.v1.Pairing', () => [
@@ -25,6 +26,7 @@ export const Pairing = message('icebath.gateway.access.v1.Pairing', () => [
   ['aliases', 'string', 'list', 5],
   ['asked', 'time', 'maybe', 6],
   ['expires', 'time', 'maybe', 7],
+  ['grants', 'string', '', 8],
 ])
 
 export const Person = message('icebath.gateway.access.v1.Person', () => [

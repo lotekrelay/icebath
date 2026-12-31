@@ -11,13 +11,14 @@ export const AttendRequest: $.Message<AttendRequest>
 /** A change to the profile the window holds. */
 export interface AttendResponse {
   /**
-   * New profile name after a rename; the window names this profile from now on.
+   * New profile name after a rename; the window names this profile from now on. A rename the window asked for itself is not sent: its
+   * RenameResponse.name is the new name.
    *
    * Set in place of deleted.
    */
   renamed: string | null
   /**
-   * True if the profile was deleted; the window moves to the fallback profile.
+   * True if the profile was deleted, by this window or another; the window moves to the fallback profile.
    *
    * Set in place of renamed.
    */
@@ -246,7 +247,10 @@ export const RenameRequest: $.Message<RenameRequest>
 export interface RenameResponse {
   /** Profile folder after the rename. */
   path: string
-  /** Effective profile name, or display name for the default profile. */
+  /**
+   * Effective profile name, or display name for the default profile, which keeps its profile name. A window that worked in the profile it
+   * renamed works in this name from now on, since Attend does not tell it.
+   */
   name: string
   /** Side-effect actions performed alongside the rename. */
   done: string[]
@@ -751,13 +755,15 @@ export const ProfileService: {
    */
   Create(request: $.Init<CreateRequest>): $.Unary<CreateRequest, CreateResponse>
   /**
-   * Deletes a profile with its folder, its launchers and the work other features keep for it. A request sent again with the same
-   * request_id gets the first answer and does nothing twice.
+   * Deletes a profile with its folder, its launchers and the work other features keep for it. Every window that holds the profile hears it
+   * from Attend with the profile it moves to, the window that asked included. A request sent again with the same request_id gets the first
+   * answer and does nothing twice.
    */
   Delete(request: $.Init<DeleteRequest>): $.Unary<DeleteRequest, DeleteResponse>
   /**
-   * Renames a profile or sets the display name for the default profile. A request sent again with the same request_id gets the first
-   * answer and does nothing twice.
+   * Renames a profile or sets the display name for the default profile. Every other window that holds the profile hears the new name from
+   * Attend. The window that asked does not: its hold moves to the new name, and it works in RenameResponse.name from the answer on. A
+   * request sent again with the same request_id gets the first answer and does nothing twice.
    */
   Rename(request: $.Init<RenameRequest>): $.Unary<RenameRequest, RenameResponse>
   /**

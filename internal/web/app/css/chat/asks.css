@@ -1,0 +1,18 @@
+/* what waits, and what failed, at the end of the transcript */
+@scope ([data-place='chat']) {
+.asks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; } .asks:not(:has(*)) { display: none; }
+.asks .judged { overflow-wrap: anywhere; } .asks .ask > .note { margin-top: 12px; } .asks .why code { overflow-wrap: anywhere; }
+.others { border-top: 1px solid var(--line); } .others > .muted { padding: 7px 0 4px; font-size: var(--t-11); }
+.waits { display: grid; grid-template-columns: fit-content(270px) max-content minmax(0, 1fr) max-content max-content; gap: 12px; align-items: baseline; width: 100%; min-height: 30px; padding: 5px 10px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font-size: var(--t-12); color: var(--text-2); }
+.waits:hover { background: var(--hover); } .waits b { font-weight: 500; color: var(--text); max-width: 220px; } .waits .where { display: flex; gap: 10px; min-width: 0; color: var(--muted); } .waits .where > span:last-child { flex: none; color: var(--text-2); } .waits .where > span:empty { display: none; } .waits .what { color: var(--muted); } .waits .to { color: var(--ice); }
+.trouble { display: flex; gap: 14px; background: var(--red-wash); padding: 0 14px 0 0; } .trouble > .grow { padding: 11px 0 10px; display: grid; gap: 10px; } .trouble .prose { font-size: var(--t-13); overflow-wrap: anywhere; max-width: none; } .trouble .btn { white-space: normal; height: auto; min-height: 30px; text-align: left; } .trouble .btn.sm { min-height: 25px; }
+.trouble .remedy { grid-template-columns: 250px minmax(0, 1fr); } .trouble .remedy .btn { justify-content: space-between; } .trouble .remedies:not(:has(*)) { display: none; } .trouble .prose .st, .trouble .help .st { margin-right: 3px; }
+.trouble-line { display: flex; gap: 9px; align-items: baseline; font: 400 var(--t-13)/1.5 var(--sans); color: var(--text-2); }
+.signin-back { border: 1px solid var(--line-hi); border-top: 0; margin-top: -13px; padding: 12px 16px; background: var(--raised); display: grid; gap: 8px; } .signin-back code { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .waits { grid-template-columns: minmax(0, 1fr) max-content; gap: 2px 10px; min-height: 48px; } .waits .where, .waits .what, .waits b { grid-column: 1; } .waits .to { grid-column: 2; grid-row: 1; } .waits .num { grid-column: 2; grid-row: 2; }
+  .trouble .remedy { grid-template-columns: minmax(0, 1fr); } .trouble .remedy .btn { min-height: 44px; } .trouble kbd { display: none; }
+}
+.trouble kbd { white-space: nowrap; flex: none; }
+.trouble details p + p { margin-top: .6em; }
+}

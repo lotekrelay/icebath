@@ -1,0 +1,24 @@
+/* icebath-web: the Chat place. Each part of the conversation has a file of its own in css/chat, which index.html names. */
+@scope ([data-place='chat']) {
+/* several conversations side by side */
+.panes { flex: 1; min-height: 0; min-width: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.pane + .pane { border-left: 1px solid var(--line); }
+.pane > .ph { flex: none; padding: 0 20px 0 32px; } .pane > .ph h1, .pane > .ph h2 { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.with-others .pane > .ph { padding: 0 12px 0 20px; } .with-others .pane:not(.active) > .ph h1, .with-others .pane:not(.active) > .ph h2 { color: var(--muted); }
+.with-others .pane.active > .ph { box-shadow: inset 0 2px 0 var(--ice); }
+.with-others .talk-in { padding-inline: 20px; } .with-others .composer { padding-inline: 20px; }
+
+/* the column on the right */
+.panel { height: 100%; min-height: 0; display: flex; flex-direction: column; } .panel > .ph { padding: 0 12px 0 18px; } .panel > .ph h2 { font-size: var(--t-13); font-weight: 500; }
+.panel-in { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; container-type: inline-size; }
+.body.three.with-panel { grid-template-columns: 264px minmax(0, 1fr) 380px; } .body.three.with-wide { grid-template-columns: 264px minmax(0, 1fr) minmax(420px, 38%); }
+.body.three.with-others:not(.with-panel) { grid-template-columns: 264px minmax(0, 1fr); } .body.three.with-others:not(.with-panel) > .side.right { display: none; }
+@media (max-width: 1320px) { .body.three.with-panel { grid-template-columns: 248px minmax(0, 1fr) 340px; } }
+@media (max-width: 1140px) {
+  .body.three.with-others:not(.with-panel) > .side.right { display: flex; }
+  .with-panel > .side.right { width: min(560px, 100vw); }
+  .panes { grid-auto-flow: row; grid-auto-columns: auto; } .with-others .pane:not(.active) { display: none; }
+}
+@media (max-width: 700px) { .pane > .ph, .with-others .pane > .ph { padding: 0 12px 0 16px; } .with-panel > .side.right { width: 100vw; } .with-others .talk-in { padding-inline: 14px; } .with-others .composer { padding-inline: 10px; } }
+}

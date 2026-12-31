@@ -2,7 +2,7 @@
 // opens because the person asked for it, never because a request came.
 
 import { choose, h, when } from '../core/dom.js'
-import { layer } from '../core/keys.js'
+import { layer, shownKey } from '../core/keys.js'
 import { computed, effect, signal, untrack } from '../core/signal.js'
 import { kbd } from '../ui/parts.js'
 import { overlay, overlays } from '../ui/overlay.js'
@@ -12,11 +12,11 @@ import { waiting } from '../link/queue.js'
 import { openChat, openOutside, openTarget } from './nav.js'
 
 /** The line at the top. Nothing shows when nothing waits. */
-export const waitingButton = () => when(() => waiting.value.length > 0, () => h('button.waiting', { type: 'button', title: 'Go to the next request (Alt+R)', onclick: () => nextRequest() },
+export const waitingButton = () => when(() => waiting.value.length > 0, () => h('button.waiting', { type: 'button', title: `Go to the next request (${shownKey('Alt+R')})`, onclick: () => nextRequest() },
   h('i.cut'), h('span', () => waiting.value.length, h('span.w-word', ' waiting')), kbd('Alt+R')))
 
 /** Says to a screen reader that something new waits. The focus stays where it is. */
-export const waitingSaid = () => h('div.sr', { role: 'status' }, () => { const r = waiting.value[0]; return r ? `${waiting.value.length} waiting. ${titleOf(r)} Press Alt R to answer.` : '' })
+export const waitingSaid = () => h('div.sr', { role: 'status' }, () => { const r = waiting.value[0]; return r ? `${waiting.value.length} waiting. ${titleOf(r)} Press ${shownKey('Alt+R')} to answer.` : '' })
 
 /** The request the dialog shows. @type {import('../core/signal.js').Signal<string>} */
 const at = signal('')
@@ -25,7 +25,6 @@ let opened = false
 /** What a card does outside itself. @param {() => void} close @returns {import('../ui/request.js').Ways} */
 const ways = (close) => ({
   open: openOutside,
-  say: (line) => { close(); openChat({ text: line }) },
   page: (target, argument) => { close(); openTarget(target, argument) },
 })
 
