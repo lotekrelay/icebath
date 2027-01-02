@@ -12,124 +12,128 @@ control is right. Every method is a row of `feature-map-methods.csv` beside this
 | RPC | 89 services with 994 methods | 994 mounted | see the packages without a service below | |
 | SDK | the root package of icebath-server, 313 exported functions | wraps 104 methods | 890 methods have no function: a client uses the generated client on `Client.Conn()` | 213 functions that call no method |
 | `cmd/icebath` | the program: the terminal client in a terminal, else the server with the web client's files | | a command line: it reads no arguments, and neither does the server | |
-| Terminal client | `internal/tui` | reaches 795 | leaves 199 out on purpose, 94 of them to the browser | |
-| Web client | `internal/web` | reaches 916 | leaves 78 out on purpose | 128 methods the terminal client does not reach |
-| Both clients | | reach 923 of 994 | **71 methods have no client** | |
+| Terminal client | `internal/tui` | reaches 910 | leaves 84 out on purpose, 0 of them to the browser | |
+| Web client | `internal/web` | reaches 916 | leaves 78 out on purpose | 21 methods the terminal client does not reach |
+| Both clients | | reach 931 of 994 | **63 methods have no client** | |
 
 ## Every service against each layer
 
-By the place that has it in `internal/tui/coverage_test.go`.
+By the view of `internal/tui` that calls it.
 
-| Place | Service | Methods | SDK | Terminal | Web | No client |
+| View | Service | Methods | SDK | Terminal | Web | No client |
 |---|---|---:|---:|---:|---:|---:|
-| chat | plugins.agent.v1.AgentService | 94 | 5 | 77 | 80 | 14 |
-| chat | sessions.v1.SessionService | 43 | 12 | 39 | 41 | 2 |
-| chat | speech.v1.SpeechService | 26 | 8 | 24 | 25 | 1 |
-| chat | speech.v1.VoiceService | 9 | 5 | 9 | 8 |  |
-| chat | plugins.workspace.v1.WorkspaceService | 8 |  | 7 | 8 |  |
-| chat | references.v1.ReferencesService | 7 |  | 5 | 7 |  |
-| chat | plugins.checkpoints.v1.CheckpointService | 6 |  | 6 | 6 |  |
-| chat | slash.v1.SlashService | 4 |  | 3 | 4 |  |
-| chat | plugins.lines.v1.LineService | 2 |  | 2 | 1 |  |
-| chat | terminal.v1.SudoService | 2 | 1 | 2 | 2 |  |
-| **chat** | | **201** | **31** | **174** | **182** | **17** |
-| tasks | plugins.kanban.v1.KanbanService | 57 | 2 | 36 | 56 | 1 |
-| tasks | plugins.projects.v1.ProjectService | 18 |  | 13 | 17 | 1 |
-| tasks | plugins.worktrees.v1.WorktreeService | 13 |  | 12 | 13 |  |
-| tasks | plugins.verify.v1.VerifyService | 2 |  | 2 | 2 |  |
-| **tasks** | | **90** | **2** | **63** | **88** | **2** |
-| automations | plugins.cron.v1.CronService | 27 | 1 | 25 | 26 | 1 |
-| automations | runner.v1.RunnerService | 23 | 4 | 19 | 19 | 4 |
-| automations | plugins.loops.v1.LoopsService | 10 | 1 | 9 | 9 | 1 |
-| automations | plugins.webhooks.v1.WebhooksService | 9 | 2 | 7 | 7 | 2 |
-| automations | trajectories.v1.TrajectoriesService | 5 |  | 4 | 5 |  |
-| automations | plugins.batch.v1.BatchService | 4 |  | 4 | 4 |  |
-| **automations** | | **78** | **8** | **68** | **70** | **8** |
-| messaging | plugins.rooms.v1.RoomsService | 29 | 6 | 26 | 26 | 3 |
-| messaging | plugins.bots.v1.BotsService | 19 | 2 | 12 | 12 | 7 |
-| messaging | gateway.v1.GatewayService | 11 | 1 | 10 | 10 | 1 |
-| messaging | peers.v1.PeersService | 10 | 1 | 9 | 9 | 1 |
-| messaging | gateway.access.v1.AccessService | 8 |  | 8 | 8 |  |
-| messaging | setup.v1.ChatAppsService | 4 | 1 | 3 | 3 | 1 |
-| messaging | plugins.connector.v1.ConnectorService | 3 |  | 3 | 3 |  |
-| messaging | plugins.messaging.v1.MessagingService | 3 |  | 3 | 3 |  |
-| **messaging** | | **87** | **11** | **74** | **74** | **13** |
-| toolbox | plugins.skills.v1.SkillsService | 34 | 1 | 20 | 34 |  |
-| toolbox | plugins.mcp.v1.McpService | 31 | 3 | 20 | 28 | 3 |
-| toolbox | extensions.v1.ExtensionService | 30 | 2 | 18 | 29 | 1 |
-| toolbox | plugins.curator.v1.CuratorService | 19 |  | 12 | 19 |  |
-| toolbox | plugins.hooks.v1.HooksService | 19 | 1 | 16 | 18 | 1 |
-| toolbox | plugins.pet.v1.PetService | 19 | 2 | 1 | 19 |  |
-| toolbox | botdesktop.v1.DesktopService | 12 | 1 | 9 | 10 | 2 |
-| toolbox | memory.v1.MemoryService | 12 |  | 12 | 12 |  |
-| toolbox | vault.v1.VaultService | 9 |  | 5 | 9 |  |
-| toolbox | plugins.browser.v1.BrowserService | 8 | 1 | 8 | 8 |  |
-| toolbox | plugins.lsp.v1.LspService | 8 |  | 8 | 8 |  |
-| toolbox | plugins.generate.v1.GenerateService | 7 |  | 5 | 7 |  |
-| toolbox | extensions.v1.WidgetService | 6 | 5 | 5 | 5 | 1 |
-| toolbox | plugins.googlemeet.v1.MeetService | 6 |  | 6 | 6 |  |
-| toolbox | tools.v1.ToolService | 6 | 1 | 6 | 5 |  |
-| toolbox | plugins.computeruse.v1.ComputerUseService | 5 |  | 5 | 5 |  |
-| toolbox | plugins.nemorelay.v1.NemoRelayService | 5 | 1 | 2 | 4 | 1 |
-| toolbox | plugins.teamspipeline.v1.TeamsPipelineService | 5 | 1 | 3 | 4 | 1 |
-| toolbox | plugins.spotify.v1.SpotifyService | 3 |  | 3 | 3 |  |
-| toolbox | plugins.web.v1.WebService | 2 |  | 2 | 2 |  |
-| toolbox | plugins.design.v1.DesignService | 1 |  |  | 1 |  |
-| **toolbox** | | **247** | **19** | **166** | **236** | **10** |
-| models | provider.v1.ProviderService | 37 |  | 29 | 37 |  |
-| models | plugins.llamacpp.v1.LocalModelsService | 16 | 2 | 11 | 14 | 2 |
-| models | plugins.relay.v1.RelayService | 7 | 1 | 6 | 6 | 1 |
-| models | signin.v1.SignInService | 6 | 3 | 6 | 6 |  |
+| (none) | doctor.v1.DoctorClientService | 2 |  |  | 2 |  |
+| (none) | status.v1.StatusClientService | 2 |  |  | 2 |  |
+| (none) | plugins.device.v1.DeviceService | 1 |  |  |  | 1 |
+| **(none)** | | **5** | **0** | **0** | **4** | **1** |
+| automation | plugins.cron.v1.CronService | 27 | 1 | 25 | 26 | 1 |
+| automation | runner.v1.RunnerService | 23 | 4 | 20 | 19 | 3 |
+| automation | plugins.loops.v1.LoopsService | 10 | 1 | 9 | 9 | 1 |
+| automation | plugins.webhooks.v1.WebhooksService | 9 | 2 | 7 | 7 | 2 |
+| automation | plugins.batch.v1.BatchService | 4 |  | 4 | 4 |  |
+| **automation** | | **73** | **8** | **65** | **65** | **7** |
+| board | plugins.kanban.v1.KanbanService | 57 | 2 | 54 | 56 |  |
+| board | plugins.projects.v1.ProjectService | 18 |  | 17 | 17 | 1 |
+| board | plugins.worktrees.v1.WorktreeService | 13 |  | 13 | 13 |  |
+| board | plugins.verify.v1.VerifyService | 2 |  | 2 | 2 |  |
+| **board** | | **90** | **2** | **86** | **88** | **1** |
+| capabilities | plugins.skills.v1.SkillsService | 34 | 1 | 33 | 34 |  |
+| capabilities | extensions.v1.ExtensionService | 30 | 2 | 28 | 29 | 1 |
+| capabilities | plugins.curator.v1.CuratorService | 19 |  | 19 | 19 |  |
+| capabilities | plugins.hooks.v1.HooksService | 19 | 1 | 18 | 18 | 1 |
+| capabilities | plugins.pet.v1.PetService | 19 | 2 | 18 | 19 |  |
+| capabilities | memory.v1.MemoryService | 12 |  | 12 | 12 |  |
+| capabilities | signin.v1.SignInService | 6 | 3 | 6 | 6 |  |
+| capabilities | plugins.design.v1.DesignService | 1 |  | 1 | 1 |  |
+| **capabilities** | | **140** | **9** | **135** | **138** | **2** |
+| console | monitoring.v1.MonitoringService | 7 | 1 | 6 | 6 | 1 |
+| console | plugins.checkpoints.v1.CheckpointService | 6 |  | 6 | 6 |  |
+| console | plugins.diskcleanup.v1.DiskCleanupService | 6 | 1 | 5 | 5 | 1 |
+| console | trajectories.v1.TrajectoriesService | 5 |  | 5 | 5 |  |
+| console | debug.v1.DebugService | 4 |  | 4 | 4 |  |
+| console | diagnostics.v1.DiagnosticsService | 3 |  | 3 | 3 |  |
+| console | logs.v1.LogsService | 3 | 2 | 3 | 3 |  |
+| console | status.v1.StatusService | 3 |  | 3 | 3 |  |
+| **console** | | **37** | **4** | **35** | **35** | **2** |
+| engines | plugins.agent.v1.AgentService | 94 | 5 | 81 | 80 | 13 |
+| engines | sessions.v1.SessionService | 43 | 12 | 40 | 41 | 2 |
+| engines | speech.v1.SpeechService | 26 | 8 | 24 | 25 | 1 |
+| engines | profile.v1.ProfileService | 24 | 4 | 23 | 23 | 1 |
+| engines | config.v1.ConfigService | 18 | 4 | 18 | 18 |  |
+| engines | backup.v1.BackupService | 15 | 2 | 14 | 14 | 1 |
+| engines | packages.v1.PackageService | 14 | 1 | 13 | 13 | 1 |
+| engines | update.v1.UpdateService | 13 | 1 | 13 | 13 |  |
+| engines | server.v1.ServerService | 10 | 1 | 4 | 6 | 4 |
+| engines | setup.v1.SetupService | 10 | 1 | 9 | 9 | 1 |
+| engines | migrate.v1.MigrateService | 9 | 1 | 9 | 9 |  |
+| engines | speech.v1.VoiceService | 9 | 5 | 9 | 8 |  |
+| engines | install.v1.DaemonService | 8 |  | 6 | 6 | 2 |
+| engines | plugins.workspace.v1.WorkspaceService | 8 |  | 7 | 8 |  |
+| engines | extensions.v1.WidgetService | 6 | 5 | 6 | 5 |  |
+| engines | languages.v1.LanguageService | 6 | 3 | 4 | 3 | 2 |
+| engines | terminal.v1.ProcessService | 6 | 2 | 5 | 5 | 1 |
+| engines | webapp.v1.WebappService | 5 |  | 5 | 4 |  |
+| engines | pause.v1.PauseService | 4 | 1 | 3 | 3 | 1 |
+| engines | remote.v1.RemoteService | 4 | 1 | 3 | 3 | 1 |
+| engines | doctor.v1.DoctorService | 3 |  | 3 | 3 |  |
+| engines | plugins.lines.v1.LineService | 2 |  | 2 | 1 |  |
+| engines | prompt.v1.PromptService | 2 |  | 2 | 2 |  |
+| engines | shellpath.v1.ShellPathService | 2 |  | 2 | 1 |  |
+| engines | uninstall.v1.UninstallService | 2 |  | 2 | 2 |  |
+| engines | machine.v1.MachineService | 1 |  | 1 | 1 |  |
+| **engines** | | **344** | **57** | **308** | **306** | **31** |
+| integrations | botdesktop.v1.DesktopService | 12 | 1 | 10 | 10 | 1 |
+| integrations | peers.v1.PeersService | 10 | 1 | 9 | 9 | 1 |
+| integrations | plugins.browser.v1.BrowserService | 8 | 1 | 8 | 8 |  |
+| integrations | plugins.generate.v1.GenerateService | 7 |  | 7 | 7 |  |
+| integrations | plugins.relay.v1.RelayService | 7 | 1 | 7 | 6 |  |
+| integrations | plugins.googlemeet.v1.MeetService | 6 |  | 6 | 6 |  |
+| integrations | plugins.computeruse.v1.ComputerUseService | 5 |  | 5 | 5 |  |
+| integrations | plugins.nemorelay.v1.NemoRelayService | 5 | 1 | 5 | 4 |  |
+| integrations | plugins.teamspipeline.v1.TeamsPipelineService | 5 | 1 | 5 | 4 |  |
+| integrations | plugins.spotify.v1.SpotifyService | 3 |  | 3 | 3 |  |
+| integrations | plugins.web.v1.WebService | 2 |  | 2 | 2 |  |
+| **integrations** | | **70** | **6** | **67** | **64** | **2** |
+| models | provider.v1.ProviderService | 37 |  | 37 | 37 |  |
+| models | plugins.llamacpp.v1.LocalModelsService | 16 | 2 | 14 | 14 | 2 |
 | models | plugins.codexappserver.v1.CodexAppService | 3 |  | 3 | 3 |  |
 | models | proxy.v1.SignInProxyService | 1 |  | 1 | 1 |  |
-| **models** | | **70** | **6** | **56** | **67** | **3** |
-| safety | secrets.v1.SecretService | 13 |  | 13 | 13 |  |
-| safety | approvals.v1.ApprovalsService | 8 |  | 8 | 8 |  |
-| safety | pause.v1.PauseService | 4 | 1 | 3 | 3 | 1 |
-| safety | security.v1.SecurityService | 4 |  | 4 | 4 |  |
-| safety | plugins.egress.v1.EgressService | 3 |  | 3 | 3 |  |
-| safety | plugins.securityguidance.v1.SecurityGuidanceService | 3 | 1 | 2 | 2 | 1 |
-| safety | terminal.v1.BackendService | 3 |  | 3 | 3 |  |
-| **safety** | | **38** | **2** | **36** | **36** | **2** |
-| system | backup.v1.BackupService | 15 | 2 | 14 | 14 | 1 |
-| system | packages.v1.PackageService | 14 | 1 | 13 | 13 | 1 |
-| system | update.v1.UpdateService | 13 | 1 | 13 | 13 |  |
-| system | server.v1.ServerService | 10 | 1 | 4 | 6 | 4 |
-| system | migrate.v1.MigrateService | 9 | 1 | 9 | 9 |  |
-| system | install.v1.DaemonService | 8 |  | 6 | 6 | 2 |
-| system | monitoring.v1.MonitoringService | 7 | 1 | 6 | 6 | 1 |
-| system | plugins.diskcleanup.v1.DiskCleanupService | 6 | 1 | 5 | 5 | 1 |
-| system | terminal.v1.ProcessService | 6 | 2 | 5 | 5 | 1 |
-| system | webapp.v1.WebappService | 5 |  | 5 | 4 |  |
-| system | debug.v1.DebugService | 4 |  | 4 | 4 |  |
-| system | remote.v1.RemoteService | 4 | 1 | 3 | 3 | 1 |
-| system | diagnostics.v1.DiagnosticsService | 3 |  | 3 | 3 |  |
-| system | doctor.v1.DoctorService | 3 |  | 3 | 3 |  |
-| system | logs.v1.LogsService | 3 | 2 | 3 | 3 |  |
-| system | status.v1.StatusService | 3 |  | 3 | 3 |  |
-| system | doctor.v1.DoctorClientService | 2 |  |  | 2 |  |
-| system | prompt.v1.PromptService | 2 |  | 2 | 2 |  |
-| system | shellpath.v1.ShellPathService | 2 |  | 2 | 1 |  |
-| system | status.v1.StatusClientService | 2 |  |  | 2 |  |
-| system | uninstall.v1.UninstallService | 2 |  | 2 | 2 |  |
-| system | machine.v1.MachineService | 1 |  | 1 | 1 |  |
-| system | plugins.device.v1.DeviceService | 1 |  |  |  | 1 |
-| **system** | | **125** | **13** | **106** | **110** | **13** |
-| settings | profile.v1.ProfileService | 24 | 4 | 23 | 23 | 1 |
-| settings | config.v1.ConfigService | 18 | 4 | 15 | 18 |  |
-| settings | setup.v1.SetupService | 10 | 1 | 9 | 9 | 1 |
-| settings | languages.v1.LanguageService | 6 | 3 | 5 | 3 | 1 |
-| **settings** | | **58** | **12** | **52** | **53** | **3** |
-| **all** | | **994** | **104** | **795** | **916** | **71** |
+| **models** | | **57** | **2** | **55** | **55** | **2** |
+| rooms | plugins.rooms.v1.RoomsService | 29 | 6 | 26 | 26 | 3 |
+| rooms | plugins.bots.v1.BotsService | 19 | 2 | 12 | 12 | 7 |
+| rooms | gateway.v1.GatewayService | 11 | 1 | 11 | 10 |  |
+| rooms | gateway.access.v1.AccessService | 8 |  | 8 | 8 |  |
+| rooms | setup.v1.ChatAppsService | 4 | 1 | 3 | 3 | 1 |
+| rooms | plugins.connector.v1.ConnectorService | 3 |  | 3 | 3 |  |
+| rooms | plugins.messaging.v1.MessagingService | 3 |  | 3 | 3 |  |
+| **rooms** | | **77** | **10** | **66** | **65** | **11** |
+| rt | terminal.v1.SudoService | 2 | 1 | 2 | 2 |  |
+| **rt** | | **2** | **1** | **2** | **2** | **0** |
+| security | secrets.v1.SecretService | 13 |  | 13 | 13 |  |
+| security | vault.v1.VaultService | 9 |  | 9 | 9 |  |
+| security | approvals.v1.ApprovalsService | 8 |  | 8 | 8 |  |
+| security | security.v1.SecurityService | 4 |  | 4 | 4 |  |
+| security | plugins.egress.v1.EgressService | 3 |  | 3 | 3 |  |
+| security | plugins.securityguidance.v1.SecurityGuidanceService | 3 | 1 | 2 | 2 | 1 |
+| **security** | | **40** | **1** | **39** | **39** | **1** |
+| shell | references.v1.ReferencesService | 7 |  | 5 | 7 |  |
+| shell | slash.v1.SlashService | 4 |  | 3 | 4 |  |
+| **shell** | | **11** | **0** | **8** | **11** | **0** |
+| tools | plugins.mcp.v1.McpService | 31 | 3 | 27 | 28 | 3 |
+| tools | plugins.lsp.v1.LspService | 8 |  | 8 | 8 |  |
+| tools | tools.v1.ToolService | 6 | 1 | 6 | 5 |  |
+| tools | terminal.v1.BackendService | 3 |  | 3 | 3 |  |
+| **tools** | | **48** | **4** | **44** | **44** | **3** |
+| **all** | | **994** | **104** | **910** | **916** | **63** |
 
 ## What each client lacks
 
-- **No client** (71): AgentService 14, BotsService 7, RunnerService 4, ServerService 4, McpService 3, RoomsService 3, DaemonService 2, DesktopService 2, LocalModelsService 2, SessionService 2, WebhooksService 2, BackupService 1, ChatAppsService 1, CronService 1, DeviceService 1, DiskCleanupService 1, ExtensionService 1, GatewayService 1, HooksService 1, KanbanService 1, and 17 more services.
-- **Only the web client** (128): KanbanService 20, PetService 18, SkillsService 14, ExtensionService 11, McpService 8, ProviderService 8, CuratorService 7, ProjectService 4, VaultService 4, AgentService 3, ConfigService 3, LocalModelsService 3, DoctorClientService 2, GenerateService 2, and 15 more services.
-- **Only the terminal client** (7): LanguageService 2, LineService 1, ShellPathService 1, ToolService 1, VoiceService 1, WebappService 1.
+- **No client** (63): AgentService 13, BotsService 7, ServerService 4, McpService 3, RoomsService 3, RunnerService 3, DaemonService 2, LanguageService 2, LocalModelsService 2, SessionService 2, WebhooksService 2, BackupService 1, ChatAppsService 1, CronService 1, DesktopService 1, DeviceService 1, DiskCleanupService 1, ExtensionService 1, HooksService 1, LoopsService 1, and 11 more services.
+- **Only the web client** (21): KanbanService 3, DoctorClientService 2, ReferencesService 2, ServerService 2, StatusClientService 2, CronService 1, DesktopService 1, ExtensionService 1, McpService 1, PetService 1, SessionService 1, SkillsService 1, SlashService 1, SpeechService 1, and 1 more services.
+- **Only the terminal client** (15): AgentService 1, DesktopService 1, GatewayService 1, KanbanService 1, LanguageService 1, LineService 1, NemoRelayService 1, RelayService 1, RunnerService 1, ShellPathService 1, TeamsPipelineService 1, ToolService 1, VoiceService 1, WebappService 1, and 1 more services.
 - **The terminal client neither reaches nor leaves out** (0): none.
 - **The web client neither reaches nor leaves out** (0): none.
-- **Functions of the SDK that reach the server and that the terminal client does not name** (15): `Client.Carry`, `Client.FollowExtensionEvents`, `Client.FollowHatch`, `Client.FollowOutbox`, `Client.InstallPet`, `Client.PickLanguage`, `Client.Run`, `Client.SaveSettings`, `Client.ServeMCP`, `Client.SettingText`, `Client.Value`, `Client.Words`, `Local`, `Server.Client`, `WakeListener.Disarm`.
+- **Functions of the SDK that reach the server and that the terminal client does not name** (16): `Client.Carry`, `Client.FollowExtensionEvents`, `Client.FollowLanguage`, `Client.FollowOutbox`, `Client.PushToTalk`, `Client.Report`, `Client.Reread`, `Client.RestoreSessions`, `Client.Run`, `Client.ServeMCP`, `Client.Value`, `Client.WakeWord`, `Client.Words`, `Local`, `Remote`, `WakeListener.Disarm`.
 
 ## Methods that can answer "not implemented"
 

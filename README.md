@@ -31,9 +31,8 @@ language calls.
 
 The icebath program is that server and its terminal client in one. It takes no arguments:
 
-- **Started in a terminal**, with its standard input and its standard output both one, it is the terminal client. It joins your
-  settings folder's server, or starts a server in its own process when nothing serves the folder.
-- **Started without a terminal**, by a service manager, in a container or with its input or output redirected, it is the icebath server.
+- **Started in a terminal**, when both stdin and stdout are attached to a terminal, it runs as the terminal client. It connects to the server for your settings folder, or starts an in-process server if none is running.
+- **Started without a terminal**, by a service manager, in a container, or with stdin or stdout redirected, it runs as the headless icebath server.
 
 This repository builds and releases the program. The server, its protos and the Go package that runs or reaches it are in
 [`lotekrelay/icebath-server`](https://github.com/lotekrelay/icebath-server), and the terminal client draws with
@@ -58,11 +57,11 @@ irm https://icebath.app | iex
 On Termux, run `pkg install -y openssl-tool` first, since the script checks the release signature with openssl.
 
 The script verifies the release signature and checksum and installs the program in `$XDG_DATA_HOME/icebath` or
-`~/.local/share/icebath`, in `/usr/local/lib/icebath` when it runs as root, or in `%LOCALAPPDATA%\Programs\icebath` on Windows. On Linux
-and macOS it links `icebath` from a folder on your PATH when it finds such a folder. `curl -fsSL https://icebath.app | sh -s -- --help`
-lists its options, and `--modify-path` adds the folder to your shell startup files. In PowerShell,
-`& ([scriptblock]::Create((irm https://icebath.app))) -ModifyPath` adds the install folder to your user PATH. When the program is not on
-PATH yet, start it by the path the installer prints and send `/path setup --yes` from your icebath client to put it there.
+`~/.local/share/icebath`, in `/usr/local/lib/icebath` when run as root, or in `%LOCALAPPDATA%\Programs\icebath` on Windows. On Linux
+and macOS it links `icebath` into a directory on your PATH if one exists. `curl -fsSL https://icebath.app | sh -s -- --help`
+lists its options, and `--modify-path` adds the install directory to your shell startup files. In PowerShell,
+`& ([scriptblock]::Create((irm https://icebath.app))) -ModifyPath` adds the install directory to your user PATH. If `icebath` is not on
+PATH yet, run it using the path printed by the installer and send `/path setup --yes` from your client to add it.
 
 ### Package managers
 
@@ -123,14 +122,14 @@ Go 1.27 or later: `go install -tags goolm github.com/lotekrelay/icebath/v3/cmd/i
 docker run -d --name icebath -p 127.0.0.1:7433:7433 -e ICEBATH_SERVER_ADDRESS=0.0.0.0:7433 -e ICEBATH_SERVER_TOKEN=<password> -e ICEBATH_UID=$(id -u) -e ICEBATH_GID=$(id -g) -v ~/.config/icebath:/opt/data ghcr.io/lotekrelay/icebath
 ```
 
-The image runs the icebath program with no arguments. Its settings folder is `/opt/data`, here your own `~/.config/icebath`.
-`ICEBATH_SERVER_ADDRESS` makes the server listen on every interface inside the container, which the port published on your computer's
-`127.0.0.1` reaches. `ICEBATH_SERVER_TOKEN` is the server password you choose, which your clients send, as in the link
-`http://icebath:<password>@127.0.0.1:7433` that `/server connect` takes. No client runs beside the server in the container to show
-a password the server generated, so choose it here. `ICEBATH_UID` and `ICEBATH_GID` make the files the server writes yours.
-`docker-compose.yml` runs the same image on your computer's network with your own settings folder, and `docker-compose.windows.yml` runs
-it with a volume and the port published on `127.0.0.1`. Both pass the variables in an `icebath.env` file beside them to the server, so
-`ICEBATH_SERVER_TOKEN` goes in that file.
+The image runs `icebath` with no arguments. Its settings folder is `/opt/data` (mapped from `~/.config/icebath` above).
+`ICEBATH_SERVER_ADDRESS` makes the server listen on all interfaces inside the container so the port published on your host's
+`127.0.0.1` can reach it. `ICEBATH_SERVER_TOKEN` sets the server password that clients use, as in the link
+`http://icebath:<password>@127.0.0.1:7433` passed to `/server connect`. There is no interactive client inside the container to display
+a generated password, so set one explicitly here. `ICEBATH_UID` and `ICEBATH_GID` ensure files written by the server are owned by your user.
+`docker-compose.yml` runs the same image on your host network with your settings folder, and `docker-compose.windows.yml` runs
+it with a volume and the port published on `127.0.0.1`. Both pass variables from an adjacent `icebath.env` file to the server, so
+put `ICEBATH_SERVER_TOKEN` in that file.
 
 ### NixOS and Home Manager
 
@@ -164,57 +163,53 @@ runs until it is stopped, by a termination signal, by `/service stop` from a cli
 
 ### The terminal client
 
-The window has nine places: Chat, Tasks, Automations, Messaging, Toolbox, Models, Safety, System and Settings. A place has pages, and
-a page shows the server's own data with a control for each thing the server can do there. Ctrl+O lists the places, and Ctrl+K
-searches the pages, the slash commands, the settings and your chats.
+The client opens on Chat. Everything else is a view you open when you need it: Tasks, Automation, Rooms, Models, Tools, Capabilities,
+Integrations, Security, Diagnostics and Settings. Ctrl+K opens the command palette, which searches views, sessions, slash commands and
+commands such as "Session settings" and "Workspace files". Esc goes back to Chat.
 
-In Chat, type a message to start a session with the agent in the folder you started the program in. `/` completes slash commands, and
-`@` completes a file or a folder to attach. The agent's requests appear with the conversation: approvals, questions and connections to
-MCP servers.
+In Chat, type a message to start a session in the folder you started the program in. `/` completes slash commands, `@` completes a
+reference to attach, and `!command` runs a shell command without sending it to the model. Approvals, questions and other requests from
+the agent appear above the composer.
 
-The same program brings the web client, which has every page of the terminal client under the same name. It is off until you turn it
-on or open it. Alt+K opens the page you are on in your browser, with the conversation and the draft you have there.
+The same program also serves the web client. It is off until you turn it on in Settings > Server.
 
 | Key | Action |
 | --- | --- |
-| Ctrl+O | Lists the places |
-| Ctrl+K | Searches pages, slash commands, settings and chats |
-| Alt+K | Opens the page you are on in the browser |
-| Alt+R | Shows the requests that wait for you |
-| Alt+N | Shows the notices |
-| Alt+P | Changes the profile or the server |
-| Alt+T | Switches between dark and light |
-| Alt+. | Opens the emergency stop, from every page and over a dialog too |
-| Esc | Closes what is open, or goes back |
-| Ctrl+C | Stops what is running. Quits when nothing is |
-| Ctrl+Q | Quits |
-| ? | Shows the keys of the page |
+| Ctrl+K | Command palette: views, sessions, slash commands, and actions |
+| Ctrl+B | Sessions sidebar |
+| Ctrl+N | New chat |
+| Alt+V | Hands-free voice |
+| Alt+D | Dictate message |
+| Alt+N | Notifications |
+| Alt+T | Dark or light theme |
+| Alt+. | Emergency stop, from anywhere, including over a dialog |
+| Esc | Closes a dialog, returns to Chat, or stops the running response |
+| ? | Keyboard shortcuts |
+| Ctrl+Q | Quit |
 
-- **Settings folder.** The server serves the folder that `ICEBATH_HOME` names. Without it, the server serves the `icebath` folder in your
-  user config folder: `$XDG_CONFIG_HOME/icebath` or `~/.config/icebath` on Linux, `~/Library/Application Support/icebath` on macOS,
-  `%APPDATA%\icebath` on Windows. One server serves a settings folder at a time. When the program starts for a folder that another
-  icebath server already serves, it stops and says that another icebath server serves the folder. It takes the folder over only from a
-  program that runs an embedded server, or from a server an older icebath left running.
-- **Profile.** A settings folder holds profiles, each with its own settings, keys and sessions. An `ICEBATH_HOME` that ends in
-  `profiles/<name>` starts the server on that profile, and otherwise `ICEBATH_PROFILE` picks it. Without either, the server starts on
-  the profile the `profiles.start` setting picks, or on `default`. A client picks the profile each call works in, so one server serves
-  every profile in its folder.
-- **Address.** The server listens at the `server.address` setting, `127.0.0.1:7433` by default, which only this computer reaches.
-  `ICEBATH_SERVER_ADDRESS` in the server's environment overrides it. To take clients from other computers, set `server.address` to an
-  address they reach, such as `0.0.0.0:7433`, and restart the server. When it starts, it prints its address to standard error.
-- **Password.** The server generates its password at its first start and keeps it as the secret setting `server.token`. To choose it
-  yourself, as for a server in a container or on a computer where no client runs, set `ICEBATH_SERVER_TOKEN` in the server's
-  environment, in the administrator's `.env` (in `/etc/icebath`, or the folder `ICEBATH_MANAGED_DIR` names), or in the `.env` beside
-  the icebath program. A profile's keys file never sets it. While the variable is set, the server takes that password and no other,
-  never saves it, and refuses to change `server.token`. Once the variable is removed, the saved password applies again, or the server
-  generates a new password at its next start.
+- **Settings folder.** The server uses the directory named by `ICEBATH_HOME`. Without it, the server uses the `icebath` folder inside your
+  user config directory: `$XDG_CONFIG_HOME/icebath` or `~/.config/icebath` on Linux, `~/Library/Application Support/icebath` on macOS,
+  `%APPDATA%\icebath` on Windows. Only one server can serve a settings folder at a time. If another icebath server is already running
+  for that folder, startup exits with an error. It takes over only from a process running an embedded server or from a server left running
+  by an older icebath version.
+- **Profile.** A settings folder holds profiles, each with its own settings, keys, and sessions. Setting `ICEBATH_HOME` to a path ending in
+  `profiles/<name>` starts the server on that profile; otherwise `ICEBATH_PROFILE` selects it. Without either, the server starts on the
+  profile set in `profiles.start`, or `default`. Clients choose which profile each request targets, so one server serves every profile in its folder.
+- **Address.** The server listens on `server.address`, `127.0.0.1:7433` by default (local machine only).
+  `ICEBATH_SERVER_ADDRESS` in the server's environment overrides it. To accept connections from other hosts, set `server.address` to a
+  reachable address such as `0.0.0.0:7433` and restart the server. On startup, the server prints its listen address to stderr.
+- **Password.** The server generates a password on first start and stores it in the secret setting `server.token`. To choose one
+  yourself (for example, in a container or on a headless host), set `ICEBATH_SERVER_TOKEN` in the server's environment, in the
+  administrator's `.env` (`/etc/icebath` or `ICEBATH_MANAGED_DIR`), or in the `.env` next to the `icebath` binary. A profile's keys file
+  never sets it. While the variable is set, the server accepts only that password, never saves it, and refuses changes to `server.token`.
+  Once the variable is unset, the saved password applies again (or the server generates a new one on next start).
 
 `/launchers add <profile>` writes a launcher, a script in your user bin folder (`~/.local/bin`), that starts the icebath program on that
 profile.
 
 ## Keep it running
 
-From a client on the server's computer, send:
+From a client on the server host, send:
 
 ```
 /service install --start
@@ -231,11 +226,11 @@ that variable. Otherwise the server takes its saved password.
 
 ## Reach the server
 
-A client on the server's computer does not need the password: it proves through the settings folder's private control channel that it
-runs as your account on that computer. A client on another computer sends the server password to the server's address. `/server` shows
-the password and the address to a client on the server's computer or one that connected with the password, and `/server link` gives the
+A client on the server host does not need the password: it proves through the settings folder's private control channel that it
+runs as your account on that host. A client on another computer sends the server password to the server's address. `/server` shows
+the password and the address to a client on the server host or one that connected with the password, and `/server link` gives the
 link a client on another computer connects with, such as `http://icebath:PASSWORD@192.168.1.20:7433`. `/server connect <link>` saves a
-server for a profile, and the terminal client then uses that server for the profile. When no client runs on the server's computer,
+server for a profile, and the terminal client then uses that server for the profile. When no client runs on the server host,
 start the server with `ICEBATH_SERVER_TOKEN` set to a password you choose, and the first client connects with that password.
 
 Any program can be a client. The [server's README](https://github.com/lotekrelay/icebath-server#readme) covers the Go package
@@ -244,23 +239,23 @@ and the MCP endpoint.
 
 ## Uninstall
 
-- **Install script, on Linux and macOS:** send `/uninstall program` from your icebath client. It lists what it stops and removes, and
-  the same words with `--confirm` and the word it names remove the program, its links, the PATH lines the installer wrote and the
-  background service that starts it.
-- **Install script, on Windows:** use Apps and Features, which removes the program, the background service that starts it, its profile
-  launchers and the PATH entry, or send `/uninstall program` as above.
+- **Install script, on Linux and macOS:** send `/uninstall program` from your icebath client. It lists everything that will be stopped and
+  removed; re-run the command with `--confirm <token>` (using the confirmation token it prints) to remove the program, its symlinks, the
+  PATH entries added by the installer, and the background service.
+- **Install script, on Windows:** use Apps and Features, which removes the program, its background service, profile launchers, and PATH
+  entry, or send `/uninstall program` as above.
 - **Package managers:** `brew uninstall --cask icebath`, `sudo apt remove icebath`, `sudo dnf remove icebath`, `apk del icebath`,
   `sudo pacman -R icebath-bin`, `nix profile remove icebath`, `winget uninstall --id lotekrelay.icebath --exact`,
   `scoop uninstall icebath`, `choco uninstall icebath`, `pipx uninstall icebath-server`.
-- **Settings, sessions and keys** stay in the settings folder after the program goes. `/uninstall data` removes them and keeps the
-  program, `/uninstall everything` removes both, and `@profile` limits either to the profiles you name. Send them before you remove the
-  program with a package manager, which keeps the settings folder. A program does the same through `UninstallService.Plan` and
-  `UninstallService.Run`.
+- **Settings, sessions, and keys** remain in the settings folder after uninstalling the program. `/uninstall data` removes them while keeping
+  the program, `/uninstall everything` removes both, and `@profile` restricts either command to specific profiles. Run these before
+  removing the program with a package manager (which leaves the settings folder intact). Programmatic callers can use `UninstallService.Plan`
+  and `UninstallService.Run`.
 
 ## Build and release
 
-`go.mod` pins the server and matrix, and a release is built from exactly those versions. To work on either beside this repository, keep
-their checkouts next to it and add a `go.work` (Git ignores it) that names them:
+`go.mod` pins the server and matrix versions, and releases are built from those exact versions. To develop against local checkouts of
+either repository, place them next to this repository and add a `go.work` file (ignored by Git):
 
 ```
 go 1.27.0
@@ -274,13 +269,13 @@ use (
 
 - `make build` builds `dist/icebath`, and `make dev` builds and runs it.
 - `make test` runs the tests.
-- `make notices` writes `THIRD_PARTY_NOTICES` for the modules `go.mod` requires, without the workspace. Run it after `go.mod` changes: every
-  release package carries the file.
-- `make release` tags the next release, and `make setup` prepares the signing keys and secrets a release needs.
+- `make notices` regenerates `THIRD_PARTY_NOTICES` from the modules required by `go.mod` (ignoring `go.work`). Run it after updating
+  `go.mod`: every release package includes this file.
+- `make release` tags the next release, and `make setup` prepares the signing keys and secrets needed for releases.
 
-A release takes several things from the server module at the version `go.mod` requires: the tools that verify checksums, build the
-wheels, and write the channel archive and the site documents, the sandbox image, and the container image's lockfiles. The Nix flake
-takes its service modules from the same server commit.
+Releases pull several assets from the pinned server module in `go.mod`: the tools that verify checksums, build Python wheels, and generate
+channel archives and site docs, plus the sandbox image and container lockfiles. The Nix flake reads its service modules from the same server
+commit.
 
 ## License
 

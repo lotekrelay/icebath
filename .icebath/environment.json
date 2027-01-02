@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "recipe": {
+    "name": "Go project",
+    "kind": "go",
+    "bootstrap": [],
+    "build": [
+      "go build ./..."
+    ],
+    "test": [
+      "go test ./...",
+      "make test",
+      "make build"
+    ],
+    "start": null,
+    "port": null,
+    "readinessPath": "/",
+    "evidence": [
+      "Detected go.mod"
+    ]
+  },
+  "updatedAt": "2027-01-02T01:17:36.827054+00:00"
+}

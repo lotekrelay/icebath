@@ -2,8 +2,8 @@ package views
 
 import (
 	"context"
-	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,31 +39,42 @@ func secretSourceMenu(p SecurityViewProps, src *secretsv1.Source, all []*secrets
 	if src.GetTokenEnv() != "" {
 		opts = append(opts, opt("token", "Save token", func() { open(&secretAction{Kind: "token", Source: src}) }))
 		if src.GetTokenSet() {
-			opts = append(opts, opt("forget", "Remove token", func() { open(&secretAction{Kind: "forget", Source: src}) }))
+			opts = append(opts, kit.SplitOption{
+				ID:            "forget",
+				Label:         "Remove token",
+				DividerBefore: true,
+				Danger:        true,
+				Run:           func() { open(&secretAction{Kind: "forget", Source: src}) },
+			})
 		}
 	}
 
 	// Mapped sources always load before bulk sources, so a source only moves among its own shape.
-	names := make([]string, len(all))
+	baseNames := make([]string, len(all))
 	at := 0
 	for i, s := range all {
-		names[i] = s.GetName()
+		baseNames[i] = s.GetName()
 		if s.GetName() == name {
 			at = i
 		}
 	}
 	move := func(to int) func() {
 		return func() {
-			names[at], names[to] = names[to], names[at]
+			svcs := p.Runtime.Services()
+			if svcs == nil || svcs.Secrets == nil {
+				return
+			}
+			next := slices.Clone(baseNames)
+			next[at], next[to] = next[to], next[at]
 			go func() {
 				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
 				defer cancel()
-				resp, err := p.Runtime.Services().Secrets.Reorder(bg, &secretsv1.ReorderRequest{Names: names})
+				resp, err := svcs.Secrets.Reorder(bg, &secretsv1.ReorderRequest{Names: next})
 				if p.OnNotice != nil {
 					if err != nil {
 						p.OnNotice(rt.DescribeError(err).Message)
-					} else {
-						p.OnNotice(resp.GetNote())
+					} else if note := strings.TrimSpace(resp.GetNote()); note != "" {
+						p.OnNotice(note)
 					}
 				}
 				reload()
@@ -103,7 +114,7 @@ func renderSecretBindings(t style.Theme, sources []*secretsv1.Source, open func(
 				}),
 			))
 		}
-		if card := kit.GroupCard(t, src.GetLabel()+" variables", fmt.Sprintf("%d", len(rows)), nil, rows...); card != nil {
+		if card := kit.GroupCard(t, src.GetLabel()+" variables", kit.Plural(len(rows), "variable", "variables"), nil, rows...); card != nil {
 			cards = append(cards, card)
 		}
 	}
@@ -115,18 +126,22 @@ func renderSecretDialog(t style.Theme, p SecurityViewProps, act *secretAction, o
 	props := secretDialogProps{Runtime: p.Runtime, Source: act.Source, Binding: act.Binding, OnClose: onClose, OnSaved: reload, OnNotice: p.OnNotice}
 	name, label := act.Source.GetName(), act.Source.GetLabel()
 
-	remove := func(call func(context.Context) (*secretsv1.ChangeResponse, error)) func() {
+	remove := func(call func(context.Context, *rt.Services) (*secretsv1.ChangeResponse, error)) func() {
 		return func() {
 			onClose()
+			svcs := p.Runtime.Services()
+			if svcs == nil || svcs.Secrets == nil {
+				return
+			}
 			go func() {
 				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
 				defer cancel()
-				resp, err := call(bg)
+				resp, err := call(bg, svcs)
 				if p.OnNotice != nil {
 					if err != nil {
 						p.OnNotice(rt.DescribeError(err).Message)
-					} else {
-						p.OnNotice(resp.GetNote())
+					} else if note := strings.TrimSpace(resp.GetNote()); note != "" {
+						p.OnNotice(note)
 					}
 				}
 				reload()
@@ -151,8 +166,8 @@ func renderSecretDialog(t style.Theme, p SecurityViewProps, act *secretAction, o
 			Message:      label + " will no longer set this variable. The item in " + label + " is kept.",
 			ConfirmLabel: "Remove",
 			OnCancel:     onClose,
-			OnConfirm: remove(func(ctx context.Context) (*secretsv1.ChangeResponse, error) {
-				return p.Runtime.Services().Secrets.Unbind(ctx, &secretsv1.UnbindRequest{Name: name, Variable: variable})
+			OnConfirm: remove(func(ctx context.Context, svcs *rt.Services) (*secretsv1.ChangeResponse, error) {
+				return svcs.Secrets.Unbind(ctx, &secretsv1.UnbindRequest{Name: name, Variable: variable})
 			}),
 		})
 	case "forget":
@@ -162,8 +177,8 @@ func renderSecretDialog(t style.Theme, p SecurityViewProps, act *secretAction, o
 			Message:      "This permanently removes the token from this profile's keys file.",
 			ConfirmLabel: "Remove",
 			OnCancel:     onClose,
-			OnConfirm: remove(func(ctx context.Context) (*secretsv1.ChangeResponse, error) {
-				return p.Runtime.Services().Secrets.Forget(ctx, &secretsv1.ForgetRequest{Name: name})
+			OnConfirm: remove(func(ctx context.Context, svcs *rt.Services) (*secretsv1.ChangeResponse, error) {
+				return svcs.Secrets.Forget(ctx, &secretsv1.ForgetRequest{Name: name})
 			}),
 		})
 	}
@@ -186,9 +201,21 @@ func secretRefusal(ref *secretsv1.Refusal, remedy string) string {
 		msg = strings.TrimSpace(msg + " " + remedy)
 	}
 	if msg == "" {
-		msg = "The source refused these values."
+		msg = "Secret source rejected these settings."
 	}
 	return msg
+}
+
+func secCleanSecretProse(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.HasPrefix(s, "A service account token, made at 1Password.com") {
+		return "Service account token from 1Password (Developer > Service accounts)."
+	}
+	s = strings.ReplaceAll(s, "on the computer icebath runs on", "on the server host")
+	return s
 }
 
 // secretOutcomeRows lists what a load does with each variable.
@@ -197,7 +224,10 @@ func secretOutcomeRows(t style.Theme, resp *secretsv1.PreviewResponse) []element
 	for _, w := range resp.GetWarnings() {
 		rows = append(rows, kit.StatusRow(t.Warning, t.FGSecondary, w))
 	}
-	for _, o := range resp.GetOutcomes() {
+	for i, o := range resp.GetOutcomes() {
+		if i > 0 || len(rows) > 0 {
+			rows = append(rows, kit.Hairline(t, 1))
+		}
 		dot := t.FGDisabled
 		switch o.GetAction() {
 		case secretsv1.Action_ACTION_EXPORT, secretsv1.Action_ACTION_EXPORTED:
@@ -232,8 +262,10 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 	loadForm := func(vals map[string]string) {
 		svcs := p.Runtime.Services()
 		if svcs == nil || svcs.Secrets == nil {
+			setBusy("")
 			return
 		}
+		setErrText("")
 		go func() {
 			// Listing choices can install the source's own program.
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 2*time.Minute)
@@ -248,14 +280,27 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 		}()
 	}
 	state.UseEffect(c, func() state.Cleanup {
+		setForm(nil)
+		setValues(map[string]string{})
+		setTyped(map[string]bool{})
+		setAdvanced(false)
+		setDone(nil)
+		setBusy("Loading setup...")
 		loadForm(nil)
 		return nil
 	}, state.On(name))
 
 	setValue := func(key, v string) {
+		setErrText("")
 		next := maps.Clone(values)
 		next[key] = v
 		setValues(next)
+	}
+
+	closeDialog := func() {
+		setValues(map[string]string{})
+		setErrText("")
+		p.OnClose()
 	}
 
 	submit := func() {
@@ -266,13 +311,26 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 		sent := maps.Clone(values)
 		kept := maps.Clone(values)
 		for _, f := range form.GetFields() {
-			v, changed := values[f.GetKey()]
-			if f.GetRequired() && (changed && strings.TrimSpace(v) == "" || !changed && !f.GetSet()) {
-				setErrText(f.GetTitle() + " is required.")
-				return
+			key := f.GetKey()
+			v, changed := values[key]
+			hasCurrent := f.GetSet() || strings.TrimSpace(f.GetValue()) != ""
+			if !changed && !hasCurrent {
+				for _, ch := range f.GetChoices() {
+					if ch.GetCurrent() && strings.TrimSpace(ch.GetValue()) != "" {
+						hasCurrent = true
+						sent[key] = ch.GetValue()
+						break
+					}
+				}
+			}
+			if f.GetRequired() && (!f.GetAdvanced() || advanced) {
+				if (changed && strings.TrimSpace(v) == "") || (!changed && !hasCurrent) {
+					setErrText(f.GetTitle() + " is required.")
+					return
+				}
 			}
 			if f.GetSecret() {
-				delete(kept, f.GetKey())
+				delete(kept, key)
 			}
 		}
 		setErrText("")
@@ -303,7 +361,7 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 	case done != nil:
 		msg := done.GetNote()
 		if msg == "" {
-			msg = label + " is on."
+			msg = label + " is enabled."
 		}
 		body = append(body, kit.StatusRow(t.Success, t.Success, msg))
 		if done.GetIdentity() != "" {
@@ -315,19 +373,25 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 			body = append(body, component.Text("Using the token in "+done.GetTokenEnv(), style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
 		}
 		if rows := secretOutcomeRows(t, done.GetPreview()); len(rows) > 0 {
-			body = append(body, component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off}, rows...))
+			body = append(body, component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, rows...))
 		}
-		actions = append(actions, kit.PrimaryBtn("secsrc-setup-done", "Done", style.Primary, p.OnClose))
+		actions = append(actions, kit.PrimaryBtn("secsrc-setup-done", "Done", style.Primary, closeDialog))
 
 	case form == nil:
 		if busy != "" {
 			body = append(body, kit.LoadingRow(t, busy))
 		}
-		actions = append(actions, kit.SecondaryBtn("secsrc-setup-cancel", "Cancel", style.ToneAuto, p.OnClose))
+		actions = append(actions, kit.SecondaryBtn("secsrc-setup-cancel", "Cancel", style.ToneAuto, closeDialog))
+		if busy == "" && errText != "" {
+			actions = append(actions, kit.PrimaryBtn("secsrc-setup-retry", "Retry", style.Primary, func() {
+				setBusy("Loading setup...")
+				loadForm(nil)
+			}))
+		}
 
 	case len(form.GetFields()) == 0:
 		body = append(body, component.Text(form.GetNote(), style.Style{FG: t.FG, TextWrap: style.WrapWord}))
-		actions = append(actions, kit.SecondaryBtn("secsrc-setup-cancel", "Close", style.ToneAuto, p.OnClose))
+		actions = append(actions, kit.SecondaryBtn("secsrc-setup-cancel", "Close", style.ToneAuto, closeDialog))
 
 	default:
 		lists, hasAdvanced := false, false
@@ -366,7 +430,7 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 					opts = append(opts, component.Choice[string]{Item: component.Item{Label: value}, Value: value})
 				}
 				opts = append(opts, component.Choice[string]{Item: component.Item{ID: "typed", Label: other}, Value: secretTypedValue})
-				body = append(body, secSelect(t, id, lbl, f.GetAbout(), value, opts, func(v string) {
+				body = append(body, secSelect(t, id, lbl, secCleanSecretProse(f.GetAbout()), value, opts, func(v string) {
 					if v == secretTypedValue {
 						next := maps.Clone(typed)
 						next[key] = true
@@ -381,33 +445,40 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 				if f.GetSecret() && f.GetSet() {
 					hint = "Saved. Type to replace."
 				}
-				body = append(body, secInput(t, secInputProps{
-					ID: id, Label: lbl, Hint: f.GetAbout(), Placeholder: hint, Secret: f.GetSecret(), Focus: i == 0 || typed[key],
+				ip := secInputProps{
+					ID: id, Label: lbl, Hint: secCleanSecretProse(f.GetAbout()), Placeholder: hint, Secret: f.GetSecret(), Focus: i == 0 || typed[key],
 					Value: value, Set: func(v string) { setValue(key, v) }, Submit: submit,
-				}))
+				}
+				if !f.GetSecret() && (key == "command" || strings.HasSuffix(key, ".command")) {
+					body = append(body, secTextArea(t, ip, 4))
+				} else {
+					body = append(body, secInput(t, ip))
+				}
 			}
-			if f.GetNote() != "" {
-				body = append(body, component.Text(f.GetNote(), style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
+			if note := secCleanSecretProse(f.GetNote()); note != "" {
+				body = append(body, component.Text(note, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
 			}
 			if f.GetRefusal() != nil {
 				body = append(body, kit.StatusRow(t.Warning, t.FGSecondary, secretRefusal(f.GetRefusal(), "")))
 			}
 		}
+		if docs := strings.TrimSpace(p.Source.GetDocs()); docs != "" {
+			body = append(body, component.Text("Docs: "+docs, style.Style{FG: t.FGDisabled, TextWrap: style.WrapWord}))
+		}
 		if busy != "" {
 			body = append(body, kit.LoadingRow(t, busy))
 		}
 		if hasAdvanced {
-			advLbl := "Advanced"
+			advLbl := "Advanced ▸"
 			if advanced {
-				advLbl = "Hide advanced"
+				advLbl = "Advanced ▾"
 			}
-			footer = kit.PlainBtn("secsrc-setup-advanced", advLbl, t.FGSecondary, false, func() { setAdvanced(!advanced) })
+			footer = kit.SecondaryBtn("secsrc-setup-advanced", advLbl, style.ToneAuto, func() { setAdvanced(!advanced) })
 		}
-		actions = append(actions, kit.SecondaryBtn("secsrc-setup-cancel", "Cancel", style.ToneAuto, p.OnClose))
+		actions = append(actions, kit.SecondaryBtn("secsrc-setup-cancel", "Cancel", style.ToneAuto, closeDialog))
 		if busy == "" {
 			if lists {
 				actions = append(actions, kit.SecondaryBtn("secsrc-setup-refresh", "Refresh", style.ToneAuto, func() {
-					setErrText("")
 					setBusy("Loading choices...")
 					loadForm(maps.Clone(values))
 				}))
@@ -419,9 +490,10 @@ var secretSetupDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 
 	return kit.ModalDialog(t, kit.ModalDialogProps{
 		ID:         "secsrc-setup-dialog",
+		Key:        "secsrc-setup-" + name,
 		Title:      "Set up " + label,
 		MaxWidth:   68,
-		OnClose:    p.OnClose,
+		OnClose:    closeDialog,
 		FooterLeft: footer,
 		Actions:    actions,
 	}, component.Col(component.Props{Width: style.Full, Gap: 1}, body...))
@@ -434,6 +506,15 @@ var secretTokenDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 	verify, setVerify := state.UseState(c, true)
 	busy, setBusy := state.UseState(c, false)
 	errText, setErrText := state.UseState(c, "")
+
+	closeDialog := func() {
+		if busy {
+			return
+		}
+		setToken("")
+		setErrText("")
+		p.OnClose()
+	}
 
 	submit := func() {
 		svcs := p.Runtime.Services()
@@ -462,8 +543,16 @@ var secretTokenDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 				return
 			}
 			msg := []string{"Saved " + p.Source.GetLabel() + " token."}
+			if resp.GetTokenEnv() != "" && resp.GetEnvPath() != "" {
+				msg = append(msg, "Stored in "+resp.GetTokenEnv()+" ("+resp.GetEnvPath()+").")
+			} else if resp.GetEnvPath() != "" {
+				msg = append(msg, "Stored in "+resp.GetEnvPath()+".")
+			}
 			if resp.GetIdentity() != "" {
 				msg = append(msg, "Signed in as "+resp.GetIdentity()+".")
+			}
+			if resp.GetDisabled() {
+				msg = append(msg, "Enable this source to load secrets from it.")
 			}
 			if resp.GetNote() != "" {
 				msg = append(msg, resp.GetNote())
@@ -486,8 +575,8 @@ var secretTokenDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 	}
 	body := []element.Node{
 		secInput(t, secInputProps{
-			ID: "secsrc-token-input", Label: "Token", Hint: p.Source.GetTokenHelp(), Placeholder: hint, Secret: true, Focus: true,
-			Value: token, Set: setToken, Submit: submit,
+			ID: "secsrc-token-input", Label: "Token", Hint: secCleanSecretProse(p.Source.GetTokenHelp()), Placeholder: hint, Secret: true, Focus: true,
+			Value: token, Set: func(v string) { setErrText(""); setToken(v) }, Submit: submit,
 		}),
 		kit.SettingRow(t, "Verify token", "", "Sign in with the token before saving it.", component.Switch(component.ToggleProps{
 			Field: component.Field[bool]{Props: component.Props{ID: "secsrc-token-verify"}, Value: state.Bind(verify, setVerify)},
@@ -500,11 +589,12 @@ var secretTokenDialog = component.New(func(c *state.Ctx, p secretDialogProps) el
 	}
 	return kit.ModalDialog(t, kit.ModalDialogProps{
 		ID:       "secsrc-token-dialog",
+		Key:      "secsrc-token-" + p.Source.GetName(),
 		Title:    p.Source.GetLabel() + " token",
 		MaxWidth: 62,
-		OnClose:  p.OnClose,
+		OnClose:  closeDialog,
 		Actions: []element.Node{
-			kit.SecondaryBtn("secsrc-token-cancel", "Cancel", style.ToneAuto, p.OnClose),
+			kit.SecondaryBtn("secsrc-token-cancel", "Cancel", style.ToneAuto, closeDialog),
 			kit.PrimaryBtn("secsrc-token-save", saveLbl, style.Primary, submit),
 		},
 	}, component.Col(component.Props{Width: style.Full, Gap: 1}, body...))
@@ -521,6 +611,7 @@ var secretPreviewDialog = component.New(func(c *state.Ctx, p secretDialogProps) 
 	run := func(apply bool) {
 		svcs := p.Runtime.Services()
 		if svcs == nil || svcs.Secrets == nil {
+			setBusy(false)
 			return
 		}
 		go func() {
@@ -540,6 +631,10 @@ var secretPreviewDialog = component.New(func(c *state.Ctx, p secretDialogProps) 
 		}()
 	}
 	state.UseEffect(c, func() state.Cleanup {
+		setResp(nil)
+		setApplied(false)
+		setErrText("")
+		setBusy(true)
 		run(false)
 		return nil
 	}, state.On(p.Source.GetName()))
@@ -552,11 +647,11 @@ var secretPreviewDialog = component.New(func(c *state.Ctx, p secretDialogProps) 
 		if len(resp.GetOutcomes()) == 0 {
 			rows = append(rows, component.Text("No variables to load", style.Style{FG: t.FGSecondary}))
 		}
-		body = append(body, component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off}, rows...))
+		body = append(body, component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, rows...))
 	}
 	body = append(body, secErrorPanel(t, errText))
 
-	sub := "Variables the next load sets"
+	sub := "Variables loaded on next reload"
 	if applied {
 		sub = "Applied to this profile"
 	}
@@ -570,6 +665,7 @@ var secretPreviewDialog = component.New(func(c *state.Ctx, p secretDialogProps) 
 	}
 	return kit.ModalDialog(t, kit.ModalDialogProps{
 		ID:       "secsrc-preview-dialog",
+		Key:      "secsrc-preview-" + p.Source.GetName(),
 		Title:    "Preview " + p.Source.GetLabel(),
 		Subtitle: sub,
 		MaxWidth: 68,
@@ -581,15 +677,28 @@ var secretPreviewDialog = component.New(func(c *state.Ctx, p secretDialogProps) 
 // secretBindDialog adds or edits one variable of a mapped source (SecretService.Bind and Rename).
 var secretBindDialog = component.New(func(c *state.Ctx, p secretDialogProps) element.Node {
 	t := state.Use(c, app.Theme)
-	oldVar, oldRef := p.Binding.GetVariable(), p.Binding.GetReference()
-	variable, setVariable := state.UseState(c, oldVar)
-	reference, setReference := state.UseState(c, oldRef)
+	initVar, initRef := p.Binding.GetVariable(), p.Binding.GetReference()
+	savedVar, setSavedVar := state.UseState(c, initVar)
+	savedRef, setSavedRef := state.UseState(c, initRef)
+	variable, setVariable := state.UseState(c, initVar)
+	reference, setReference := state.UseState(c, initRef)
+	busy, setBusy := state.UseState(c, false)
 	errText, setErrText := state.UseState(c, "")
+
+	state.UseEffect(c, func() state.Cleanup {
+		setSavedVar(initVar)
+		setSavedRef(initRef)
+		setVariable(initVar)
+		setReference(initRef)
+		setBusy(false)
+		setErrText("")
+		return nil
+	}, state.On(p.Source.GetName(), initVar, initRef))
 
 	submit := func() {
 		svcs := p.Runtime.Services()
 		v, ref := strings.TrimSpace(variable), strings.TrimSpace(reference)
-		if svcs == nil || svcs.Secrets == nil {
+		if busy || svcs == nil || svcs.Secrets == nil {
 			return
 		}
 		if v == "" || ref == "" {
@@ -597,32 +706,40 @@ var secretBindDialog = component.New(func(c *state.Ctx, p secretDialogProps) ele
 			return
 		}
 		setErrText("")
+		setBusy(true)
+		curVar, curRef := savedVar, savedRef
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 20*time.Second)
 			defer cancel()
 			note := ""
-			// The reference is saved first, so a refused reference leaves the old name in place.
-			target := oldVar
+			// Save the reference first so a refused reference leaves the existing variable name intact.
+			target := curVar
 			if target == "" {
 				target = v
 			}
-			if ref != oldRef {
-				resp, err := svcs.Secrets.Bind(bg, &secretsv1.BindRequest{Name: p.Source.GetName(), Variable: target, Reference: ref, Add: oldVar == ""})
+			if ref != curRef {
+				resp, err := svcs.Secrets.Bind(bg, &secretsv1.BindRequest{Name: p.Source.GetName(), Variable: target, Reference: ref, Add: curVar == ""})
 				if err != nil {
+					setBusy(false)
 					setErrText(rt.DescribeError(err).Message)
 					return
 				}
+				setSavedVar(target)
+				setSavedRef(ref)
 				note = resp.GetNote()
 			}
 			if target != v {
 				resp, err := svcs.Secrets.Rename(bg, &secretsv1.RenameRequest{Name: p.Source.GetName(), Variable: target, To: v})
 				if err != nil {
+					setBusy(false)
 					setErrText(rt.DescribeError(err).Message)
 					p.OnSaved()
 					return
 				}
+				setSavedVar(v)
 				note = resp.GetNote()
 			}
+			setBusy(false)
 			p.OnClose()
 			if note != "" && p.OnNotice != nil {
 				p.OnNotice(note)
@@ -632,22 +749,41 @@ var secretBindDialog = component.New(func(c *state.Ctx, p secretDialogProps) ele
 	}
 
 	title := "Add variable"
-	if oldVar != "" {
-		title = "Edit " + oldVar
+	if savedVar != "" {
+		title = "Edit " + savedVar
+	}
+	saveLbl := "Save"
+	if busy {
+		saveLbl = "Saving..."
 	}
 	return kit.ModalDialog(t, kit.ModalDialogProps{
 		ID:       "secsrc-bind-dialog",
+		Key:      "secsrc-bind-" + p.Source.GetName() + "-" + initVar,
 		Title:    title,
 		Subtitle: p.Source.GetLabel(),
 		MaxWidth: 62,
-		OnClose:  p.OnClose,
+		OnClose: func() {
+			if !busy {
+				p.OnClose()
+			}
+		},
 		Actions: []element.Node{
-			kit.SecondaryBtn("secsrc-bind-cancel", "Cancel", style.ToneAuto, p.OnClose),
-			kit.PrimaryBtn("secsrc-bind-save", "Save", style.Primary, submit),
+			kit.SecondaryBtn("secsrc-bind-cancel", "Cancel", style.ToneAuto, func() {
+				if !busy {
+					p.OnClose()
+				}
+			}),
+			kit.PrimaryBtn("secsrc-bind-save", saveLbl, style.Primary, submit),
 		},
 	}, component.Col(component.Props{Width: style.Full, Gap: 1},
-		secInput(t, secInputProps{ID: "secsrc-bind-var", Label: "Variable", Placeholder: "OPENAI_API_KEY", Focus: true, Value: variable, Set: setVariable, Submit: submit}),
-		secInput(t, secInputProps{ID: "secsrc-bind-ref", Label: "Reference", Hint: p.Source.GetFind(), Placeholder: p.Source.GetExample(), Value: reference, Set: setReference, Submit: submit}),
+		secInput(t, secInputProps{
+			ID: "secsrc-bind-var", Label: "Variable", Placeholder: "OPENAI_API_KEY", Focus: true,
+			Value: variable, Set: func(v string) { setErrText(""); setVariable(v) }, Submit: submit,
+		}),
+		secTextArea(t, secInputProps{
+			ID: "secsrc-bind-ref", Label: "Reference", Hint: secCleanSecretProse(p.Source.GetFind()), Placeholder: p.Source.GetExample(),
+			Value: reference, Set: func(v string) { setErrText(""); setReference(v) }, Submit: submit,
+		}, 3),
 		secErrorPanel(t, errText),
 	))
 })

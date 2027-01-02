@@ -84,6 +84,7 @@ import (
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/uninstall/v1/uninstallv1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/update/v1/updatev1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/vault/v1/vaultv1connect"
+	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/webapp/v1/webappv1connect"
 )
 
 // Services holds ConnectRPC v2 clients bound directly to icebath.Client.Conn() for all 88 server services.
@@ -177,6 +178,7 @@ type Services struct {
 	Uninstall        uninstallv1connect.UninstallServiceClient
 	Update           updatev1connect.UpdateServiceClient
 	Vault            vaultv1connect.VaultServiceClient
+	Webapp           webappv1connect.WebappServiceClient
 }
 
 // NewServices constructs all 88 ConnectRPC v2 clients from a single icebath.Client.Conn().
@@ -273,5 +275,6 @@ func NewServices(conn *connect.Client) *Services {
 		Uninstall:        uninstallv1connect.NewUninstallServiceClient(conn),
 		Update:           updatev1connect.NewUpdateServiceClient(conn),
 		Vault:            vaultv1connect.NewVaultServiceClient(conn),
+		Webapp:           webappv1connect.NewWebappServiceClient(conn),
 	}
 }

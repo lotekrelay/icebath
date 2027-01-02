@@ -99,7 +99,9 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 	// The stop belongs to the profile it was opened for.
 	state.UseEffect(c, func() state.Cleanup {
 		if moved {
-			notice("Emergency stop closed: profile changed to " + shell.Profile + ". Nothing was paused.")
+			if snap.Busy || strings.TrimSpace(reason) != "" {
+				notice("Profile changed to " + shell.Profile + " — emergency stop canceled")
+			}
 			closeDialog()
 		}
 		return nil
@@ -120,7 +122,7 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 			defer cancel()
-			resp, err := svcs.Pause.Pause(bg, &pausev1.PauseRequest{Profile: profile, Everything: everything, Reason: why, RequestId: rand.Text()})
+			_, err := svcs.Pause.Pause(bg, &pausev1.PauseRequest{Profile: profile, Everything: everything, Reason: why, RequestId: rand.Text()})
 			update(func(s *stopState) {
 				s.Busy = false
 				if err != nil {
@@ -131,10 +133,10 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 				return
 			}
 			setReason("")
-			if said := resp.GetSaid(); said != "" {
-				notice(said)
+			if everything {
+				notice("Paused everything")
 			} else {
-				notice("Paused")
+				notice("Paused profile " + profile)
 			}
 		}()
 	}
@@ -148,7 +150,7 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 			defer cancel()
-			resp, err := svcs.Pause.Unpause(bg, &pausev1.UnpauseRequest{Profile: target, OnlyProfile: target != "", Everything: target == "", RequestId: rand.Text()})
+			_, err := svcs.Pause.Unpause(bg, &pausev1.UnpauseRequest{Profile: target, OnlyProfile: target != "", Everything: target == "", RequestId: rand.Text()})
 			update(func(s *stopState) {
 				s.Busy = false
 				if err != nil {
@@ -158,11 +160,11 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 			if err != nil {
 				return
 			}
-			if said := resp.GetSaid(); said != "" {
-				notice(said)
-			} else {
-				notice("Resumed " + stop.GetScope())
+			scopeLbl := strings.TrimSpace(stop.GetScope())
+			if scopeLbl == "" {
+				scopeLbl = "everything"
 			}
+			notice("Resumed " + scopeLbl)
 		}()
 	}
 
@@ -199,6 +201,7 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 		holding = snap.Status.GetHolding()
 	}
 
+	var subHeader element.Node
 	var body []element.Node
 	var actions []element.Node
 
@@ -227,35 +230,33 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 			}
 		}
 		if len(idle) > 0 {
-			body = append(body, component.Text("On hold: "+strings.Join(idle, ", "), style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
+			if len(body) > 0 {
+				body = append(body, kit.Hairline(t, 1))
+			}
+			body = append(body, component.Text("Paused: "+strings.Join(idle, ", "), style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
 		}
-		actions = append(actions, kit.SecondaryBtn("stop-leave", "Leave paused", style.ToneAuto, closeDialog))
+		actions = append(actions, kit.SecondaryBtn("stop-leave", "Close", style.ToneAuto, closeDialog))
 
 	default:
 		opts := []kit.SegmentOption{
 			{ID: "stop-scope-all", Label: "Everything", Value: "all"},
 			{ID: "stop-scope-profile", Label: "Profile " + profile, Value: "profile"},
 		}
+		subHeader = kit.SegmentedBar("stop-scope", opts, scope, setScope)
 		body = append(body,
-			kit.SegmentedBar("stop-scope", opts, scope, setScope),
 			component.Col(component.Props{Width: style.Full, Gap: 0},
 				component.Text("Reason (optional)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{
-								ID:        "stop-reason",
-								Width:     style.Full,
-								Material:  style.Panel,
-								Elevation: style.Flat,
-								AutoFocus: true,
-								Disabled:  snap.Busy,
-							},
-							Value: state.Bind(reason, setReason),
-						},
-						Placeholder: "Shown to anyone who sends a request while paused",
-						OnSubmit:    func(string) { pauseNow() },
-					},
+				kit.AutoTextArea(kit.AutoTextAreaProps{
+					ID:            "stop-reason",
+					Value:         state.Bind(reason, setReason),
+					Placeholder:   "Shown to anyone who sends a request while paused",
+					MinRows:       1,
+					MaxRows:       4,
+					SubmitOnEnter: true,
+					AutoFocus:     true,
+					Disabled:      snap.Busy,
+					InModal:       true,
+					OnSubmit:      func(string) { pauseNow() },
 				}),
 			),
 		)
@@ -267,7 +268,7 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 			body = append(body, component.Text(line, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
 		}
 		if len(stops) > 0 {
-			if card := kit.GroupCard(t, "Other stops", "", nil, stopRows(stops)...); card != nil {
+			if card := kit.GroupCard(t, "Active pauses", "", nil, stopRows(stops)...); card != nil {
 				body = append(body, card)
 			}
 		}
@@ -287,10 +288,11 @@ var StopDialog = component.New(func(c *state.Ctx, p StopDialogProps) element.Nod
 	}
 
 	return kit.ModalDialog(t, kit.ModalDialogProps{
-		ID:       "stop-dialog",
-		Title:    "Emergency stop",
-		MaxWidth: 68,
-		OnClose:  closeDialog,
-		Actions:  actions,
+		ID:        "stop-dialog",
+		Title:     "Emergency stop",
+		SubHeader: subHeader,
+		MaxWidth:  68,
+		OnClose:   closeDialog,
+		Actions:   actions,
 	}, component.Col(component.Props{Width: style.Full, Gap: 1}, body...))
 })

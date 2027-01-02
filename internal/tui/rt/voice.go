@@ -2,6 +2,7 @@ package rt
 
 import (
 	"context"
+	"errors"
 	"math"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ type VoiceController struct {
 	rev       atomic.Uint64
 	lifeCtx   context.Context
 	cli       *icebath.Client
+	svcs      *Services
 	profile   string
 	sessionFn func() string
 	conv      *icebath.Conversation
@@ -81,6 +83,7 @@ func (v *VoiceController) SyncStatus(
 	v.mu.Lock()
 	v.lifeCtx = ctx
 	v.cli = cli
+	v.svcs = svcs
 	v.profile = profile
 	v.sessionFn = sessionFn
 	v.mu.Unlock()
@@ -309,7 +312,176 @@ func (v *VoiceController) startHandsFree(ctx context.Context, cli *icebath.Clien
 	v.snap.Energy = defaultEnergy(0.25)
 	v.publishLocked()
 	v.mu.Unlock()
+	go v.warmRecognizer(ctx, cli, profile)
 	return nil
+}
+
+// warmRecognizer preloads the profile's speech-to-text engine while the user starts talking. The server preloads the voice itself.
+func (v *VoiceController) warmRecognizer(ctx context.Context, cli *icebath.Client, profile string) {
+	v.mu.Lock()
+	svcs := v.svcs
+	v.mu.Unlock()
+	if svcs == nil || svcs.Speech == nil {
+		return
+	}
+	resp, err := svcs.Speech.Lease(ctx, &speechv1.LeaseRequest{
+		Profile: profile,
+		Lease:   "tui-" + cli.Window(),
+		Active:  true,
+		Kind:    speechv1.Kind_KIND_RECOGNIZER,
+	})
+	if ctx.Err() != nil {
+		return
+	}
+	msg := resp.GetError()
+	if err != nil {
+		msg = DescribeError(err).Message
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if msg == "" || (v.conv == nil && v.dict == nil) {
+		return
+	}
+	v.snap.Err = msg
+	v.publishLocked()
+}
+
+// Dictate records one utterance from this computer's microphone and transcribes it live without a session turn.
+// onDone receives the final transcript, or nil when Toggle cancelled the dictation.
+func (v *VoiceController) Dictate(ctx context.Context, cli *icebath.Client, profile, sessionID string, onDone func(*speechv1.Transcript, error)) error {
+	if cli == nil {
+		return nil
+	}
+	v.mu.Lock()
+	if v.conv != nil || v.dict != nil {
+		v.mu.Unlock()
+		return errors.New("Voice is already running.")
+	}
+	wl := v.wake
+	v.mu.Unlock()
+	if wl != nil {
+		pCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_ = wl.Pause(pCtx)
+		cancel()
+	}
+
+	dict, err := cli.Dictate(ctx, icebath.DictationOptions{
+		Profile:  profile,
+		Session:  sessionID,
+		Surface:  icebath.KindTUI,
+		Endpoint: true,
+		Events:   v.onHeard,
+	})
+	if err != nil {
+		v.resumeWakeAsync()
+		return err
+	}
+
+	v.mu.Lock()
+	if v.conv != nil || v.dict != nil {
+		v.mu.Unlock()
+		_ = dict.Close()
+		return errors.New("Voice is already running.")
+	}
+	v.dict = dict
+	v.snap.Enabled = true
+	v.snap.Active = true
+	v.snap.Stage = "LISTENING"
+	v.snap.Transcript = ""
+	v.snap.Err = ""
+	v.snap.Energy = defaultEnergy(0.25)
+	v.publishLocked()
+	v.mu.Unlock()
+	go v.warmRecognizer(ctx, cli, profile)
+
+	go func() {
+		<-dict.Done()
+		v.mu.Lock()
+		current := v.dict == dict
+		if current {
+			v.dict = nil
+			v.snap.Active = false
+			v.snap.Stage = ""
+			v.snap.Transcript = ""
+			v.snap.Energy = nil
+			v.publishLocked()
+		}
+		v.mu.Unlock()
+		if !current {
+			onDone(nil, nil)
+			return
+		}
+		v.resumeWakeAsync()
+		onDone(dict.Transcript(), dict.Err())
+	}()
+	return nil
+}
+
+// FinishDictation stops recording and lets the running dictation transcribe what it heard.
+func (v *VoiceController) FinishDictation() {
+	v.mu.Lock()
+	dict := v.dict
+	v.mu.Unlock()
+	if dict != nil {
+		_ = dict.End()
+	}
+}
+
+func (v *VoiceController) onHeard(ev *speechv1.Heard) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.dict == nil {
+		return
+	}
+	if partial := ev.GetPartial(); partial != "" {
+		v.snap.Stage = "HEARING"
+		v.snap.Transcript = partial
+		v.snap.Energy = defaultEnergy(0.82)
+	}
+	if ev.GetEnded() {
+		v.snap.Stage = "THINKING"
+		v.snap.Energy = defaultEnergy(0.35)
+	}
+	v.publishLocked()
+}
+
+// StopPhrase ends the running voice conversation when text is one of the profile's stop phrases, and reports whether it was one.
+func (v *VoiceController) StopPhrase(ctx context.Context, text string) (bool, error) {
+	v.mu.Lock()
+	conv := v.conv
+	v.mu.Unlock()
+	if conv == nil || strings.TrimSpace(text) == "" {
+		return false, nil
+	}
+	stop, _, err := conv.StopPhrase(ctx, text)
+	return stop, err
+}
+
+// WakeHolder returns the server's ID of this client's wake-word listener, empty when none is armed.
+func (v *VoiceController) WakeHolder() string {
+	v.mu.Lock()
+	wl := v.wake
+	v.mu.Unlock()
+	if wl == nil {
+		return ""
+	}
+	return wl.Holder()
+}
+
+// ReleaseWake closes the wake-word listener so the next SyncStatus arms one with the current settings.
+func (v *VoiceController) ReleaseWake() {
+	v.mu.Lock()
+	wl := v.wake
+	v.wake = nil
+	if wl != nil {
+		v.snap.WakeArmed = false
+		v.publishLocked()
+	}
+	v.mu.Unlock()
+	if wl != nil {
+		_ = wl.Close()
+		<-wl.Done()
+	}
 }
 
 // Stop ends any running voice conversation, dictation, or wake-word listener cleanly.

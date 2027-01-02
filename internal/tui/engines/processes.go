@@ -2,6 +2,7 @@ package engines
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"sync"
@@ -342,18 +343,39 @@ var ProcessesPanel = component.New(func(c *state.Ctx, p ProcessesPanelProps) ele
 				if svcs == nil || svcs.Processes == nil {
 					return
 				}
+				// Collect every distinct SessionId (including "" for non-session processes) from running processes,
+				// because StopRequest{SessionId: ""} only kills non-session processes.
+				sessionIDs := runningProcessSessionIDs(snap.Procs)
 				go func() {
 					bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 					defer cancel()
-					resp, err := svcs.Processes.Stop(bg, &terminalv1.StopRequest{})
-					if err != nil {
+					var totalKilled int32
+					var firstErr error
+					for _, sid := range sessionIDs {
+						resp, err := svcs.Processes.Stop(bg, &terminalv1.StopRequest{
+							SessionId: sid,
+							RequestId: rand.Text(),
+						})
+						if err != nil {
+							if firstErr == nil {
+								firstErr = err
+							}
+							continue
+						}
+						totalKilled += resp.GetKilled()
+					}
+					if totalKilled == 0 && firstErr != nil {
 						if p.OnNotice != nil {
-							p.OnNotice(rt.DescribeError(err).Message)
+							p.OnNotice(rt.DescribeError(firstErr).Message)
 						}
 						return
 					}
 					if p.OnNotice != nil {
-						p.OnNotice(fmt.Sprintf("Stopped %d processes", resp.GetKilled()))
+						msg := "Stopped " + kit.Plural(int(totalKilled), "process", "processes")
+						if firstErr != nil {
+							msg += " (" + rt.DescribeError(firstErr).Message + ")"
+						}
+						p.OnNotice(msg)
 					}
 				}()
 			},
@@ -362,3 +384,22 @@ var ProcessesPanel = component.New(func(c *state.Ctx, p ProcessesPanelProps) ele
 
 	return component.Col(component.Props{Width: style.Full, Gap: 1}, nodes...)
 })
+
+func runningProcessSessionIDs(procs []*terminalv1.Process) []string {
+	seen := map[string]bool{}
+	var sessionIDs []string
+	for _, pr := range procs {
+		if !strings.EqualFold(pr.GetStatus(), "running") {
+			continue
+		}
+		sid := pr.GetSessionId()
+		if !seen[sid] {
+			seen[sid] = true
+			sessionIDs = append(sessionIDs, sid)
+		}
+	}
+	if len(sessionIDs) == 0 {
+		return []string{""}
+	}
+	return sessionIDs
+}

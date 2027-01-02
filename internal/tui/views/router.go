@@ -26,22 +26,20 @@ type RouterProps struct {
 func Render(p RouterProps) element.Node {
 	switch p.Route.View {
 	case nav.ViewSettings:
-		return engines.SettingsView(engines.SettingsViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: p.Route.Section,
-			FocusKey:   p.Route.Target,
-			NavSeq:     p.Route.NavSeq,
-			OnNavigate: p.OnNavigate,
-			OnNotice:   p.OnNotice,
-		})
+		if p.Route.Section == "server" || p.Route.Section == "webapp" {
+			return ConnectWorkspace(p)
+		}
+		return SystemWorkspace(p)
 	case nav.ViewModels:
 		return ModelsView(ModelsViewProps{
 			Runtime:    p.Runtime,
 			Viewport:   p.Viewport,
 			InitialSec: p.Route.Section,
+			Argument:   p.Route.Argument,
+			Target:     p.Route.Target,
 			NavSeq:     p.Route.NavSeq,
 			RefreshRev: p.RefreshRev,
+			OnNavigate: p.OnNavigate,
 			OnSignIn:   p.OnSignIn,
 			OnNotice:   p.OnNotice,
 		})
@@ -50,7 +48,10 @@ func Render(p RouterProps) element.Node {
 			Runtime:    p.Runtime,
 			Viewport:   p.Viewport,
 			InitialSec: p.Route.Section,
+			Argument:   p.Route.Argument,
+			Target:     p.Route.Target,
 			NavSeq:     p.Route.NavSeq,
+			OnNavigate: p.OnNavigate,
 			OnNotice:   p.OnNotice,
 		})
 	case nav.ViewSchedules:
@@ -58,73 +59,44 @@ func Render(p RouterProps) element.Node {
 			Runtime:    p.Runtime,
 			Viewport:   p.Viewport,
 			InitialSec: p.Route.Section,
+			Argument:   p.Route.Argument,
+			Target:     p.Route.Target,
 			NavSeq:     p.Route.NavSeq,
+			OnNavigate: p.OnNavigate,
 			OnNotice:   p.OnNotice,
 		})
 	case nav.ViewRooms:
-		return RoomsView(RoomsViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: p.Route.Section,
-			NavSeq:     p.Route.NavSeq,
-			OnNavigate: p.OnNavigate,
-			OnNotice:   p.OnNotice,
-		})
+		return ConnectWorkspace(p)
 	case nav.ViewTools:
-		return ToolsView(ToolsViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: p.Route.Section,
-			NavSeq:     p.Route.NavSeq,
-			RefreshRev: p.RefreshRev,
-			OnNavigate: p.OnNavigate,
-			OnSignIn:   p.OnSignIn,
-			OnNotice:   p.OnNotice,
-		})
+		if p.Route.Section == "sandbox" {
+			return SystemWorkspace(p)
+		}
+		return ToolsWorkspace(p)
 	case nav.ViewCapabilities:
-		return CapabilitiesView(CapabilitiesViewProps{
-			Runtime:      p.Runtime,
-			Viewport:     p.Viewport,
-			InitialSec:   p.Route.Section,
-			NavSeq:       p.Route.NavSeq,
-			OnNavigate:   p.OnNavigate,
-			OnOpenWidget: p.OnOpenWidget,
-			OnNotice:     p.OnNotice,
-		})
+		return ToolsWorkspace(p)
 	case nav.ViewIntegrations:
-		return IntegrationsView(IntegrationsViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: p.Route.Section,
-			NavSeq:     p.Route.NavSeq,
-			OnNavigate: p.OnNavigate,
-			OnSignIn:   p.OnSignIn,
-			OnNotice:   p.OnNotice,
-		})
-	case nav.ViewSecurity:
-		return SecurityView(SecurityViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: p.Route.Section,
-			NavSeq:     p.Route.NavSeq,
-			OnNavigate: p.OnNavigate,
-			OnNotice:   p.OnNotice,
-		})
-	case nav.ViewConsole:
-		return ConsoleView(ConsoleViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: p.Route.Section,
-			NavSeq:     p.Route.NavSeq,
-			OnNotice:   p.OnNotice,
-		})
+		switch p.Route.Section {
+		case "media", "relay":
+			return ModelsView(ModelsViewProps{
+				Runtime:    p.Runtime,
+				Viewport:   p.Viewport,
+				InitialSec: p.Route.Section,
+				Argument:   p.Route.Argument,
+				Target:     p.Route.Target,
+				NavSeq:     p.Route.NavSeq,
+				RefreshRev: p.RefreshRev,
+				OnNavigate: p.OnNavigate,
+				OnSignIn:   p.OnSignIn,
+				OnNotice:   p.OnNotice,
+			})
+		case "peers", "meet", "teams":
+			return ConnectWorkspace(p)
+		default:
+			return ToolsWorkspace(p)
+		}
+	case nav.ViewSecurity, nav.ViewConsole:
+		return SystemWorkspace(p)
 	default:
-		return engines.SettingsView(engines.SettingsViewProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			InitialSec: "config",
-			OnNavigate: p.OnNavigate,
-			OnNotice:   p.OnNotice,
-		})
+		return SystemWorkspace(p)
 	}
 }

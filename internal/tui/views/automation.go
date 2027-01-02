@@ -2,15 +2,16 @@ package views
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
-	batchv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/batch/v1"
+	configv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1"
 	cronv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/cron/v1"
 	loopsv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/loops/v1"
 	webhooksv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/webhooks/v1"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/lotekrelay/icebath/v3/internal/tui/engines"
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
+	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 )
 
@@ -38,12 +40,15 @@ type autoData struct {
 	Runs           *runnerv1.ListResponse
 }
 
-// AutomationViewProps configures Cron jobs, Loops, Webhooks, Unattended runs, and Batches.
+// AutomationViewProps configures Cron jobs, Inbox, Loops, Webhooks, Unattended runs, Deliveries, and Batches.
 type AutomationViewProps struct {
 	Runtime    *rt.Runtime
 	Viewport   style.Size
 	InitialSec string
+	Argument   string
+	Target     string
 	NavSeq     uint64
+	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
 
@@ -58,39 +63,55 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 
 	initSec := "cron"
 	switch p.InitialSec {
-	case "loops", "webhooks", "runs", "batch":
+	case "inbox", "loops", "webhooks", "runs", "deliveries", "batch":
 		initSec = p.InitialSec
 	}
 	section, setSection := state.UseState(c, initSec)
+	inboxUnread, setInboxUnread := state.UseState[int32](c, 0)
 
 	// Cron modals
-	cronNewOpen, setCronNewOpen := state.UseState(c, false)
-	cronNewName, setCronNewName := state.UseState(c, "")
-	cronNewSched, setCronNewSched := state.UseState(c, "")
-	cronNewPrompt, setCronNewPrompt := state.UseState(c, "")
+	cronFormOpen, setCronFormOpen := state.UseState(c, false)
+	cronEdit, setCronEdit := state.UseState[*cronv1.Job](c, nil)
+	cronTplOpen, setCronTplOpen := state.UseState(c, false)
+	cronJobOpen, setCronJobOpen := state.UseState(c, "")
+	cronAction, setCronAction := state.UseState[*autoCronActionReq](c, nil)
 	confirmRemoveCron, setConfirmRemoveCron := state.UseState[*cronv1.Job](c, nil)
 
 	// Loops modals
-	loopNewOpen, setLoopNewOpen := state.UseState(c, false)
-	loopNewSess, setLoopNewSess := state.UseState(c, "")
-	loopNewEvery, setLoopNewEvery := state.UseState(c, "")
-	loopNewPrompt, setLoopNewPrompt := state.UseState(c, "")
+	loopFormOpen, setLoopFormOpen := state.UseState(c, false)
+	loopFormBeat, setLoopFormBeat := state.UseState(c, false)
+	loopEdit, setLoopEdit := state.UseState[*loopsv1.Loop](c, nil)
+	loopOpen, setLoopOpen := state.UseState(c, "")
 	confirmRemoveLoop, setConfirmRemoveLoop := state.UseState[*loopsv1.Loop](c, nil)
 
-	// Webhooks modals
-	hookNewOpen, setHookNewOpen := state.UseState(c, false)
-	hookNewName, setHookNewName := state.UseState(c, "")
-	hookNewEvents, setHookNewEvents := state.UseState(c, "")
-	hookNewPrompt, setHookNewPrompt := state.UseState(c, "")
-	hookSecretShown, setHookSecretShown := state.UseState(c, "")
+	// Webhooks state & modals
+	hookTab, setHookTab := state.UseState(c, "routes")
+	hookFormOpen, setHookFormOpen := state.UseState(c, false)
+	hookEdit, setHookEdit := state.UseState[*webhooksv1.Hook](c, nil)
+	hookTest, setHookTest := state.UseState[*webhooksv1.Hook](c, nil)
+	hookSecret, setHookSecret := state.UseState[*autoHookSecretInfo](c, nil)
+	hookOpen, setHookOpen := state.UseState(c, "")
 	confirmRemoveHook, setConfirmRemoveHook := state.UseState[*webhooksv1.Hook](c, nil)
+	confirmRotateHook, setConfirmRotateHook := state.UseState(c, "")
+	enablingListener, setEnablingListener := state.UseState(c, false)
 
-	// Batches modal
+	// Unattended runs & deliveries state & modals
+	runsSubTab, setRunsSubTab := state.UseState(c, "runs")
+	runsFilter, setRunsFilter := state.UseState(c, "all")
+	runsSource, setRunsSource := state.UseState(c, "")
+	runsSearch, setRunsSearch := state.UseState(c, "")
+	runOpen, setRunOpen := state.UseState(c, autoRunRef{})
+	cancelRun, setCancelRun := state.UseState[*runnerv1.Run](c, nil)
+	cancelReason, setCancelReason := state.UseState(c, "")
+	cancelBusy, setCancelBusy := state.UseState(c, false)
+	cancelErr, setCancelErr := state.UseState(c, "")
+	deliveriesFilter, setDeliveriesFilter := state.UseState(c, "")
+
+	// Batches modals
 	batchNewOpen, setBatchNewOpen := state.UseState(c, false)
-	batchNewName, setBatchNewName := state.UseState(c, "")
-	batchNewDataset, setBatchNewDataset := state.UseState(c, "")
-	batchNewWorkers, setBatchNewWorkers := state.UseState(c, "")
-	batchNewMax, setBatchNewMax := state.UseState(c, "")
+	batchOpen, setBatchOpen := state.UseState(c, "")
+
+	handledNavSeq := state.UseRef(c, ^uint64(0))
 
 	updateData := func(fn func(*autoData)) {
 		muRef.Current.Lock()
@@ -101,7 +122,40 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 		storeRef.Current.Set(cur)
 	}
 
+	closeAllModals := func() {
+		setCronFormOpen(false)
+		setCronEdit(nil)
+		setCronTplOpen(false)
+		setCronJobOpen("")
+		setCronAction(nil)
+		setConfirmRemoveCron(nil)
+		setLoopFormOpen(false)
+		setLoopEdit(nil)
+		setLoopOpen("")
+		setConfirmRemoveLoop(nil)
+		setHookFormOpen(false)
+		setHookEdit(nil)
+		setHookTest(nil)
+		setHookSecret(nil)
+		setHookOpen("")
+		setConfirmRemoveHook(nil)
+		setConfirmRotateHook("")
+		setRunOpen(autoRunRef{})
+		setCancelRun(nil)
+		setCancelReason("")
+		setCancelErr("")
+		setBatchNewOpen(false)
+		setBatchOpen("")
+	}
+
+	// Core followers (Cron + Unattended runs stay active for sidebar badges) + profile-switch reset.
 	state.UseEffect(c, func() state.Cleanup {
+		muRef.Current.Lock()
+		storeRef.Current.Set(autoData{})
+		muRef.Current.Unlock()
+		setInboxUnread(0)
+		closeAllModals()
+
 		cli := p.Runtime.Client()
 		if cli == nil {
 			updateData(func(d *autoData) {
@@ -115,55 +169,275 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 		cf := cli.FollowCron(p.Runtime.Ctx(), &cronv1.ListRequest{}, func(resp *cronv1.ListResponse) {
 			updateData(func(d *autoData) { d.Cron = resp; d.CronLoaded = true })
 		}, icebath.FollowOptions{})
-		lf := cli.FollowLoops(p.Runtime.Ctx(), &loopsv1.ListRequest{}, func(resp *loopsv1.ListResponse) {
-			updateData(func(d *autoData) { d.Loops = resp; d.LoopsLoaded = true })
-		}, icebath.FollowOptions{})
-		wf := cli.FollowWebhooks(p.Runtime.Ctx(), &webhooksv1.ListRequest{}, func(resp *webhooksv1.ListResponse) {
-			updateData(func(d *autoData) { d.Webhooks = resp; d.WebhooksLoaded = true })
-		}, icebath.FollowOptions{})
 		rf := cli.FollowUnattendedRuns(p.Runtime.Ctx(), &runnerv1.ListRequest{}, func(resp *runnerv1.ListResponse) {
 			updateData(func(d *autoData) { d.Runs = resp; d.RunsLoaded = true })
 		}, icebath.FollowOptions{})
 		return func() {
 			cf.Stop()
-			lf.Stop()
-			wf.Stop()
 			rf.Stop()
 		}
 	}, state.On(p.Runtime, shellSnap.Profile))
+
+	// Section-scoped Loops follower to avoid unnecessary background streams.
+	loopsActive := section == "loops" || loopOpen != ""
+	state.UseEffect(c, func() state.Cleanup {
+		if !loopsActive {
+			return nil
+		}
+		cli := p.Runtime.Client()
+		if cli == nil {
+			updateData(func(d *autoData) { d.LoopsLoaded = true })
+			return nil
+		}
+		lf := cli.FollowLoops(p.Runtime.Ctx(), &loopsv1.ListRequest{}, func(resp *loopsv1.ListResponse) {
+			updateData(func(d *autoData) { d.Loops = resp; d.LoopsLoaded = true })
+		}, icebath.FollowOptions{})
+		return func() { lf.Stop() }
+	}, state.On(p.Runtime, shellSnap.Profile, loopsActive))
+
+	// Section-scoped Webhooks follower.
+	hooksActive := section == "webhooks" || hookOpen != ""
+	state.UseEffect(c, func() state.Cleanup {
+		if !hooksActive {
+			return nil
+		}
+		cli := p.Runtime.Client()
+		if cli == nil {
+			updateData(func(d *autoData) { d.WebhooksLoaded = true })
+			return nil
+		}
+		wf := cli.FollowWebhooks(p.Runtime.Ctx(), &webhooksv1.ListRequest{}, func(resp *webhooksv1.ListResponse) {
+			updateData(func(d *autoData) { d.Webhooks = resp; d.WebhooksLoaded = true })
+		}, icebath.FollowOptions{})
+		return func() { wf.Stop() }
+	}, state.On(p.Runtime, shellSnap.Profile, hooksActive))
+
+	// Keep the Inbox sidebar unread badge up to date whenever Cron state ticks.
+	state.UseEffect(c, func() state.Cleanup {
+		svcs := p.Runtime.Services()
+		if svcs == nil || svcs.Cron == nil {
+			return nil
+		}
+		cronSvc := svcs.Cron
+		bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
+		go func() {
+			defer cancel()
+			resp, err := cronSvc.Inbox(bg, &cronv1.InboxRequest{Limit: 1})
+			if bg.Err() == context.Canceled || err != nil {
+				return
+			}
+			setInboxUnread(resp.GetUnread())
+		}()
+		return func() { cancel() }
+	}, state.On(p.Runtime, shellSnap.Profile, data.Cron))
 
 	state.UseEffect(c, func() state.Cleanup {
 		setSection(initSec)
 		return nil
 	}, state.On(initSec, p.NavSeq))
 
-	svcs := p.Runtime.Services()
 	openNewCron := func() {
-		setCronNewName("")
-		setCronNewSched("every 1h")
-		setCronNewPrompt("")
-		setCronNewOpen(true)
+		setCronEdit(nil)
+		setCronFormOpen(true)
 	}
 	openNewLoop := func() {
-		setLoopNewSess(p.Runtime.SessionStore.Get().SessionID)
-		setLoopNewEvery("15m")
-		setLoopNewPrompt("")
-		setLoopNewOpen(true)
+		setLoopEdit(nil)
+		setLoopFormBeat(false)
+		setLoopFormOpen(true)
+	}
+	openNewBeat := func() {
+		setLoopEdit(nil)
+		setLoopFormBeat(true)
+		setLoopFormOpen(true)
 	}
 	openNewHook := func() {
-		setHookNewName("")
-		setHookNewEvents("")
-		setHookNewPrompt("")
-		setHookNewOpen(true)
+		setHookEdit(nil)
+		setHookFormOpen(true)
 	}
 	openNewBatch := func() {
-		setBatchNewName("")
-		setBatchNewDataset("")
-		setBatchNewWorkers("")
-		setBatchNewMax("")
 		setBatchNewOpen(true)
 	}
 
+	// Honor deep-links carried in Route.Argument / Route.Target once per navigation.
+	state.UseEffect(c, func() state.Cleanup {
+		arg := strings.TrimSpace(p.Argument)
+		if arg == "" || handledNavSeq.Current == p.NavSeq {
+			return nil
+		}
+		switch section {
+		case "cron":
+			if strings.EqualFold(arg, "new") {
+				handledNavSeq.Current = p.NavSeq
+				openNewCron()
+				return nil
+			}
+			if !data.CronLoaded {
+				return nil
+			}
+			handledNavSeq.Current = p.NavSeq
+			for _, jb := range data.Cron.GetJobs() {
+				if jb.GetId() == arg || strings.EqualFold(jb.GetName(), arg) || strings.EqualFold(jb.GetTitle(), arg) || (len(arg) >= 4 && strings.HasPrefix(jb.GetId(), arg)) {
+					setCronJobOpen(jb.GetId())
+					return nil
+				}
+			}
+		case "loops":
+			if strings.EqualFold(arg, "new") {
+				handledNavSeq.Current = p.NavSeq
+				if strings.EqualFold(p.Target, "heartbeat") {
+					openNewBeat()
+				} else {
+					openNewLoop()
+				}
+				return nil
+			}
+			if !data.LoopsLoaded {
+				return nil
+			}
+			handledNavSeq.Current = p.NavSeq
+			for _, lp := range data.Loops.GetLoops() {
+				if lp.GetSession() == arg || strings.EqualFold(lp.GetTitle(), arg) {
+					setLoopOpen(lp.GetSession() + "-" + lp.GetKind())
+					return nil
+				}
+			}
+		case "webhooks":
+			if strings.EqualFold(arg, "new") {
+				handledNavSeq.Current = p.NavSeq
+				openNewHook()
+				return nil
+			}
+			if !data.WebhooksLoaded {
+				return nil
+			}
+			handledNavSeq.Current = p.NavSeq
+			for _, hk := range data.Webhooks.GetHooks() {
+				if strings.EqualFold(hk.GetName(), arg) {
+					setHookOpen(hk.GetName())
+					return nil
+				}
+			}
+		case "runs":
+			if !data.RunsLoaded {
+				return nil
+			}
+			handledNavSeq.Current = p.NavSeq
+			if rn := autoFindLiveRun(data.Runs, arg, ""); rn != nil {
+				setRunOpen(autoRunRef{Run: rn.GetId(), Session: rn.GetSession(), Title: rn.GetTitle()})
+			} else {
+				setRunOpen(autoRunRef{Run: arg})
+			}
+		case "batch":
+			handledNavSeq.Current = p.NavSeq
+			if strings.EqualFold(arg, "new") {
+				openNewBatch()
+			} else {
+				setBatchOpen(arg)
+			}
+		}
+		return nil
+	}, state.On(p.NavSeq, section, p.Argument, p.Target, data.CronLoaded, data.LoopsLoaded, data.WebhooksLoaded, data.RunsLoaded))
+
+	svcs := p.Runtime.Services()
+	var openSession func(string)
+	var openSettings func(sec, target string)
+	var openServices func()
+	var openTrajectories func()
+	if p.OnNavigate != nil {
+		openSession = func(id string) {
+			p.Runtime.OpenSession(id)
+			p.OnNavigate(nav.Route{View: nav.ViewChat})
+		}
+		openSettings = func(sec, target string) {
+			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: sec, Target: target})
+		}
+		openServices = func() {
+			p.OnNavigate(nav.Route{View: nav.ViewConsole, Section: "services", Target: "services"})
+		}
+		openTrajectories = func() {
+			p.OnNavigate(nav.Route{View: nav.ViewConsole, Section: "trajectory", Target: "trajectory"})
+		}
+	}
+
+	openOrigin := func(source, origin string) {
+		switch source {
+		case "cron":
+			setSection("cron")
+			setCronJobOpen(origin)
+		case "webhook":
+			setSection("webhooks")
+			setHookOpen(origin)
+		case "loop", "heartbeat":
+			setSection("loops")
+			setLoopOpen(origin + "-" + source)
+		}
+	}
+
+	renewOwner := func(owner string) {
+		if svcs == nil || svcs.Webhooks == nil {
+			return
+		}
+		hookSvc := svcs.Webhooks
+		reqID := rand.Text()
+		go func() {
+			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 20*time.Second)
+			defer cancel()
+			resp, err := hookSvc.Renew(bg, &webhooksv1.RenewRequest{Owner: owner, RequestId: reqID})
+			if err != nil {
+				if p.OnNotice != nil {
+					p.OnNotice(rt.DescribeError(err).Message)
+				}
+				return
+			}
+			if p.OnNotice != nil {
+				msg := strings.TrimSpace(resp.GetSaid())
+				if msg == "" {
+					msg = "Renewed subscriptions"
+				}
+				if len(resp.GetProblems()) > 0 {
+					msg += " (" + strings.Join(resp.GetProblems(), "; ") + ")"
+				}
+				p.OnNotice(msg)
+			}
+		}()
+	}
+
+	toggleHookDisabled := func(hk *webhooksv1.Hook) {
+		if svcs == nil || svcs.Webhooks == nil || hk == nil {
+			return
+		}
+		hookSvc := svcs.Webhooks
+		updated := autoHookCopy(hk)
+		updated.Disabled = !hk.GetDisabled()
+		reqID := rand.Text()
+		go func() {
+			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 12*time.Second)
+			defer cancel()
+			resp, err := hookSvc.Save(bg, &webhooksv1.SaveRequest{
+				Original:  hk.GetName(),
+				Revision:  hk.GetRevision(),
+				Hook:      updated,
+				RequestId: reqID,
+			})
+			if err != nil {
+				if p.OnNotice != nil {
+					p.OnNotice(rt.DescribeError(err).Message)
+				}
+				return
+			}
+			if p.OnNotice != nil {
+				if resp.GetHook().GetDisabled() {
+					p.OnNotice("Disabled webhook " + hk.GetName())
+				} else {
+					p.OnNotice("Enabled webhook " + hk.GetName())
+				}
+			}
+		}()
+	}
+
+	compact := p.Viewport.W < kit.WideFrom
+	var sectionHeader element.Node
+	var customPane element.Node
 	var rows []element.Node
 	switch section {
 	case "loops":
@@ -174,109 +448,181 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 		var headActs []element.Node
 		if svcs != nil && svcs.Loops != nil {
 			headActs = append(headActs, kit.PrimaryBtn("loop-new-btn", "+ New loop", style.Primary, openNewLoop))
+			var beatOpts []kit.SplitOption
+			if openSettings != nil {
+				beatOpts = append(beatOpts, kit.SplitOption{ID: "loop-settings", Label: "Loop settings", Run: func() { openSettings("loops", "loops") }})
+			}
+			if len(beatOpts) > 0 {
+				headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
+					ID:        "beat-new-btn",
+					Label:     "+ New heartbeat",
+					OnDefault: openNewBeat,
+					Options:   beatOpts,
+				}))
+			} else {
+				headActs = append(headActs, kit.SecondaryBtn("beat-new-btn", "+ New heartbeat", style.ToneAuto, openNewBeat))
+			}
+		} else if openSettings != nil {
+			headActs = append(headActs, kit.SecondaryBtn("loop-settings", "Settings", style.ToneAuto, func() { openSettings("loops", "loops") }))
 		}
-		rows = append(rows, kit.SectionHead(t, "Loops", fmt.Sprintf("%d configured", len(loops)), headActs...))
+		sectionHeader = autoSectionBar(t, compact, "Loops", kit.Plural(len(loops), "loop", "loops"), headActs...)
 		if data.Loops != nil && data.Loops.GetProblem() != "" {
-			rows = append(rows, kit.TintPanel(t, style.Warning, 2, 0,
-				component.Text(data.Loops.GetProblem(), style.Style{FG: t.Warning, TextWrap: style.WrapWord}),
-			))
+			rows = append(rows, autoWarnPanel(t, data.Loops.GetProblem()))
 		}
 		if !data.LoopsLoaded {
 			rows = append(rows, kit.LoadingRow(t, "Loading loops..."))
 		} else if len(loops) == 0 {
-			rows = append(rows, kit.EmptyState(t, "No loops active", "Recurring session loops and heartbeats stream live here.", nil))
+			rows = append(rows, kit.EmptyState(t, "No loops active", "Recurring session loops and heartbeats appear here.", nil))
 		} else {
 			var cardRows []element.Node
 			for _, lpItem := range loops {
 				lp := lpItem
 				dot := t.FGSecondary
-				stateLbl := lp.GetState()
+				nonActiveState := ""
 				if lp.GetRunning() {
 					dot = t.Primary
-					stateLbl = "Running"
+					nonActiveState = "running"
+				} else if lp.GetDeferred() {
+					dot = t.Warning
+					nonActiveState = "waiting for goal"
 				} else if strings.EqualFold(lp.GetState(), "active") {
 					dot = t.Success
-					stateLbl = "Active"
 				} else if strings.EqualFold(lp.GetState(), "paused") {
 					dot = t.Warning
-					stateLbl = "Paused"
-				} else if stateLbl == "" {
-					stateLbl = "Done"
+					nonActiveState = "paused"
+				} else if lp.GetState() == "" {
+					nonActiveState = "done"
+				} else {
+					nonActiveState = strings.ToLower(lp.GetState())
 				}
 				title := lp.GetTitle()
 				if title == "" {
 					title = lp.GetSession()
 				}
-				var metaParts []string
-				if lp.GetKind() != "" {
-					metaParts = append(metaParts, lp.GetKind())
+				kindLbl := lp.GetKind()
+				switch strings.ToLower(kindLbl) {
+				case "heartbeat":
+					kindLbl = "Heartbeat"
+				case "loop":
+					kindLbl = "Loop"
 				}
-				if lp.GetCadence() != "" {
-					metaParts = append(metaParts, lp.GetCadence())
+				cadence := lp.GetCadence()
+				secs := int64(math.Round(lp.GetIntervalSeconds()))
+				if strings.EqualFold(lp.GetKind(), "heartbeat") {
+					if secs > 0 {
+						cadence = autoFormatDurationSecs(secs) + " idle"
+					}
+				} else if lp.GetMode() == "paced" {
+					cadence = "agent-paced"
+				} else if secs > 0 {
+					cadence = "every " + autoFormatDurationSecs(secs)
 				}
-				if lp.GetTimes() > 0 {
-					metaParts = append(metaParts, fmt.Sprintf("%d/%d runs", lp.GetRuns(), lp.GetTimes()))
-				} else if lp.GetRuns() > 0 {
-					metaParts = append(metaParts, fmt.Sprintf("%d runs", lp.GetRuns()))
+				meta := autoMeta(nonActiveState, kindLbl, cadence)
+				desc := autoTruncatePreview(lp.GetPrompt(), 140)
+				var notes []string
+				if lp.GetUntil() != "" {
+					notes = append(notes, "Until: "+lp.GetUntil())
 				}
-				if lp.GetNext() != nil {
-					metaParts = append(metaParts, "next "+lp.GetNext().AsTime().Local().Format("15:04"))
-				}
-				desc := strings.TrimSpace(lp.GetPrompt())
 				if lp.GetReason() != "" {
+					notes = append(notes, lp.GetReason())
+				}
+				if len(notes) > 0 {
 					if desc != "" {
-						desc += "\n" + lp.GetReason()
+						desc += "\n" + strings.Join(notes, " · ")
 					} else {
-						desc = lp.GetReason()
+						desc = strings.Join(notes, " · ")
 					}
 				}
-				if stateLbl != "" {
-					metaParts = append([]string{strings.ToLower(stateLbl)}, metaParts...)
-				}
+
+				key := lp.GetSession() + "-" + lp.GetKind()
 				var right []element.Node
 				if svcs != nil && svcs.Loops != nil {
-					key := lp.GetSession() + "-" + lp.GetKind()
+					loopsSvc := svcs.Loops
 					acts := lp.GetActions()
-					if slices.Contains(acts, "pause") {
-						right = append(right, kit.SecondaryBtn("loop-pause-"+key, "Pause", style.ToneAuto, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Loops.Pause(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
+					runLoopOp := func(fallback string, fn func(context.Context) (*loopsv1.ChangeResponse, error)) {
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
+							defer cancel()
+							resp, err := fn(bg)
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								msg := strings.TrimSpace(resp.GetMessage())
+								if msg == "" {
+									msg = fallback
 								}
-							}()
-						}))
+								p.OnNotice(msg)
+							}
+						}()
 					}
+					var menuOpts []kit.SplitOption
+					var defID, defLbl string
+					var defFn func()
+					defPrimary := false
+					defTone := style.ToneAuto
 					if slices.Contains(acts, "resume") {
-						right = append(right, kit.PrimaryBtn("loop-resume-"+key, "Resume", style.Primary, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Loops.Resume(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
-								}
-							}()
-						}))
+						defID, defLbl, defPrimary, defTone = "loop-resume-"+key, "Resume", true, style.Primary
+						defFn = func() {
+							runLoopOp("Resumed "+title, func(bg context.Context) (*loopsv1.ChangeResponse, error) {
+								return loopsSvc.Resume(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()})
+							})
+						}
+					} else if slices.Contains(acts, "pause") {
+						defID, defLbl = "loop-pause-"+key, "Pause"
+						defFn = func() {
+							runLoopOp("Paused "+title, func(bg context.Context) (*loopsv1.ChangeResponse, error) {
+								return loopsSvc.Pause(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()})
+							})
+						}
+					} else if openSession != nil {
+						defID, defLbl = "loop-chat-"+key, "Open chat"
+						defFn = func() { openSession(lp.GetSession()) }
 					}
+					if openSession != nil && defLbl != "Open chat" {
+						menuOpts = append(menuOpts, kit.SplitOption{ID: "loop-chat-" + key, Label: "Open chat", Run: func() { openSession(lp.GetSession()) }})
+					}
+					menuOpts = append(menuOpts, kit.SplitOption{ID: "loop-edit-" + key, Label: "Edit", Run: func() {
+						setLoopEdit(lp)
+						setLoopFormBeat(lp.GetKind() == "heartbeat")
+						setLoopFormOpen(true)
+					}})
+					addedDangerDiv := false
 					if slices.Contains(acts, "stop") {
-						right = append(right, kit.SecondaryBtn("loop-stop-"+key, "Stop", style.Danger, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Loops.Stop(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
-								}
-							}()
-						}))
+						menuOpts = append(menuOpts, kit.SplitOption{
+							ID:            "loop-stop-" + key,
+							Label:         "Stop",
+							DividerBefore: len(menuOpts) > 0,
+							Danger:        true,
+							Run: func() {
+								runLoopOp("Stopped "+title, func(bg context.Context) (*loopsv1.ChangeResponse, error) {
+									return loopsSvc.Stop(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()})
+								})
+							},
+						})
+						addedDangerDiv = true
 					}
 					if slices.Contains(acts, "remove") {
-						right = append(right, kit.SecondaryBtn("loop-rm-"+key, "Remove", style.ToneAuto, func() {
-							setConfirmRemoveLoop(lp)
+						menuOpts = append(menuOpts, kit.SplitOption{
+							ID:            "loop-rm-" + key,
+							Label:         "Remove",
+							DividerBefore: len(menuOpts) > 0 && !addedDangerDiv,
+							Danger:        true,
+							Run:           func() { setConfirmRemoveLoop(lp) },
+						})
+					}
+					if defFn != nil {
+						right = append(right, kit.SplitButton(kit.SplitButtonProps{
+							ID:        defID,
+							Label:     defLbl,
+							Primary:   defPrimary,
+							Tone:      defTone,
+							OnDefault: defFn,
+							Options:   menuOpts,
 						}))
 					}
+					right = append(right, kit.SecondaryBtn("loop-detail-"+key, "Details", style.ToneAuto, func() { setLoopOpen(key) }))
 				}
-				cardRows = append(cardRows, kit.DotListRow(t, dot, title, strings.Join(metaParts, " · "), desc, right...))
+				cardRows = append(cardRows, kit.DotListRow(t, dot, title, meta, desc, right...))
 			}
 			if card := kit.GroupCard(t, "", "", nil, cardRows...); card != nil {
 				rows = append(rows, card)
@@ -286,31 +632,152 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 	case "webhooks":
 		var hooks []*webhooksv1.Hook
 		var listener *webhooksv1.Listener
+		var owners []*webhooksv1.Owner
 		if data.Webhooks != nil {
 			hooks = data.Webhooks.GetHooks()
 			listener = data.Webhooks.GetListener()
+			owners = data.Webhooks.GetOwners()
 		}
-		meta := fmt.Sprintf("%d hooks", len(hooks))
+		hears := listener != nil && listener.GetListening() && listener.GetServed()
+		listenerMeta := ""
 		if listener != nil {
-			if listener.GetListening() {
-				meta = "Listening on " + listener.GetAddress()
+			if listener.GetListening() && listener.GetServed() {
+				listenerMeta = "Listening on " + listener.GetAddress()
+			} else if listener.GetListening() {
+				listenerMeta = "Listener not serving this profile"
 			} else if listener.GetEnabled() {
-				meta = "Listener enabled (not listening)"
+				listenerMeta = "Listener enabled, not listening"
 			} else {
-				meta = "Listener off"
+				listenerMeta = "Listener off"
 			}
 		}
+		meta := autoMeta(kit.Plural(len(hooks), "webhook", "webhooks"), listenerMeta)
 		var headActs []element.Node
+		hasTopSettings := false
 		if svcs != nil && svcs.Webhooks != nil {
 			headActs = append(headActs, kit.PrimaryBtn("hook-new-btn", "+ New webhook", style.Primary, openNewHook))
+			if len(owners) > 0 {
+				var renewOpts []kit.SplitOption
+				for _, ow := range owners {
+					o := ow
+					renewOpts = append(renewOpts, kit.SplitOption{
+						ID:    "hook-renew-" + o.GetKey(),
+						Label: "Renew " + o.GetTitle(),
+						Run:   func() { renewOwner(o.GetKey()) },
+					})
+				}
+				if openSettings != nil {
+					renewOpts = append(renewOpts, kit.SplitOption{ID: "hook-settings", Label: "Webhook settings", DividerBefore: true, Run: func() { openSettings("webhooks", "webhooks") }})
+				}
+				headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
+					ID:        "hook-renew-all",
+					Label:     "Renew all",
+					OnDefault: func() { renewOwner("") },
+					Options:   renewOpts,
+				}))
+			} else if openSettings != nil {
+				hasTopSettings = true
+				headActs = append(headActs, kit.SecondaryBtn("hook-settings", "Settings", style.ToneAuto, func() { openSettings("webhooks", "webhooks") }))
+			}
+		} else if openSettings != nil {
+			hasTopSettings = true
+			headActs = append(headActs, kit.SecondaryBtn("hook-settings", "Settings", style.ToneAuto, func() { openSettings("webhooks", "webhooks") }))
 		}
-		rows = append(rows, kit.SectionHead(t, "Webhooks", meta, headActs...))
-		if listener != nil && listener.GetProblem() != "" {
-			rows = append(rows, kit.TintPanel(t, style.Danger, 2, 0,
-				component.Text(listener.GetProblem(), style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
-			))
+		hookTabs := kit.SegmentedBar("hook-view-tab", []kit.SegmentOption{
+			{Label: "Routes", Value: "routes"},
+			{Label: "All calls", Value: "calls"},
+		}, hookTab, setHookTab)
+		if compact {
+			sectionHeader = component.Row(component.Props{
+				Width:          style.Full,
+				JustifyContent: style.SpaceBetween,
+				AlignItems:     style.Center,
+				FlexWrap:       style.On,
+				Gap:            1,
+				FlexShrink:     style.Off,
+			}, hookTabs, component.Row(component.Props{Gap: 1, FlexWrap: style.On, AlignItems: style.Center, FlexShrink: style.Off}, headActs...))
+		} else {
+			sectionHeader = kit.SectionHead(t, "Webhooks", meta, headActs...)
 		}
-		if !data.WebhooksLoaded {
+
+		if listener != nil && !hears {
+			if listener.GetProblem() != "" {
+				var actBtn element.Node
+				if openSettings != nil {
+					actBtn = kit.SecondaryBtn("hook-listener-fix", "Open settings", style.ToneAuto, func() { openSettings("config", "webhook_listener.address") })
+				}
+				rows = append(rows, kit.TintPanel(t, style.Danger, 2, 1,
+					component.Text("Webhook listener error: "+listener.GetProblem(), style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
+					actBtn,
+				))
+			} else if !listener.GetEnabled() {
+				var acts []element.Node
+				if svcs != nil && svcs.Config != nil {
+					cfgSvc := svcs.Config
+					lbl := "Turn on listener"
+					if enablingListener {
+						lbl = "Enabling..."
+					}
+					acts = append(acts, kit.PrimaryBtn("hook-enable-listener", lbl, style.Primary, func() {
+						if enablingListener {
+							return
+						}
+						setEnablingListener(true)
+						go func() {
+							defer setEnablingListener(false)
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+							defer cancel()
+							resp, err := cfgSvc.SetAll(bg, &configv1.SetAllRequest{
+								Values: []*configv1.KeyValue{{Key: "webhook_listener.enabled", Value: "true"}},
+							})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								note := strings.TrimSpace(resp.GetNote())
+								if note == "" {
+									note = "Webhook listener enabled"
+								}
+								p.OnNotice(note)
+							}
+						}()
+					}))
+				}
+				if openSettings != nil && !hasTopSettings {
+					acts = append(acts, kit.SecondaryBtn("hook-listener-settings", "Open settings", style.ToneAuto, func() { openSettings("webhooks", "webhooks") }))
+				}
+				if compact {
+					rows = append(rows, kit.TintBar(t, style.Warning, 2,
+						component.Text("Webhook listener is off.", style.Style{FG: t.Warning, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapWord}),
+						component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, acts...),
+					))
+				} else {
+					msg := "The webhook listener is off, so incoming events cannot reach these routes."
+					if listener.GetAddress() != "" {
+						msg += " When enabled, it listens on " + listener.GetAddress() + "."
+					}
+					rows = append(rows, autoWarnPanel(t, msg, acts...))
+				}
+			} else if listener.GetListening() {
+				rows = append(rows, autoWarnPanel(t, "The listener is running, but no server process is handling events for this profile."))
+			} else {
+				msg := "The webhook listener is enabled and starting."
+				if listener.GetAddress() != "" {
+					msg = "The webhook listener is enabled and starting on " + listener.GetAddress() + "."
+				}
+				rows = append(rows, autoWarnPanel(t, msg))
+			}
+		}
+
+		if !compact {
+			rows = append(rows, hookTabs)
+		}
+
+		if hookTab == "calls" {
+			rows = append(rows, autoHookCallsPanel(autoHookCallsPanelProps{
+				Runtime:   p.Runtime,
+				OnOpenRun: setRunOpen,
+			}))
+		} else if !data.WebhooksLoaded {
 			rows = append(rows, kit.LoadingRow(t, "Loading webhooks..."))
 		} else if len(hooks) == 0 {
 			rows = append(rows, kit.EmptyState(t, "No webhooks configured", "Inbound webhook triggers and deliveries appear here.", nil))
@@ -318,57 +785,81 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 			var cardRows []element.Node
 			for _, hkItem := range hooks {
 				hk := hkItem
-				dot := t.Success
-				stateLbl := "Active"
+				dot := t.Warning
+				stateLbl := "not reachable"
 				if hk.GetProblem() != "" {
 					dot = t.Danger
-					stateLbl = "Error"
+					stateLbl = "error"
 				} else if hk.GetDisabled() {
 					dot = t.FGSecondary
-					stateLbl = "Disabled"
+					stateLbl = "disabled"
+				} else if hears {
+					dot = t.Success
+					stateLbl = "listening"
 				}
-				var metaParts []string
-				if len(hk.GetEvents()) > 0 {
-					metaParts = append(metaParts, strings.Join(hk.GetEvents(), ", "))
-				}
-				if hk.GetUrl() != "" {
-					metaParts = append(metaParts, hk.GetUrl())
-				}
+				deliverPart := ""
 				if hk.GetDeliverShown() != "" {
-					metaParts = append(metaParts, "→ "+hk.GetDeliverShown())
+					deliverPart = "→ " + autoShortTarget(hk.GetDeliverShown())
 				}
 				desc := hk.GetDescription()
 				if hk.GetProblem() != "" {
 					desc = hk.GetProblem()
-				}
-				if stateLbl != "" {
-					metaParts = append([]string{strings.ToLower(stateLbl)}, metaParts...)
+				} else if desc == "" && hk.GetName() != "" {
+					desc = "/webhooks/" + hk.GetName()
 				}
 				var right []element.Node
 				if svcs != nil && svcs.Webhooks != nil {
-					right = append(right, kit.SecondaryBtn("hook-test-"+hk.GetName(), "Test", style.ToneAuto, func() {
-						go func() {
-							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
-							defer cancel()
-							resp, err := svcs.Webhooks.Test(bg, &webhooksv1.TestRequest{Name: hk.GetName()})
-							if err != nil && p.OnNotice != nil {
-								p.OnNotice(rt.DescribeError(err).Message)
-							} else if p.OnNotice != nil {
-								note := strings.TrimSpace(resp.GetNote())
-								if note == "" {
-									note = fmt.Sprintf("HTTP %d", resp.GetStatus())
-								}
-								p.OnNotice(fmt.Sprintf("%s test: %s", hk.GetName(), note))
-							}
-						}()
-					}))
-					if !hk.GetDeclared() {
-						right = append(right, kit.SecondaryBtn("hook-rm-"+hk.GetName(), "Remove", style.Danger, func() {
-							setConfirmRemoveHook(hk)
-						}))
+					editable := !hk.GetDeclared() && hk.GetManaged() == ""
+					var moreOpts []kit.SplitOption
+					if editable {
+						moreOpts = append(moreOpts, kit.SplitOption{
+							ID:    "hook-edit-" + hk.GetName(),
+							Label: "Edit",
+							Run: func() {
+								setHookEdit(hk)
+								setHookFormOpen(true)
+							},
+						})
+						toggleLbl := "Disable"
+						if hk.GetDisabled() {
+							toggleLbl = "Enable"
+						}
+						moreOpts = append(moreOpts, kit.SplitOption{
+							ID:    "hook-toggle-" + hk.GetName(),
+							Label: toggleLbl,
+							Run:   func() { toggleHookDisabled(hk) },
+						})
 					}
+					if hk.GetRenewalOwner() != "" {
+						ownerKey := hk.GetRenewalOwner()
+						moreOpts = append(moreOpts, kit.SplitOption{
+							ID:    "hook-renew-" + hk.GetName(),
+							Label: "Renew subscriptions",
+							Run:   func() { renewOwner(ownerKey) },
+						})
+					}
+					if editable {
+						moreOpts = append(moreOpts, kit.SplitOption{
+							ID:            "hook-rm-" + hk.GetName(),
+							Label:         "Remove",
+							DividerBefore: len(moreOpts) > 0,
+							Danger:        true,
+							Run:           func() { setConfirmRemoveHook(hk) },
+						})
+					}
+					if len(moreOpts) > 0 {
+						right = append(right, kit.SplitButton(kit.SplitButtonProps{
+							ID:        "hook-test-" + hk.GetName(),
+							Label:     "Test",
+							OnDefault: func() { setHookTest(hk) },
+							Options:   moreOpts,
+						}))
+					} else {
+						right = append(right, kit.SecondaryBtn("hook-test-"+hk.GetName(), "Test", style.ToneAuto, func() { setHookTest(hk) }))
+					}
+					right = append(right, kit.SecondaryBtn("hook-detail-"+hk.GetName(), "Details", style.ToneAuto, func() { setHookOpen(hk.GetName()) }))
 				}
-				cardRows = append(cardRows, kit.DotListRow(t, dot, hk.GetName(), strings.Join(metaParts, " · "), desc, right...))
+				cardRows = append(cardRows, kit.DotListRow(t, dot, hk.GetName(), autoMeta(stateLbl, deliverPart), desc, right...))
 			}
 			if card := kit.GroupCard(t, "", "", nil, cardRows...); card != nil {
 				rows = append(rows, card)
@@ -381,60 +872,301 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 			live = data.Runs.GetLive()
 			recent = data.Runs.GetRecent()
 		}
-		rows = append(rows, kit.SectionHead(t, "Unattended runs", fmt.Sprintf("%d live · %d recent", len(live), len(recent))))
-		all := append(append([]*runnerv1.Run(nil), live...), recent...)
-		if !data.RunsLoaded {
-			rows = append(rows, kit.LoadingRow(t, "Loading unattended runs..."))
-		} else if len(all) == 0 {
-			rows = append(rows, kit.EmptyState(t, "No unattended runs", "Runs triggered by cron jobs, webhooks, and loops stream live here.", nil))
-		} else {
-			var cardRows []element.Node
-			for _, rn := range all {
-				run := rn
-				dot := t.FGSecondary
-				if strings.EqualFold(run.GetState(), "running") {
-					dot = t.Success
-				} else if run.GetFailure() != "" {
-					dot = t.Danger
-				}
-				var right []element.Node
-				if strings.EqualFold(run.GetState(), "running") && svcs != nil && svcs.Runner != nil {
-					right = append(right, kit.SecondaryBtn("run-cancel-"+run.GetId(), "Cancel", style.Danger, func() {
-						go func() {
-							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-							defer cancel()
-							_, err := svcs.Runner.Cancel(bg, &runnerv1.CancelRequest{Id: run.GetId()})
-							if err != nil && p.OnNotice != nil {
-								p.OnNotice(rt.DescribeError(err).Message)
-							}
-						}()
-					}))
-				}
-				var leftNotes []element.Node
-				if fail := strings.TrimSpace(run.GetFailure()); fail != "" {
-					leftNotes = append(leftNotes, component.Text(fail, style.Style{FG: t.Danger, TextWrap: style.WrapWord}))
-				}
-				cardRows = append(cardRows, kit.AlignedDotListRow(t, dot, run.GetTitle(), run.GetSourceTitle(), strings.TrimSpace(run.GetReply()), leftNotes, 0, right...))
+		var headActs []element.Node
+		if openSettings != nil || openServices != nil {
+			var opts []kit.SplitOption
+			if openServices != nil {
+				opts = append(opts, kit.SplitOption{ID: "runs-services", Label: "Background services", Run: openServices})
 			}
-			if card := kit.GroupCard(t, "", "", nil, cardRows...); card != nil {
-				rows = append(rows, card)
+			if openSettings != nil {
+				headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
+					ID:        "runs-settings",
+					Label:     "Settings",
+					OnDefault: func() { openSettings("runner", "runner") },
+					Options:   opts,
+				}))
+			} else if openServices != nil {
+				headActs = append(headActs, kit.SecondaryBtn("runs-services", "Services", style.ToneAuto, openServices))
 			}
 		}
+		subTabs := kit.SegmentedBar("runs-subtab", []kit.SegmentOption{
+			{Label: "Runs", Value: "runs"},
+			{Label: "History", Value: "history"},
+		}, runsSubTab, setRunsSubTab)
+		if compact {
+			sectionHeader = component.Row(component.Props{
+				Width:          style.Full,
+				JustifyContent: style.SpaceBetween,
+				AlignItems:     style.Center,
+				FlexWrap:       style.On,
+				Gap:            1,
+				FlexShrink:     style.Off,
+			}, subTabs, component.Row(component.Props{Gap: 1, FlexWrap: style.On, AlignItems: style.Center, FlexShrink: style.Off}, headActs...))
+		} else {
+			sectionHeader = kit.SectionHead(t, "Unattended runs", fmt.Sprintf("%d live · %d recent", len(live), len(recent)), headActs...)
+			rows = append(rows, subTabs)
+		}
+
+		if runsSubTab == "history" {
+			rows = append(rows, autoLedgerPanel(autoLedgerPanelProps{
+				Runtime:   p.Runtime,
+				Live:      data.Runs,
+				OnOpenRun: setRunOpen,
+				OnNotice:  p.OnNotice,
+			}))
+		} else {
+			liveIDs := map[string]bool{}
+			for _, r := range live {
+				liveIDs[r.GetId()] = true
+			}
+			all := append(append([]*runnerv1.Run(nil), live...), recent...)
+
+			// Collect distinct sources for source filter dropdown.
+			sourceSeen := map[string]bool{}
+			sourceOpts := []component.Choice[string]{
+				{Item: component.Item{Label: "All sources"}, Value: ""},
+			}
+			for _, rn := range all {
+				src := rn.GetSource()
+				if src == "" || sourceSeen[src] {
+					continue
+				}
+				sourceSeen[src] = true
+				lbl := rn.GetSourceTitle()
+				if lbl == "" {
+					lbl = src
+				}
+				sourceOpts = append(sourceOpts, component.Choice[string]{Item: component.Item{Label: lbl}, Value: src})
+			}
+
+			var filterCtrl element.Node
+			sourceW := style.Cells(20)
+			searchProps := component.Props{ID: "runs-search", Width: style.Cells(24), Elevation: -1}
+			if compact {
+				filterCtrl = component.Select(component.SelectProps[string]{
+					Field: component.Field[string]{
+						Props: component.Props{ID: "runs-filter-select", Width: style.Cells(16)},
+						Value: state.Bind(runsFilter, setRunsFilter),
+					},
+					Choices: component.Choices[string]{Options: []component.Choice[string]{
+						{Item: component.Item{Label: "All runs"}, Value: "all"},
+						{Item: component.Item{Label: "Live"}, Value: "live"},
+						{Item: component.Item{Label: "Failed"}, Value: "failed"},
+						{Item: component.Item{Label: "Undelivered"}, Value: "undelivered"},
+					}},
+				})
+				sourceW = style.Cells(17)
+				searchProps = component.Props{ID: "runs-search", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Cells(16), Elevation: -1}
+			} else {
+				filterCtrl = kit.SegmentedBar("runs-filter", []kit.SegmentOption{
+					{Label: "All", Value: "all"},
+					{Label: "Live", Value: "live"},
+					{Label: "Failed", Value: "failed"},
+					{Label: "Undelivered", Value: "undelivered"},
+				}, runsFilter, setRunsFilter)
+			}
+
+			rows = append(rows, component.Row(component.Props{Width: style.Full, Gap: 1, FlexWrap: style.On, AlignItems: style.Center, FlexShrink: style.Off},
+				filterCtrl,
+				component.Select(component.SelectProps[string]{
+					Field: component.Field[string]{
+						Props: component.Props{ID: "runs-source", Width: sourceW},
+						Value: state.Bind(runsSource, setRunsSource),
+					},
+					Choices: component.Choices[string]{Options: sourceOpts},
+				}),
+				component.Input(component.InputProps{
+					TextField: component.TextField{
+						Field: component.Field[string]{
+							Props: searchProps,
+							Value: state.Bind(runsSearch, setRunsSearch),
+						},
+						Placeholder: "Filter runs...",
+					},
+				}),
+			))
+
+			runUndelivered := func(r *runnerv1.Run) (bool, string) {
+				for _, s := range r.GetSent() {
+					if !s.GetDelivered() {
+						if s.GetError() != "" {
+							return true, "Delivery failed: " + s.GetError()
+						}
+						if s.GetHeld() != "" {
+							return true, "Delivery held: " + s.GetHeld()
+						}
+						if s.GetUnknown() {
+							return true, "Delivery status unknown"
+						}
+						return true, "Delivery pending"
+					}
+				}
+				return false, ""
+			}
+
+			qLower := strings.ToLower(strings.TrimSpace(runsSearch))
+			var filtered []*runnerv1.Run
+			for _, rn := range all {
+				active := liveIDs[rn.GetId()] || autoRunActive(rn)
+				undel, _ := runUndelivered(rn)
+				switch runsFilter {
+				case "live":
+					if !active {
+						continue
+					}
+				case "failed":
+					if rn.GetFailure() == "" && !strings.EqualFold(rn.GetState(), "failed") {
+						continue
+					}
+				case "undelivered":
+					if !undel {
+						continue
+					}
+				}
+				if runsSource != "" && rn.GetSource() != runsSource {
+					continue
+				}
+				if qLower != "" {
+					hay := strings.ToLower(strings.Join([]string{
+						rn.GetTitle(), rn.GetSourceTitle(), rn.GetReply(), rn.GetFailure(), rn.GetId(), rn.GetSession(),
+					}, " "))
+					if !strings.Contains(hay, qLower) {
+						continue
+					}
+				}
+				filtered = append(filtered, rn)
+			}
+
+			if !data.RunsLoaded {
+				rows = append(rows, kit.LoadingRow(t, "Loading unattended runs..."))
+			} else if len(filtered) == 0 {
+				if len(all) == 0 {
+					rows = append(rows, kit.EmptyState(t, "No unattended runs", "Runs started by cron jobs, webhooks, and loops appear here.", nil))
+				} else {
+					rows = append(rows, kit.EmptyState(t, "No matching runs", "Try clearing the filter or search query.", nil))
+				}
+			} else {
+				var cardRows []element.Node
+				for _, rn := range filtered {
+					run := rn
+					active := liveIDs[run.GetId()] || autoRunActive(run)
+					dot := autoStateDot(t, run.GetState())
+					if run.GetFailure() != "" && !active {
+						dot = t.Danger
+					}
+					statePart := ""
+					st := strings.ToLower(strings.TrimSpace(run.GetState()))
+					if st != "" && st != "done" && st != "completed" {
+						statePart = run.GetState()
+					}
+					var right []element.Node
+					if svcs != nil && svcs.Runner != nil {
+						right = append(right, kit.SecondaryBtn("run-detail-"+run.GetId(), "Details", style.ToneAuto, func() {
+							setRunOpen(autoRunRef{Run: run.GetId(), Session: run.GetSession(), Title: run.GetTitle()})
+						}))
+					}
+					if run.GetSession() != "" && openSession != nil {
+						sid := run.GetSession()
+						right = append(right, kit.SecondaryBtn("run-chat-"+run.GetId(), "Open chat", style.ToneAuto, func() {
+							openSession(sid)
+						}))
+					}
+					if active && svcs != nil && svcs.Runner != nil {
+						right = append(right, kit.SecondaryBtn("run-cancel-"+run.GetId(), "Cancel", style.Danger, func() {
+							setCancelReason("")
+							setCancelErr("")
+							setCancelBusy(false)
+							setCancelRun(run)
+						}))
+					}
+					var leftNotes []element.Node
+					if fail := strings.TrimSpace(run.GetFailure()); fail != "" {
+						leftNotes = append(leftNotes, component.Text(fail, style.Style{FG: t.Danger, TextWrap: style.WrapWord}))
+					}
+					if undel, msg := runUndelivered(run); undel && msg != "" {
+						tone := t.Warning
+						if strings.HasPrefix(msg, "Delivery failed") {
+							tone = t.Danger
+						}
+						leftNotes = append(leftNotes, component.Text(msg, style.Style{FG: tone, TextWrap: style.WrapWord}))
+					}
+					cardRows = append(cardRows, kit.AlignedDotListRow(t, dot, run.GetTitle(),
+						autoMeta(statePart, run.GetSourceTitle(), autoTime(run.GetStarted())),
+						autoTruncatePreview(run.GetReply(), 140), leftNotes, 0, right...))
+				}
+				if card := kit.GroupCard(t, "", "", nil, cardRows...); card != nil {
+					rows = append(rows, card)
+				}
+			}
+
+			// Surface global background jobs from every service (downloads, backups, plugins, etc.) whenever active.
+			rows = append(rows, engines.JobsPanel(engines.JobsPanelProps{
+				Runtime:       p.Runtime,
+				FilterOwner:   "",
+				HideWhenEmpty: true,
+				Title:         "Background jobs",
+				OnOpen: func(j *runnerv1.Job) {
+					if j.GetOwner() == "batches" {
+						setBatchOpen(j.GetId())
+					} else if j.GetOwner() == "trajectories" && openTrajectories != nil {
+						openTrajectories()
+					}
+				},
+				OnNotice: p.OnNotice,
+			}))
+		}
+
+	case "inbox":
+		customPane = cronInboxPanel(cronInboxPanelProps{
+			Runtime:       p.Runtime,
+			Live:          data.Cron,
+			Compact:       compact,
+			OnOpenRun:     setRunOpen,
+			OnOpenSession: openSession,
+			OnOpenJob: func(jobID string) {
+				setSection("cron")
+				setCronJobOpen(jobID)
+			},
+			OnUnread: setInboxUnread,
+			OnNotice: p.OnNotice,
+		})
+
+	case "deliveries":
+		var dlvSettings func()
+		if openSettings != nil {
+			dlvSettings = func() { openSettings("runner", "runner") }
+		}
+		customPane = deliveriesPanel(deliveriesPanelProps{
+			Runtime:        p.Runtime,
+			Live:           data.Runs,
+			Compact:        compact,
+			Filter:         deliveriesFilter,
+			OnFilter:       setDeliveriesFilter,
+			OnOpenRun:      setRunOpen,
+			OnOpenSettings: dlvSettings,
+			OnNotice:       p.OnNotice,
+		})
 
 	case "batch":
 		var headActs []element.Node
 		if svcs != nil && svcs.Batch != nil {
 			headActs = append(headActs, kit.PrimaryBtn("batch-new-btn", "+ New batch", style.Primary, openNewBatch))
 		}
-		rows = append(rows, kit.SectionHead(t, "Batches", "Parallel prompt dataset batches", headActs...))
+		if openSettings != nil {
+			headActs = append(headActs, kit.SecondaryBtn("batch-settings", "Settings", style.ToneAuto, func() { openSettings("batch", "batch") }))
+		}
+		sectionHeader = autoSectionBar(t, compact, "Batches", "Run prompts in parallel over JSONL datasets", headActs...)
 		rows = append(rows, engines.JobsPanel(engines.JobsPanelProps{
 			Runtime:       p.Runtime,
 			FilterOwner:   "batches",
 			HideWhenEmpty: false,
 			Title:         "Batch runs",
 			EmptyTitle:    "No batch jobs",
-			EmptyHint:     "Run the agent over a JSONL prompt dataset to track parallel progress here.",
-			OnNotice:      p.OnNotice,
+			EmptyHint:     "Run prompts in parallel over a JSONL dataset to track progress here.",
+			OnOpen: func(j *runnerv1.Job) {
+				setBatchOpen(j.GetId())
+			},
+			OnNotice: p.OnNotice,
 		}))
 
 	default:
@@ -448,26 +1180,89 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 		}
 		var headActs []element.Node
 		if svcs != nil && svcs.Cron != nil {
-			headActs = append(headActs,
-				kit.PrimaryBtn("cron-new-btn", "+ New schedule", style.Primary, openNewCron),
-				kit.SecondaryBtn("cron-tick-btn", "Check due", style.ToneAuto, func() {
-					go func() {
-						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
-						defer cancel()
-						if _, err := svcs.Cron.Tick(bg, &cronv1.TickRequest{}); err != nil && p.OnNotice != nil {
-							p.OnNotice(rt.DescribeError(err).Message)
-						} else if p.OnNotice != nil {
-							p.OnNotice("Checked scheduled jobs")
-						}
-					}()
-				}),
-			)
+			cronSvc := svcs.Cron
+			headActs = append(headActs, kit.PrimaryBtn("cron-new-btn", "+ New cron job", style.Primary, openNewCron))
+			tplOpts := []kit.SplitOption{
+				{
+					ID:    "cron-tick-btn",
+					Label: "Check due",
+					Run: func() {
+						reqID := rand.Text()
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
+							defer cancel()
+							resp, err := cronSvc.Tick(bg, &cronv1.TickRequest{RequestId: reqID})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								msg := strings.TrimSpace(resp.GetSaid())
+								if msg == "" {
+									if resp.GetStarted() > 0 {
+										msg = "Started " + kit.Plural(int(resp.GetStarted()), "due job", "due jobs")
+									} else {
+										msg = "No cron jobs are due"
+									}
+								}
+								p.OnNotice(msg)
+							}
+						}()
+					},
+				},
+			}
+			if openSettings != nil {
+				tplOpts = append(tplOpts, kit.SplitOption{ID: "cron-settings", Label: "Cron settings", DividerBefore: true, Run: func() { openSettings("cron", "cron") }})
+			}
+			headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
+				ID:        "cron-tpl-btn",
+				Label:     "Templates",
+				OnDefault: func() { setCronTplOpen(true) },
+				Options:   tplOpts,
+			}))
+		} else if openSettings != nil {
+			headActs = append(headActs, kit.SecondaryBtn("cron-settings", "Settings", style.ToneAuto, func() { openSettings("cron", "cron") }))
 		}
-		rows = append(rows, kit.SectionHead(t, "Cron jobs", fmt.Sprintf("%d scheduled", len(jobs)), headActs...))
+		pausedCnt := 0
+		for _, jb := range jobs {
+			if strings.EqualFold(jb.GetState(), "paused") {
+				pausedCnt++
+			}
+		}
+		cronMeta := kit.Plural(len(jobs), "job", "jobs")
+		if pausedCnt > 0 {
+			cronMeta = autoMeta(cronMeta, fmt.Sprintf("%d paused", pausedCnt))
+		}
+		sectionHeader = autoSectionBar(t, compact, "Cron jobs", cronMeta, headActs...)
+
 		if data.Cron != nil && strings.TrimSpace(data.Cron.GetNotice()) != "" {
-			rows = append(rows, kit.TintPanel(t, style.Warning, 2, 0,
-				component.Text(data.Cron.GetNotice(), style.Style{FG: t.Warning, TextWrap: style.WrapWord}),
-			))
+			rows = append(rows, autoWarnPanel(t, data.Cron.GetNotice()))
+		}
+		if st := data.Cron.GetStore(); st != nil && (!st.GetWritable() || st.GetError() != "" || st.GetLow()) {
+			var parts []string
+			if !st.GetWritable() {
+				parts = append(parts, "Cron job store is not writable; due runs are held.")
+			}
+			if st.GetError() != "" {
+				parts = append(parts, st.GetError())
+			}
+			if st.GetSkipped() > 0 {
+				parts = append(parts, kit.Plural(int(st.GetSkipped()), "due run held", "due runs held"))
+			}
+			if st.GetLow() {
+				freeStr := "Low disk space on the job store volume."
+				if st.GetFree() > 0 {
+					freeStr = fmt.Sprintf("Low disk space (%s free).", kit.FormatBytes(st.GetFree()))
+				}
+				parts = append(parts, freeStr)
+			}
+			if st.GetFix() != "" {
+				parts = append(parts, st.GetFix())
+			}
+			msg := strings.Join(parts, " ")
+			if !st.GetWritable() {
+				rows = append(rows, autoErrorPanel(t, msg))
+			} else {
+				rows = append(rows, autoWarnPanel(t, msg))
+			}
 		}
 		if len(holds) > 0 {
 			var holdRows []element.Node
@@ -479,11 +1274,14 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				}
 				var hRight []element.Node
 				if svcs != nil && svcs.Cron != nil {
-					hRight = append(hRight, kit.SecondaryBtn("cron-lift-"+h.GetProvider(), "Lift hold", style.ToneAuto, func() {
+					cronSvc := svcs.Cron
+					prov := h.GetProvider()
+					hRight = append(hRight, kit.SecondaryBtn("cron-lift-"+prov, "Lift hold", style.ToneAuto, func() {
+						reqID := rand.Text()
 						go func() {
 							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
 							defer cancel()
-							if resp, err := svcs.Cron.Lift(bg, &cronv1.LiftRequest{Provider: h.GetProvider()}); err != nil && p.OnNotice != nil {
+							if resp, err := cronSvc.Lift(bg, &cronv1.LiftRequest{Provider: prov, RequestId: reqID}); err != nil && p.OnNotice != nil {
 								p.OnNotice(rt.DescribeError(err).Message)
 							} else if p.OnNotice != nil && resp.GetSaid() != "" {
 								p.OnNotice(resp.GetSaid())
@@ -491,7 +1289,7 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 						}()
 					}))
 				}
-				holdRows = append(holdRows, kit.ListRow(t, h.GetProvider()+" hold", fmt.Sprintf("%d jobs held · %s", h.GetHeld(), untilStr), h.GetError(), hRight...))
+				holdRows = append(holdRows, kit.ListRow(t, h.GetProvider()+" hold", autoMeta(kit.Plural(int(h.GetHeld()), "job", "jobs")+" held", untilStr), h.GetError(), hRight...))
 			}
 			if card := kit.GroupCard(t, "Provider holds", "", nil, holdRows...); card != nil {
 				rows = append(rows, card)
@@ -510,246 +1308,438 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 					dot = t.Primary
 				} else if job.GetLastError() != "" || job.GetIncident() != nil {
 					dot = t.Danger
-				} else if strings.EqualFold(job.GetState(), "paused") {
+				} else if strings.EqualFold(job.GetState(), "paused") || job.GetHeldUntil() != nil || job.GetRetryAt() != nil {
 					dot = t.Warning
 				} else if strings.EqualFold(job.GetState(), "completed") {
 					dot = t.FGSecondary
 				}
-				title := job.GetTitle()
-				if title == "" {
-					title = job.GetName()
-				}
-				if title == "" {
-					title = job.GetId()
-				}
+				title := cronJobTitle(job)
 				var metaParts []string
+				if job.GetRunning() {
+					metaParts = append(metaParts, "running")
+				} else if strings.EqualFold(job.GetState(), "paused") {
+					metaParts = append(metaParts, "paused")
+				} else if strings.EqualFold(job.GetState(), "completed") {
+					metaParts = append(metaParts, "completed")
+				}
 				if job.GetSchedule() != "" {
 					metaParts = append(metaParts, job.GetSchedule())
 				}
-				if job.GetNextRun() != nil {
+				if len(metaParts) < 2 && job.GetNextRun() != nil {
 					metaParts = append(metaParts, "next "+job.GetNextRun().AsTime().Local().Format("Jan 2 15:04"))
 				}
-				if job.GetDeliverShown() != "" {
-					metaParts = append(metaParts, "→ "+job.GetDeliverShown())
-				}
+
 				var right []element.Node
 				if svcs != nil && svcs.Cron != nil {
-					if job.GetRunning() {
-						right = append(right, kit.SecondaryBtn("cron-cancel-"+job.GetId(), "Cancel", style.Danger, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Cron.Cancel(bg, &cronv1.JobRequest{Id: job.GetId()}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
-								}
-							}()
-						}))
-					} else {
-						right = append(right, kit.PrimaryBtn("cron-run-"+job.GetId(), "Run now", style.Primary, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
-								defer cancel()
-								_, err := svcs.Cron.Run(bg, &cronv1.RunRequest{Id: job.GetId()})
-								if err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
-								} else if p.OnNotice != nil {
-									p.OnNotice("Triggered " + title)
-								}
-							}()
-						}))
+					cronSvc := svcs.Cron
+					acts := job.GetActions()
+					hasAct := func(name string) bool {
+						if len(acts) == 0 {
+							// Fallback when a test stub leaves Actions empty.
+							switch name {
+							case "cancel":
+								return job.GetRunning()
+							case "run":
+								return !job.GetRunning()
+							case "resume":
+								return strings.EqualFold(job.GetState(), "paused")
+							case "pause":
+								return !strings.EqualFold(job.GetState(), "paused") && !strings.EqualFold(job.GetState(), "completed")
+							case "rearm":
+								return strings.EqualFold(job.GetState(), "completed")
+							case "ack":
+								return job.GetIncident() != nil && job.GetIncident().GetAcked() == nil && job.GetIncident().GetClosed() == nil
+							case "edit", "remove":
+								return true
+							}
+							return false
+						}
+						return slices.Contains(acts, name)
 					}
-					if strings.EqualFold(job.GetState(), "paused") {
-						right = append(right, kit.SecondaryBtn("cron-resume-"+job.GetId(), "Resume", style.ToneAuto, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Cron.Resume(bg, &cronv1.ResumeRequest{Id: job.GetId()}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
+
+					runNow := func() {
+						reqID := rand.Text()
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+							defer cancel()
+							resp, err := cronSvc.Run(bg, &cronv1.RunRequest{Id: job.GetId(), RequestId: reqID})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								msg := strings.TrimSpace(resp.GetMessage())
+								if msg == "" {
+									msg = "Started " + title
 								}
-							}()
-						}))
-					} else if !strings.EqualFold(job.GetState(), "completed") {
-						right = append(right, kit.SecondaryBtn("cron-pause-"+job.GetId(), "Pause", style.ToneAuto, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Cron.Pause(bg, &cronv1.JobRequest{Id: job.GetId()}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
+								if resp.GetFailure() != "" {
+									msg = autoMeta(msg, resp.GetFailure())
 								}
-							}()
-						}))
+								p.OnNotice(msg)
+							}
+						}()
 					}
-					if inc := job.GetIncident(); inc != nil && inc.GetAcked() == nil && inc.GetClosed() == nil {
+					pauseNow := func() {
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
+							defer cancel()
+							resp, err := cronSvc.Pause(bg, &cronv1.JobRequest{Id: job.GetId()})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								msg := strings.TrimSpace(resp.GetMessage())
+								if msg == "" {
+									msg = "Paused " + title
+								}
+								p.OnNotice(msg)
+							}
+						}()
+					}
+					resumeNow := func() {
+						reqID := rand.Text()
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
+							defer cancel()
+							resp, err := cronSvc.Resume(bg, &cronv1.ResumeRequest{Id: job.GetId(), RequestId: reqID})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								msg := strings.TrimSpace(resp.GetMessage())
+								if msg == "" {
+									msg = "Resumed " + title
+								}
+								p.OnNotice(msg)
+							}
+						}()
+					}
+					ackNow := func() {
+						inc := job.GetIncident()
+						if inc == nil {
+							return
+						}
 						incID := inc.GetId()
-						right = append(right, kit.SecondaryBtn("cron-ack-"+job.GetId(), "Ack", style.ToneAuto, func() {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
-								defer cancel()
-								if _, err := svcs.Cron.Ack(bg, &cronv1.AckRequest{Id: incID}); err != nil && p.OnNotice != nil {
-									p.OnNotice(rt.DescribeError(err).Message)
+						reqID := rand.Text()
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
+							defer cancel()
+							resp, err := cronSvc.Ack(bg, &cronv1.AckRequest{Id: incID, RequestId: reqID})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil {
+								msg := strings.TrimSpace(resp.GetSaid())
+								if msg == "" {
+									msg = "Acknowledged incident for " + title
 								}
-							}()
-						}))
+								p.OnNotice(msg)
+							}
+						}()
 					}
-					right = append(right, kit.SecondaryBtn("cron-rm-"+job.GetId(), "Remove", style.Danger, func() {
-						setConfirmRemoveCron(job)
-					}))
+					liftNow := func() {
+						prov := job.GetHeldBy()
+						if prov == "" {
+							return
+						}
+						reqID := rand.Text()
+						go func() {
+							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
+							defer cancel()
+							resp, err := cronSvc.Lift(bg, &cronv1.LiftRequest{Provider: prov, RequestId: reqID})
+							if err != nil && p.OnNotice != nil {
+								p.OnNotice(rt.DescribeError(err).Message)
+							} else if p.OnNotice != nil && resp.GetSaid() != "" {
+								p.OnNotice(resp.GetSaid())
+							}
+						}()
+					}
+
+					var defID, defLbl string
+					var defFn func()
+					defPrimary := true
+					defTone := style.Primary
+					switch {
+					case hasAct("cancel"):
+						defID, defLbl, defPrimary, defTone = "cron-cancel-"+job.GetId(), "Cancel", false, style.Danger
+						defFn = func() { setCronAction(&autoCronActionReq{Job: job, Kind: "cancel"}) }
+					case hasAct("rearm"):
+						defID, defLbl = "cron-rearm-"+job.GetId(), "Schedule again"
+						defFn = func() { setCronAction(&autoCronActionReq{Job: job, Kind: "rearm"}) }
+					case hasAct("run"):
+						defID, defLbl = "cron-run-"+job.GetId(), "Run now"
+						defFn = runNow
+					case hasAct("resume"):
+						defID, defLbl = "cron-resume-"+job.GetId(), "Resume"
+						defFn = resumeNow
+					default:
+						defID, defLbl, defPrimary, defTone = "cron-edit-"+job.GetId(), "Edit", false, style.ToneAuto
+						defFn = func() {
+							setCronEdit(job)
+							setCronFormOpen(true)
+						}
+					}
+
+					var opts []kit.SplitOption
+					if job.GetRunning() && hasAct("run") {
+						opts = append(opts, kit.SplitOption{ID: "cron-queue-" + job.GetId(), Label: "Queue another run", Run: runNow})
+					}
+					if hasAct("run") {
+						opts = append(opts, kit.SplitOption{ID: "cron-runnote-" + job.GetId(), Label: "Run with note...", Run: func() { setCronAction(&autoCronActionReq{Job: job, Kind: "run_note"}) }})
+					}
+					if hasAct("pause") {
+						opts = append(opts, kit.SplitOption{ID: "cron-pause-" + job.GetId(), Label: "Pause", Run: pauseNow})
+					}
+					if hasAct("pause_until") {
+						opts = append(opts, kit.SplitOption{ID: "cron-pauseuntil-" + job.GetId(), Label: "Pause until...", Run: func() { setCronAction(&autoCronActionReq{Job: job, Kind: "pause_until"}) }})
+					}
+					if hasAct("resume") && defLbl != "Resume" {
+						opts = append(opts, kit.SplitOption{ID: "cron-resume-" + job.GetId(), Label: "Resume", Run: resumeNow})
+					}
+					if hasAct("resume_at") {
+						opts = append(opts, kit.SplitOption{ID: "cron-resumeat-" + job.GetId(), Label: "Resume at...", Run: func() { setCronAction(&autoCronActionReq{Job: job, Kind: "resume_at"}) }})
+					}
+					if hasAct("rearm") && defLbl != "Schedule again" {
+						opts = append(opts, kit.SplitOption{ID: "cron-rearm-" + job.GetId(), Label: "Schedule again", Run: func() { setCronAction(&autoCronActionReq{Job: job, Kind: "rearm"}) }})
+					}
+					if hasAct("session") && job.GetSession() != "" && openSession != nil {
+						sid := job.GetSession()
+						opts = append(opts, kit.SplitOption{ID: "cron-chat-" + job.GetId(), Label: "Open chat", Run: func() { openSession(sid) }})
+					}
+					if hasAct("ack") && job.GetIncident() != nil {
+						opts = append(opts, kit.SplitOption{ID: "cron-ack-" + job.GetId(), Label: "Acknowledge incident", Run: ackNow})
+					}
+					if hasAct("lift") && job.GetHeldBy() != "" {
+						opts = append(opts, kit.SplitOption{ID: "cron-lift-" + job.GetId(), Label: "Lift provider hold", Run: liftNow})
+					}
+					if hasAct("edit") && defLbl != "Edit" {
+						opts = append(opts, kit.SplitOption{ID: "cron-edit-" + job.GetId(), Label: "Edit job", Run: func() {
+							setCronEdit(job)
+							setCronFormOpen(true)
+						}})
+					}
+					if hasAct("remove") {
+						opts = append(opts, kit.SplitOption{
+							ID:            "cron-rm-" + job.GetId(),
+							Label:         "Remove",
+							DividerBefore: len(opts) > 0,
+							Danger:        true,
+							Run:           func() { setConfirmRemoveCron(job) },
+						})
+					}
+
+					right = append(right,
+						kit.SplitButton(kit.SplitButtonProps{
+							ID:        defID,
+							Label:     defLbl,
+							Primary:   defPrimary,
+							Tone:      defTone,
+							OnDefault: defFn,
+							Options:   opts,
+						}),
+						kit.SecondaryBtn("cron-detail-"+job.GetId(), "Details", style.ToneAuto, func() { setCronJobOpen(job.GetId()) }),
+					)
 				}
+
 				var leftNotes []element.Node
+				if job.GetQueued() != nil {
+					leftNotes = append(leftNotes, component.Text("Another run queued", style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
+				}
+				if job.GetFailureStreak() > 1 {
+					leftNotes = append(leftNotes, component.Text(fmt.Sprintf("%d failures in a row", job.GetFailureStreak()), style.Style{FG: t.Danger, TextWrap: style.WrapWord}))
+				}
 				if errTxt := strings.TrimSpace(job.GetLastError()); errTxt != "" {
 					leftNotes = append(leftNotes, component.Text("Last error: "+errTxt, style.Style{FG: t.Danger, TextWrap: style.WrapWord}))
 				}
 				if delErr := strings.TrimSpace(job.GetLastDeliveryError()); delErr != "" {
 					leftNotes = append(leftNotes, component.Text("Delivery error: "+delErr, style.Style{FG: t.Warning, TextWrap: style.WrapWord}))
 				}
-				cardRows = append(cardRows, kit.AlignedDotListRow(t, dot, title, strings.Join(metaParts, " · "), job.GetPrompt(), leftNotes, 0, right...))
+				if fireErr := strings.TrimSpace(job.GetLastFireError()); fireErr != "" {
+					leftNotes = append(leftNotes, component.Text("Run held: "+fireErr, style.Style{FG: t.Warning, TextWrap: style.WrapWord}))
+				}
+				if job.GetHeldUntil() != nil {
+					leftNotes = append(leftNotes, component.Text(fmt.Sprintf("Held by %s until %s", job.GetHeldBy(), autoTime(job.GetHeldUntil())), style.Style{FG: t.Warning, TextWrap: style.WrapWord}))
+				}
+				if job.GetRetryAt() != nil {
+					leftNotes = append(leftNotes, component.Text(autoMeta(
+						fmt.Sprintf("Retry %d/%d at %s", job.GetRetryAttempt(), job.GetRetries(), autoTime(job.GetRetryAt())),
+						strings.ReplaceAll(job.GetRetryCause(), "_", " "),
+					), style.Style{FG: t.Warning, TextWrap: style.WrapWord}))
+				}
+				if job.GetPausedReason() != "" || job.GetResumeAt() != nil {
+					pLine := autoMeta(job.GetPausedReason(), func() string {
+						if job.GetResumeAt() != nil {
+							return "resumes " + autoTime(job.GetResumeAt())
+						}
+						return ""
+					}())
+					leftNotes = append(leftNotes, component.Text(pLine, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
+				}
+
+				desc := autoTruncatePreview(job.GetPrompt(), 140)
+				if desc == "" && job.GetScript() != "" {
+					desc = "Script: " + job.GetScript()
+				}
+				cardRows = append(cardRows, kit.AlignedDotListRow(t, dot, title, strings.Join(metaParts, " · "), desc, leftNotes, 0, right...))
 			}
 			if card := kit.GroupCard(t, "", "", nil, cardRows...); card != nil {
 				rows = append(rows, card)
 			}
 		}
+		if data.CronLoaded {
+			rows = append(rows, cronStatusCard(cronStatusCardProps{Runtime: p.Runtime, Live: data.Cron}))
+		}
+		var sugActs element.Node
+		if data.CronLoaded && svcs != nil && svcs.Cron != nil {
+			cronSvc := svcs.Cron
+			sugActs = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
+				kit.SecondaryBtn("cron-sug-more", "More suggestions", style.ToneAuto, func() {
+					reqID := rand.Text()
+					go func() {
+						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+						defer cancel()
+						resp, err := cronSvc.Catalog(bg, &cronv1.CatalogRequest{RequestId: reqID})
+						if err != nil && p.OnNotice != nil {
+							p.OnNotice(rt.DescribeError(err).Message)
+						} else if p.OnNotice != nil && len(resp.GetAdded()) == 0 {
+							p.OnNotice("No new suggestions")
+						} else if p.OnNotice != nil {
+							p.OnNotice("Added " + kit.Plural(len(resp.GetAdded()), "suggestion", "suggestions"))
+						}
+					}()
+				}),
+				kit.SecondaryBtn("cron-sug-clear", "Clear accepted", style.ToneAuto, func() {
+					reqID := rand.Text()
+					go func() {
+						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+						defer cancel()
+						resp, err := cronSvc.ClearSuggestions(bg, &cronv1.ClearSuggestionsRequest{RequestId: reqID})
+						if err != nil && p.OnNotice != nil {
+							p.OnNotice(rt.DescribeError(err).Message)
+						} else if p.OnNotice != nil {
+							p.OnNotice("Cleared " + kit.Plural(int(resp.GetCleared()), "accepted suggestion", "accepted suggestions"))
+						}
+					}()
+				}),
+			)
+		}
+		sugProblem := ""
+		if data.Cron != nil {
+			sugProblem = strings.TrimSpace(data.Cron.GetSuggestionsProblem())
+		}
+		if sugProblem != "" && len(suggestions) == 0 {
+			rows = append(rows, kit.GroupCard(t, "Suggestions", "", sugActs,
+				autoWarnPanel(t, "Could not load suggestions: "+sugProblem),
+			))
+		} else if len(suggestions) == 0 && sugActs != nil {
+			rows = append(rows, kit.GroupCard(t, "Suggestions", "", sugActs,
+				component.Text("No pending suggestions", style.Style{FG: t.FGSecondary}),
+			))
+		}
 		if len(suggestions) > 0 {
 			var sugRows []element.Node
+			if sugProblem != "" {
+				sugRows = append(sugRows, autoWarnPanel(t, sugProblem))
+			}
 			for _, sg := range suggestions {
 				s := sg
-				meta := s.GetMeaning()
-				if meta == "" {
-					meta = s.GetSchedule()
+				srcLbl := ""
+				switch strings.ToLower(s.GetSource()) {
+				case "agent":
+					srcLbl = "Agent"
+				case "catalog":
+					srcLbl = "Catalog"
+				default:
+					srcLbl = s.GetSource()
+				}
+				schedLbl := s.GetMeaning()
+				if schedLbl == "" {
+					schedLbl = s.GetSchedule()
+				}
+				meta := autoMeta(srcLbl, schedLbl)
+				desc := strings.TrimSpace(s.GetDescription())
+				if pr := autoTruncatePreview(s.GetPrompt(), 160); pr != "" {
+					if desc != "" {
+						desc += "\nPrompt: " + pr
+					} else {
+						desc = "Prompt: " + pr
+					}
 				}
 				var sRight []element.Node
 				if svcs != nil && svcs.Cron != nil {
+					cronSvc := svcs.Cron
 					sRight = append(sRight,
 						kit.SecondaryBtn("cron-sug-ok-"+s.GetId(), "Accept", style.Primary, func() {
+							reqID := rand.Text()
 							go func() {
 								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 								defer cancel()
-								if _, err := svcs.Cron.Accept(bg, &cronv1.SuggestionRequest{Id: s.GetId()}); err != nil && p.OnNotice != nil {
+								resp, err := cronSvc.Accept(bg, &cronv1.SuggestionRequest{Id: s.GetId(), RequestId: reqID})
+								if err != nil && p.OnNotice != nil {
 									p.OnNotice(rt.DescribeError(err).Message)
 								} else if p.OnNotice != nil {
-									p.OnNotice("Scheduled " + s.GetTitle())
+									p.OnNotice(autoCronSaveNotice("Saved cron job", resp, s.GetTitle()))
 								}
 							}()
 						}),
 						kit.SecondaryBtn("cron-sug-no-"+s.GetId(), "Dismiss", style.ToneAuto, func() {
+							reqID := rand.Text()
 							go func() {
 								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
 								defer cancel()
-								if _, err := svcs.Cron.Dismiss(bg, &cronv1.SuggestionRequest{Id: s.GetId()}); err != nil && p.OnNotice != nil {
+								if _, err := cronSvc.Dismiss(bg, &cronv1.SuggestionRequest{Id: s.GetId(), RequestId: reqID}); err != nil && p.OnNotice != nil {
 									p.OnNotice(rt.DescribeError(err).Message)
+								} else if p.OnNotice != nil {
+									p.OnNotice("Dismissed " + s.GetTitle())
 								}
 							}()
 						}),
 					)
 				}
-				sugRows = append(sugRows, kit.ListRow(t, s.GetTitle(), meta, s.GetDescription(), sRight...))
+				sugRows = append(sugRows, kit.ListRow(t, s.GetTitle(), meta, desc, sRight...))
 			}
-			if card := kit.GroupCard(t, "Suggestions", fmt.Sprintf("%d pending", len(sugRows)), nil, sugRows...); card != nil {
+			if card := kit.GroupCard(t, "Suggestions", fmt.Sprintf("%d pending", len(suggestions)), sugActs, sugRows...); card != nil {
 				rows = append(rows, card)
 			}
 		}
 	}
 
+	inboxLbl := "Inbox"
+	if inboxUnread > 0 {
+		inboxLbl = fmt.Sprintf("Inbox (%d)", inboxUnread)
+	}
 	items := []kit.SegmentOption{
-		{ID: "auto-cron", Label: "Cron jobs", Value: "cron"},
-		{ID: "auto-loops", Label: "Loops", Value: "loops"},
-		{ID: "auto-webhooks", Label: "Webhooks", Value: "webhooks"},
-		{ID: "auto-runs", Label: "Unattended runs", Value: "runs"},
-		{ID: "auto-batch", Label: "Batches", Value: "batch"},
+		{ID: "auto-cron", Label: "Cron jobs", Value: "cron", Group: "Triggers"},
+		{ID: "auto-loops", Label: "Loops", Value: "loops", Group: "Triggers"},
+		{ID: "auto-webhooks", Label: "Inbound webhooks", Value: "webhooks", Group: "Triggers"},
+
+		{ID: "auto-inbox", Label: inboxLbl, Value: "inbox", Group: "Activity"},
+		{ID: "auto-runs", Label: "Unattended runs", Value: "runs", Group: "Activity"},
+		{ID: "auto-deliveries", Label: "Deliveries", Value: "deliveries", Group: "Activity"},
+
+		{ID: "auto-batch", Label: "Batches", Value: "batch", Group: "Datasets"},
 	}
 
 	var overlays []element.Node
-	if cronNewOpen {
-		submitCron := func() {
-			sched := strings.TrimSpace(cronNewSched)
-			prompt := strings.TrimSpace(cronNewPrompt)
-			if sched == "" || prompt == "" || svcs == nil || svcs.Cron == nil {
-				return
-			}
-			name := strings.TrimSpace(cronNewName)
-			setCronNewOpen(false)
-			go func() {
-				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
-				defer cancel()
-				changes := &cronv1.Changes{
-					Schedule: &sched,
-					Prompt:   &prompt,
-				}
-				if name != "" {
-					changes.Name = &name
-				}
-				resp, err := svcs.Cron.Save(bg, &cronv1.SaveRequest{Changes: changes})
-				if err != nil && p.OnNotice != nil {
-					p.OnNotice(rt.DescribeError(err).Message)
-				} else if p.OnNotice != nil {
-					lbl := resp.GetJob().GetTitle()
-					if lbl == "" {
-						lbl = name
-					}
-					p.OnNotice("Saved cron job " + lbl)
-				}
-			}()
-		}
-		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
-			ID:       "cron-new-modal",
-			Title:    "New cron job",
-			Subtitle: "Schedule a recurring agent prompt",
-			MaxWidth: 64,
-			OnClose:  func() { setCronNewOpen(false) },
-			Actions: []element.Node{
-				kit.SecondaryBtn("cron-new-cancel", "Cancel", style.ToneAuto, func() { setCronNewOpen(false) }),
-				kit.PrimaryBtn("cron-new-submit", "Save schedule", style.Primary, submitCron),
-			},
-		},
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Name (optional)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "cron-new-name", Width: style.Full, Elevation: style.Flat, AutoFocus: true},
-							Value: state.Bind(cronNewName, setCronNewName),
-						},
-						Placeholder: "e.g. Morning briefing",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Schedule", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "cron-new-sched", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(cronNewSched, setCronNewSched),
-						},
-						Placeholder: "every 2h or 0 9 * * 1-5",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Prompt", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "cron-new-prompt", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(cronNewPrompt, setCronNewPrompt),
-						},
-						Placeholder: "What should the agent do on each run?",
-						OnSubmit:    func(string) { submitCron() },
-					},
-				}),
-			),
-		))
+	if cronFormOpen {
+		overlays = append(overlays, autoCronFormDialog(autoCronFormDialogProps{
+			Runtime:  p.Runtime,
+			Edit:     cronEdit,
+			AllJobs:  data.Cron.GetJobs(),
+			OnClose:  func() { setCronFormOpen(false); setCronEdit(nil) },
+			OnNotice: p.OnNotice,
+		}))
 	}
-
+	if cronAction != nil {
+		overlays = append(overlays, autoCronActionDialog(autoCronActionDialogProps{
+			Runtime:  p.Runtime,
+			Action:   *cronAction,
+			OnClose:  func() { setCronAction(nil) },
+			OnNotice: p.OnNotice,
+		}))
+	}
 	if confirmRemoveCron != nil {
 		jb := confirmRemoveCron
-		lbl := jb.GetTitle()
-		if lbl == "" {
-			lbl = jb.GetId()
-		}
+		lbl := cronJobTitle(jb)
 		overlays = append(overlays, kit.ConfirmDialog(t, kit.ConfirmDialogProps{
 			ID:           "cron-remove-confirm",
 			Title:        "Remove " + lbl + "?",
-			Message:      "Deletes this cron job along with its saved outputs, notepad, and incidents.",
+			Message:      "Deletes this cron job along with its saved outputs, notes, and incidents.",
 			ConfirmLabel: "Remove",
 			ConfirmTone:  style.Danger,
 			OnCancel:     func() { setConfirmRemoveCron(nil) },
@@ -758,10 +1748,12 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				if svcs == nil || svcs.Cron == nil {
 					return
 				}
+				cronSvc := svcs.Cron
+				reqID := rand.Text()
 				go func() {
 					bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 					defer cancel()
-					if _, err := svcs.Cron.Remove(bg, &cronv1.RemoveRequest{Id: jb.GetId()}); err != nil && p.OnNotice != nil {
+					if _, err := cronSvc.Remove(bg, &cronv1.RemoveRequest{Id: jb.GetId(), RequestId: reqID}); err != nil && p.OnNotice != nil {
 						p.OnNotice(rt.DescribeError(err).Message)
 					} else if p.OnNotice != nil {
 						p.OnNotice("Removed " + lbl)
@@ -770,92 +1762,30 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 			},
 		}))
 	}
-
-	if loopNewOpen {
-		submitLoop := func() {
-			sess := strings.TrimSpace(loopNewSess)
-			prompt := strings.TrimSpace(loopNewPrompt)
-			if sess == "" || prompt == "" || svcs == nil || svcs.Loops == nil {
-				return
-			}
-			every := strings.TrimSpace(loopNewEvery)
-			setLoopNewOpen(false)
-			go func() {
-				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 12*time.Second)
-				defer cancel()
-				resp, err := svcs.Loops.SetLoop(bg, &loopsv1.SetLoopRequest{
-					Session: sess,
-					Every:   every,
-					Prompt:  prompt,
-				})
-				if err != nil && p.OnNotice != nil {
-					p.OnNotice(rt.DescribeError(err).Message)
-				} else if p.OnNotice != nil && resp.GetMessage() != "" {
-					p.OnNotice(resp.GetMessage())
-				}
-			}()
-		}
-		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
-			ID:       "loop-new-modal",
-			Title:    "New session loop",
-			Subtitle: "Configure a recurring wakeup on a session",
-			MaxWidth: 62,
-			OnClose:  func() { setLoopNewOpen(false) },
-			Actions: []element.Node{
-				kit.SecondaryBtn("loop-new-cancel", "Cancel", style.ToneAuto, func() { setLoopNewOpen(false) }),
-				kit.PrimaryBtn("loop-new-submit", "Start loop", style.Primary, submitLoop),
-			},
-		},
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Session ID", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "loop-new-sess", Width: style.Full, Elevation: style.Flat, AutoFocus: true},
-							Value: state.Bind(loopNewSess, setLoopNewSess),
-						},
-						Placeholder: "Target session ID",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Interval (empty for agent-paced)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "loop-new-every", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(loopNewEvery, setLoopNewEvery),
-						},
-						Placeholder: "e.g. 15m or 1h",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Prompt", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "loop-new-prompt", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(loopNewPrompt, setLoopNewPrompt),
-						},
-						Placeholder: "Prompt sent on each wakeup",
-						OnSubmit:    func(string) { submitLoop() },
-					},
-				}),
-			),
-		))
+	if loopFormOpen {
+		overlays = append(overlays, autoLoopFormDialog(autoLoopFormDialogProps{
+			Runtime:     p.Runtime,
+			InitialBeat: loopFormBeat,
+			Edit:        loopEdit,
+			Existing:    data.Loops.GetLoops(),
+			OnClose:     func() { setLoopFormOpen(false); setLoopEdit(nil) },
+			OnNotice:    p.OnNotice,
+		}))
 	}
-
 	if confirmRemoveLoop != nil {
 		lp := confirmRemoveLoop
 		lbl := lp.GetTitle()
 		if lbl == "" {
 			lbl = lp.GetSession()
 		}
+		kind := lp.GetKind()
+		if kind == "" {
+			kind = "loop"
+		}
 		overlays = append(overlays, kit.ConfirmDialog(t, kit.ConfirmDialogProps{
 			ID:           "loop-remove-confirm",
-			Title:        "Remove loop on " + lbl + "?",
-			Message:      "Cancels any active wakeup and deletes this " + lp.GetKind() + " configuration.",
+			Title:        "Remove " + kind + " on " + lbl + "?",
+			Message:      "Cancels any active run and deletes this " + kind + " configuration.",
 			ConfirmLabel: "Remove",
 			ConfirmTone:  style.Danger,
 			OnCancel:     func() { setConfirmRemoveLoop(nil) },
@@ -864,131 +1794,111 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				if svcs == nil || svcs.Loops == nil {
 					return
 				}
+				loopsSvc := svcs.Loops
 				go func() {
 					bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
 					defer cancel()
-					if _, err := svcs.Loops.Remove(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()}); err != nil && p.OnNotice != nil {
+					resp, err := loopsSvc.Remove(bg, &loopsv1.LoopRequest{Session: lp.GetSession(), Kind: lp.GetKind()})
+					if err != nil && p.OnNotice != nil {
 						p.OnNotice(rt.DescribeError(err).Message)
+					} else if p.OnNotice != nil {
+						msg := strings.TrimSpace(resp.GetMessage())
+						if msg == "" {
+							msg = "Removed " + kind + " on " + lbl
+						}
+						p.OnNotice(msg)
 					}
 				}()
 			},
 		}))
 	}
-
-	if hookNewOpen {
-		submitHook := func() {
-			name := strings.TrimSpace(hookNewName)
-			if name == "" || svcs == nil || svcs.Webhooks == nil {
-				return
-			}
-			var evs []string
-			for _, part := range strings.Split(hookNewEvents, ",") {
-				if e := strings.TrimSpace(part); e != "" {
-					evs = append(evs, e)
-				}
-			}
-			prompt := strings.TrimSpace(hookNewPrompt)
-			setHookNewOpen(false)
-			go func() {
-				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
-				defer cancel()
-				resp, err := svcs.Webhooks.Save(bg, &webhooksv1.SaveRequest{
-					Hook: &webhooksv1.Hook{
-						Name:   name,
-						Events: evs,
-						Prompt: prompt,
-					},
-				})
-				if err != nil {
-					if p.OnNotice != nil {
-						p.OnNotice(rt.DescribeError(err).Message)
-					}
-					return
-				}
-				if sec := strings.TrimSpace(resp.GetSecret()); sec != "" {
-					setHookSecretShown(sec)
+	if hookFormOpen {
+		overlays = append(overlays, autoHookFormDialog(autoHookFormDialogProps{
+			Runtime: p.Runtime,
+			Hook:    hookEdit,
+			Listed:  data.Webhooks,
+			OnSaved: func(saved *webhooksv1.Hook, secret string) {
+				if strings.TrimSpace(secret) != "" {
+					setHookSecret(&autoHookSecretInfo{
+						Name:   saved.GetName(),
+						URL:    saved.GetUrl(),
+						Secret: strings.TrimSpace(secret),
+						Sender: slices.Clone(saved.GetSender()),
+					})
 				} else if p.OnNotice != nil {
-					p.OnNotice("Saved webhook " + name)
+					p.OnNotice("Saved webhook " + saved.GetName())
 				}
-			}()
-		}
-		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
-			ID:       "hook-new-modal",
-			Title:    "New webhook",
-			Subtitle: "Create an inbound HTTP webhook route",
-			MaxWidth: 62,
-			OnClose:  func() { setHookNewOpen(false) },
-			Actions: []element.Node{
-				kit.SecondaryBtn("hook-new-cancel", "Cancel", style.ToneAuto, func() { setHookNewOpen(false) }),
-				kit.PrimaryBtn("hook-new-submit", "Create webhook", style.Primary, submitHook),
 			},
-		},
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Name (lowercase letters, digits, hyphens)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "hook-new-name", Width: style.Full, Elevation: style.Flat, AutoFocus: true},
-							Value: state.Bind(hookNewName, setHookNewName),
-						},
-						Placeholder: "e.g. github-ci",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Events (optional, comma-separated)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "hook-new-events", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(hookNewEvents, setHookNewEvents),
-						},
-						Placeholder: "push, pull_request",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Prompt template (optional)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "hook-new-prompt", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(hookNewPrompt, setHookNewPrompt),
-						},
-						Placeholder: "Summarize incoming event...",
-						OnSubmit:    func(string) { submitHook() },
-					},
-				}),
-			),
-		))
+			OnClose: func() { setHookFormOpen(false); setHookEdit(nil) },
+		}))
 	}
-
-	if hookSecretShown != "" {
-		sec := hookSecretShown
+	if hookTest != nil {
+		overlays = append(overlays, autoHookTestDialog(autoHookTestDialogProps{
+			Runtime:  p.Runtime,
+			Hook:     hookTest,
+			OnClose:  func() { setHookTest(nil) },
+			OnNotice: p.OnNotice,
+		}))
+	}
+	if hookSecret != nil {
+		sec := hookSecret
+		var secBody []element.Node
+		secBody = append(secBody,
+			component.Text("Secret", style.Style{FG: t.FGSecondary}),
+			component.Box(component.Props{Width: style.Full, Elevation: style.Flat, Padding: style.Edges{Top: 1, Bottom: 1, Left: 2, Right: 2}, FlexShrink: style.Off},
+				component.Text(sec.Secret, style.Style{FG: t.FG, Attrs: style.Bold, TextWrap: style.WrapWord}),
+			),
+		)
+		if sec.URL != "" {
+			secBody = append(secBody,
+				kit.Hairline(t, 1),
+				component.Text("Endpoint URL", style.Style{FG: t.FGSecondary}),
+				component.Box(component.Props{Width: style.Full, Elevation: style.Flat, Padding: style.Edges{Top: 1, Bottom: 1, Left: 2, Right: 2}, FlexShrink: style.Off},
+					component.Text(sec.URL, style.Style{FG: t.FG, TextWrap: style.WrapWord}),
+				),
+			)
+		}
+		if len(sec.Sender) > 0 {
+			var lines []string
+			for i, step := range sec.Sender {
+				lines = append(lines, fmt.Sprintf("%d. %s", i+1, step))
+			}
+			secBody = append(secBody,
+				kit.Hairline(t, 1),
+				component.Text("Signing instructions", style.Style{FG: t.FGSecondary}),
+				component.Text(strings.Join(lines, "\n"), style.Style{FG: t.FG, TextWrap: style.WrapWord}),
+			)
+		}
+		secActions := []element.Node{
+			kit.SecondaryBtn("hook-secret-copy", "Copy secret", style.ToneAuto, func() {
+				if curApp != nil {
+					_ = curApp.Clipboard().Write(sec.Secret)
+				}
+				if p.OnNotice != nil {
+					p.OnNotice("Webhook secret copied")
+				}
+			}),
+		}
+		if sec.URL != "" {
+			secActions = append(secActions, kit.SecondaryBtn("hook-secret-copy-url", "Copy URL", style.ToneAuto, func() {
+				if curApp != nil {
+					_ = curApp.Clipboard().Write(sec.URL)
+				}
+				if p.OnNotice != nil {
+					p.OnNotice("Webhook URL copied")
+				}
+			}))
+		}
+		secActions = append(secActions, kit.PrimaryBtn("hook-secret-done", "Done", style.Primary, func() { setHookSecret(nil) }))
 		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
 			ID:       "hook-secret-modal",
 			Title:    "Webhook secret",
-			Subtitle: "Shown once — copy this secret into your external sender now",
-			MaxWidth: 64,
-			OnClose:  func() { setHookSecretShown("") },
-			Actions: []element.Node{
-				kit.SecondaryBtn("hook-secret-copy", "Copy secret", style.ToneAuto, func() {
-					if curApp != nil {
-						_ = curApp.Clipboard().Write(sec)
-					}
-					if p.OnNotice != nil {
-						p.OnNotice("Webhook secret copied")
-					}
-				}),
-				kit.PrimaryBtn("hook-secret-done", "Done", style.Primary, func() { setHookSecretShown("") }),
-			},
-		},
-			component.Box(component.Props{Width: style.Full, Elevation: style.Flat, Padding: style.Edges{Top: 1, Bottom: 1, Left: 2, Right: 2}},
-				component.Text(sec, style.Style{FG: t.FG, Attrs: style.Bold, TextWrap: style.WrapWord}),
-			),
-		))
+			Subtitle: "Shown once. Copy this secret into your sender now.",
+			MaxWidth: 68,
+			OnClose:  func() { setHookSecret(nil) },
+			Actions:  secActions,
+		}, component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, secBody...)))
 	}
-
 	if confirmRemoveHook != nil {
 		hk := confirmRemoveHook
 		overlays = append(overlays, kit.ConfirmDialog(t, kit.ConfirmDialogProps{
@@ -1003,10 +1913,12 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				if svcs == nil || svcs.Webhooks == nil {
 					return
 				}
+				hookSvc := svcs.Webhooks
+				reqID := rand.Text()
 				go func() {
 					bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
 					defer cancel()
-					if _, err := svcs.Webhooks.Remove(bg, &webhooksv1.NameRequest{Name: hk.GetName()}); err != nil && p.OnNotice != nil {
+					if _, err := hookSvc.Remove(bg, &webhooksv1.NameRequest{Name: hk.GetName(), RequestId: reqID}); err != nil && p.OnNotice != nil {
 						p.OnNotice(rt.DescribeError(err).Message)
 					} else if p.OnNotice != nil {
 						p.OnNotice("Removed webhook " + hk.GetName())
@@ -1015,108 +1927,243 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 			},
 		}))
 	}
-
 	if batchNewOpen {
-		submitBatch := func() {
-			ds := strings.TrimSpace(batchNewDataset)
-			if ds == "" || svcs == nil || svcs.Batch == nil {
+		overlays = append(overlays, autoBatchFormDialog(autoBatchFormDialogProps{
+			Runtime:  p.Runtime,
+			OnClose:  func() { setBatchNewOpen(false) },
+			OnNotice: p.OnNotice,
+		}))
+	}
+	if cronTplOpen {
+		overlays = append(overlays, cronTemplateDialog(cronTemplateDialogProps{
+			Runtime:  p.Runtime,
+			OnClose:  func() { setCronTplOpen(false) },
+			OnNotice: p.OnNotice,
+		}))
+	}
+	for _, job := range data.Cron.GetJobs() {
+		if job.GetId() == cronJobOpen {
+			jb := job
+			overlays = append(overlays, cronJobDialog(cronJobDialogProps{
+				Runtime:       p.Runtime,
+				Job:           jb,
+				OnOpenRun:     setRunOpen,
+				OnOpenSession: openSession,
+				OnEdit: func(j *cronv1.Job) {
+					setCronEdit(j)
+					setCronJobOpen("")
+					setCronFormOpen(true)
+				},
+				OnClose:  func() { setCronJobOpen("") },
+				OnNotice: p.OnNotice,
+			}))
+			break
+		}
+	}
+	for _, lp := range data.Loops.GetLoops() {
+		if lp.GetSession()+"-"+lp.GetKind() == loopOpen {
+			cur := lp
+			overlays = append(overlays, loopDetailDialog(loopDetailDialogProps{
+				Runtime: p.Runtime,
+				Loop:    cur,
+				OnEdit: func(item *loopsv1.Loop) {
+					setLoopEdit(item)
+					setLoopFormBeat(item.GetKind() == "heartbeat")
+					setLoopOpen("")
+					setLoopFormOpen(true)
+				},
+				OnOpenSession: openSession,
+				OnOpenRun:     setRunOpen,
+				OnClose:       func() { setLoopOpen("") },
+				OnNotice:      p.OnNotice,
+			}))
+			break
+		}
+	}
+	for _, hk := range data.Webhooks.GetHooks() {
+		if hk.GetName() == hookOpen {
+			cur := hk
+			editable := !cur.GetDeclared() && cur.GetManaged() == ""
+			var onEdit, onToggle, onRenew, onRotate func()
+			if editable {
+				onEdit = func() {
+					setHookEdit(cur)
+					setHookOpen("")
+					setHookFormOpen(true)
+				}
+				onToggle = func() { toggleHookDisabled(cur) }
+			}
+			if cur.GetRenewalOwner() != "" {
+				ownerKey := cur.GetRenewalOwner()
+				onRenew = func() { renewOwner(ownerKey) }
+			}
+			if editable && autoHookKindPosted(cur, data.Webhooks) {
+				onRotate = func() { setConfirmRotateHook(cur.GetName()) }
+			}
+			var onOpenSetting func(string)
+			if openSettings != nil {
+				onOpenSetting = func(key string) { openSettings("config", key) }
+			}
+			overlays = append(overlays, hookDetailDialog(hookDetailDialogProps{
+				Runtime:          p.Runtime,
+				Hook:             cur,
+				Listed:           data.Webhooks,
+				OnEdit:           onEdit,
+				OnToggleDisabled: onToggle,
+				OnRenew:          onRenew,
+				OnRotate:         onRotate,
+				OnOpenRun:        setRunOpen,
+				OnOpenSetting:    onOpenSetting,
+				OnOpenJob: func(jid string) {
+					setSection("cron")
+					setCronJobOpen(jid)
+				},
+				OnClose:  func() { setHookOpen("") },
+				OnNotice: p.OnNotice,
+			}))
+			break
+		}
+	}
+	if confirmRotateHook != "" {
+		name := confirmRotateHook
+		var rotateActions []element.Node
+		if openSettings != nil {
+			rotateActions = append(rotateActions, kit.SecondaryBtn("hook-rotate-settings", "Overlap setting", style.ToneAuto, func() {
+				setConfirmRotateHook("")
+				openSettings("config", "webhooks.rotation_overlap")
+			}))
+		}
+		rotateActions = append(rotateActions,
+			kit.SecondaryBtn("hook-rotate-confirm-cancel", "Cancel", style.ToneAuto, func() { setConfirmRotateHook("") }),
+			kit.PrimaryBtn("hook-rotate-confirm-confirm", "Rotate", style.Danger, func() {
+				setConfirmRotateHook("")
+				if svcs == nil || svcs.Webhooks == nil {
+					return
+				}
+				hookSvc := svcs.Webhooks
+				reqID := rand.Text()
+				go func() {
+					bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+					defer cancel()
+					resp, err := hookSvc.Rotate(bg, &webhooksv1.NameRequest{Name: name, RequestId: reqID})
+					if err != nil {
+						if p.OnNotice != nil {
+							p.OnNotice(rt.DescribeError(err).Message)
+						}
+						return
+					}
+					setHookOpen("")
+					setHookSecret(&autoHookSecretInfo{
+						Name:   resp.GetHook().GetName(),
+						URL:    resp.GetHook().GetUrl(),
+						Secret: resp.GetSecret(),
+						Sender: slices.Clone(resp.GetHook().GetSender()),
+					})
+				}()
+			}),
+		)
+		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
+			ID:       "hook-rotate-confirm",
+			Title:    "Rotate secret for " + name + "?",
+			MaxWidth: 56,
+			OnClose:  func() { setConfirmRotateHook("") },
+			Actions:  rotateActions,
+		}, component.Text("Creates a new secret. The old secret stops working after the rotation overlap configured in Settings.", style.Style{FG: t.FG, TextWrap: style.WrapWord})))
+	}
+	if cancelRun != nil {
+		rn := cancelRun
+		submitCancel := func() {
+			if cancelBusy {
 				return
 			}
-			opts := &batchv1.Options{
-				Name:    strings.TrimSpace(batchNewName),
-				Dataset: ds,
+			if svcs == nil || svcs.Runner == nil {
+				setCancelErr("Runner service is unavailable.")
+				return
 			}
-			if w, err := strconv.Atoi(strings.TrimSpace(batchNewWorkers)); err == nil && w > 0 {
-				opts.Workers = int32(w)
-			}
-			if m, err := strconv.Atoi(strings.TrimSpace(batchNewMax)); err == nil && m > 0 {
-				opts.MaxSamples = int32(m)
-			}
-			setBatchNewOpen(false)
+			runnerSvc := svcs.Runner
+			reqID := rand.Text()
+			why := strings.TrimSpace(cancelReason)
+			setCancelBusy(true)
+			setCancelErr("")
 			go func() {
-				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 20*time.Second)
+				defer setCancelBusy(false)
+				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 				defer cancel()
-				resp, err := svcs.Batch.Start(bg, &batchv1.StartRequest{Options: opts})
-				if err != nil && p.OnNotice != nil {
-					p.OnNotice(rt.DescribeError(err).Message)
-				} else if p.OnNotice != nil {
-					lbl := resp.GetJob().GetTitle()
-					if lbl == "" {
-						lbl = opts.Name
-					}
-					p.OnNotice("Started batch " + lbl)
+				resp, err := runnerSvc.Cancel(bg, &runnerv1.CancelRequest{
+					Id:        rn.GetId(),
+					Reason:    why,
+					RequestId: reqID,
+				})
+				if err != nil {
+					setCancelErr(rt.DescribeError(err).Message)
+					return
 				}
+				if p.OnNotice != nil {
+					msg := strings.TrimSpace(resp.GetMessage())
+					if msg == "" {
+						msg = "Canceled " + rn.GetTitle()
+					}
+					p.OnNotice(msg)
+				}
+				setCancelRun(nil)
 			}()
 		}
+		var cBody []element.Node
+		if cancelErr != "" {
+			cBody = append(cBody, autoErrorPanel(t, cancelErr))
+		}
+		cBody = append(cBody, autoField(t, "Reason (optional)", autoGrowInput("run-cancel-reason", cancelReason, setCancelReason, "Recorded in run history", true, submitCancel)))
+		cLbl := "Cancel run"
+		if cancelBusy {
+			cLbl = "Canceling..."
+		}
 		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
-			ID:       "batch-new-modal",
-			Title:    "New batch run",
-			Subtitle: "Run the agent in parallel over a JSONL prompt dataset",
-			MaxWidth: 64,
-			OnClose:  func() { setBatchNewOpen(false) },
+			ID:       "run-cancel-confirm",
+			Title:    "Cancel " + rn.GetTitle() + "?",
+			Subtitle: autoMeta("Run "+rn.GetId(), rn.GetState()),
+			MaxWidth: 58,
+			OnClose:  func() { setCancelRun(nil) },
 			Actions: []element.Node{
-				kit.SecondaryBtn("batch-new-cancel", "Cancel", style.ToneAuto, func() { setBatchNewOpen(false) }),
-				kit.PrimaryBtn("batch-new-submit", "Start batch", style.Primary, submitBatch),
+				kit.SecondaryBtn("run-cancel-dismiss", "Keep running", style.ToneAuto, func() { setCancelRun(nil) }),
+				kit.PrimaryBtn("run-cancel-submit", cLbl, style.Danger, submitCancel),
 			},
-		},
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Dataset JSONL path", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "batch-new-ds", Width: style.Full, Elevation: style.Flat, AutoFocus: true},
-							Value: state.Bind(batchNewDataset, setBatchNewDataset),
-						},
-						Placeholder: "/path/to/prompts.jsonl",
-					},
-				}),
-			),
-			component.Col(component.Props{Width: style.Full, Gap: 0},
-				component.Text("Batch name (optional)", style.Style{FG: t.FGSecondary}),
-				component.Input(component.InputProps{
-					TextField: component.TextField{
-						Field: component.Field[string]{
-							Props: component.Props{ID: "batch-new-name", Width: style.Full, Elevation: style.Flat},
-							Value: state.Bind(batchNewName, setBatchNewName),
-						},
-						Placeholder: "Defaults to dataset filename",
-					},
-				}),
-			),
-			component.Row(component.Props{Width: style.Full, Gap: 2},
-				component.Col(component.Props{FlexGrow: 1, FlexBasis: style.Zero, Gap: 0},
-					component.Text("Workers (optional)", style.Style{FG: t.FGSecondary}),
-					component.Input(component.InputProps{
-						TextField: component.TextField{
-							Field: component.Field[string]{
-								Props: component.Props{ID: "batch-new-workers", Width: style.Full, Elevation: style.Flat},
-								Value: state.Bind(batchNewWorkers, setBatchNewWorkers),
-							},
-							Placeholder: "Default",
-						},
-					}),
-				),
-				component.Col(component.Props{FlexGrow: 1, FlexBasis: style.Zero, Gap: 0},
-					component.Text("Max rows (optional)", style.Style{FG: t.FGSecondary}),
-					component.Input(component.InputProps{
-						TextField: component.TextField{
-							Field: component.Field[string]{
-								Props: component.Props{ID: "batch-new-max", Width: style.Full, Elevation: style.Flat},
-								Value: state.Bind(batchNewMax, setBatchNewMax),
-							},
-							Placeholder: "All rows",
-							OnSubmit:    func(string) { submitBatch() },
-						},
-					}),
-				),
-			),
-		))
+		}, component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, cBody...)))
+	}
+	if batchOpen != "" {
+		overlays = append(overlays, batchDetailDialog(batchDetailDialogProps{
+			Runtime:            p.Runtime,
+			Name:               batchOpen,
+			OnOpenRun:          setRunOpen,
+			OnOpenSession:      openSession,
+			OnOpenTrajectories: openTrajectories,
+			OnClose:            func() { setBatchOpen("") },
+			OnNotice:           p.OnNotice,
+		}))
+	}
+	if runOpen != (autoRunRef{}) {
+		overlays = append(overlays, runDetailDialog(runDetailDialogProps{
+			Runtime:       p.Runtime,
+			Ref:           runOpen,
+			Live:          data.Runs,
+			OnClose:       func() { setRunOpen(autoRunRef{}) },
+			OnOpenSession: openSession,
+			OnOpenOrigin:  openOrigin,
+			OnCancelRun: func(rn *runnerv1.Run) {
+				setCancelReason("")
+				setCancelErr("")
+				setCancelBusy(false)
+				setCancelRun(rn)
+			},
+			OnNotice: p.OnNotice,
+		}))
 	}
 
-	wb := kit.SidebarWorkbench(t, "auto-split", p.Viewport, "Automation", items, section, setSection, nil, kit.ScrollBody(false, rows...))
-	if len(overlays) == 0 {
-		return wb
+	rightPane := customPane
+	if rightPane == nil {
+		rightPane = autoPinnedSection(sectionHeader, kit.KeyedScrollBody("auto-body-"+section, false, rows...))
 	}
+	wb := kit.SidebarWorkbench(t, "auto-split", p.Viewport, "Automate", items, section, setSection, nil, rightPane)
+	// Always the same root, so opening a dialog or resizing keeps section filters and scroll position.
 	children := append([]element.Node{wb}, overlays...)
 	return component.Box(component.Props{Width: style.Full, Height: style.Full}, children...)
 })

@@ -32,7 +32,7 @@
 
 ### 2.1 Official Brand Palette (from `assets/ICE_BATH_*.png`)
 
-All colors flow from two `style.Seed` definitions read via `state.Use(c, app.Theme)` (toggled live via `Alt+T` or top-right `◑` icon via `app.ThemeSeed`):
+All colors flow from two `style.Seed` definitions read via `state.Use(c, app.Theme)` (toggled live via `Alt+T` or the Command Palette via `app.ThemeSeed`):
 
 | Role | Dark Seed (`style.Dark`) | Light Seed (`style.Light`) | Usage |
 | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ All colors flow from two `style.Seed` definitions read via `state.Use(c, app.The
 
 ### 2.2 Character-Cell Geometry, Surfaces vs. Borders (Zero Half-Cell Bleed) & Typography
 
-- **Outer margin**: `2` cols horizontal on roomy viewports (`W >= 96`), `1` col on compact viewports (`W < 96`).
+- **Outer margin**: `2` cols horizontal on roomy viewports (`W >= 104`), `1` col on compact viewports (`W < 104`).
 - **IRON LAW — Surfaces vs. Borders (matching `matrix/cmd/guide`)**:
   - **NEVER place a `Border` on a container whose background differs from its parent (`Material: style.Panel`, `style.Tint`, `style.Solid`, or custom `BG`).** In character-cell terminals, box-drawing glyphs draw down the center of the cell while `BG` fills the whole cell — combining a filled background with a border is visually redundant and creates ugly half-cell background bleed outside the line.
   - **Use pure borderless tonal surfaces** (`Material: style.Panel` with `Elevation: -1` / `0` / `+1`, or `Material: style.Tint` for semantic banners/docks) for sidebars, user prompts, approval docks, settings rows, Kanban columns/cards, and consoles — zero borders, crisp edges through contrast and spacing alone.
@@ -55,21 +55,19 @@ All colors flow from two `style.Seed` definitions read via `state.Use(c, app.The
   - Tree & delegation connectors: `├─`, `│`, `└─`, `▾` expanded, `▸` collapsed.
   - High-resolution Text-Mode graphics: `2×4` Unicode Braille (`U+2800..U+28FF`) for welcome wave caustics, live voice FFT oscilloscope, and compact sparklines; `component.Plot` for time-series usage/telemetry charts.
 - **Top Header Bar (single structural strip, zero dashboard tabs)**:
-  - Roomy (`W >= 96 && H >= 30`): `Height: style.Cells(3)` (exact `matrix/cmd/guide` pattern so `Search` trigger button never clips).
-  - Compact (`W < 96 || H < 30`): `Height: style.Cells(1)` with icon-only `⌕` search trigger.
-  - **Left**: `ice┃bath / ☰ <session-title>` in Chat; `ice┃bath / ← Chat / <View Title>` in any on-demand view (`Esc` returns to Chat).
+  - Roomy (`W >= 104 && H >= 30`): `Height: style.Cells(3)` (`kit.HeaderBar` so `Search` trigger button never clips).
+  - Compact (`W < 104 || H < 30`): `Height: style.Cells(1)` with icon-only `⌕` search trigger.
+  - **Left**: `☰` toggle + `ice┃bath / <session-title>` in Chat; `ice┃bath / <View Title>` in any on-demand view (`Esc` returns to Chat).
   - **Right**:
-    - Always-quiet connection/profile indicator (`● local · default` or `◆ prod-box · default` — clickable to open Server & Profile Switchboard; omitted on compact `< 96` cols).
+    - Quiet clickable connection and profile controls (`local` or host address -> `Settings > Server`; `@default` -> `Settings > Profiles`; hidden on compact `< 104` cols).
     - **Conditional live alerts** (ONLY rendered when active — zero noise when idle):
-      - `❚❚ PAUSED` (`PauseService.Watch` holding != nil)
-      - `● VOICE` (active duplex/dictation/wake)
-      - `▲ N` (total pending interactive prompts across approvals/device/questions/sudo/codes/secrets/MCP)
-      - `↑ vX.Y` (standing update offer from `FollowUpdates`)
-    - Guide-style `[⌕ Search   Ctrl+K]` trigger (icon-only on compact), theme toggle `◑` (`Alt+T`), shortcuts `?` (`?`).
-- **Responsive Breakpoints**:
-  - **Ultra-wide (`W >= 150`)**: Optional persistent Sessions `SplitPane` (`component.Dock` remembers ratio), full 3-column Kanban + right inspector drawer, wide Master-Detail `SplitPane`.
-  - **Standard (`96 <= W < 150`)**: Collapsible Sessions sidebar (`Ctrl+B`), 3-row header with `Search Ctrl+K`, full-width stream, roomy docked prompts (`DiffView` `MaxHeight: 10`).
-  - **Compact (`80 <= W < 96` or `H <= 26`)**: 1-row header (`Height: 1`), 1-row buttons (`Height: 1`) on Voice HUD / Prompt Dock / Composer, Sessions opens as overlay drawer (`Ctrl+B`), `SplitPane` stacks/toggles list ↔ detail on Enter/Esc, Prompt Dock bounds diff height (`MaxHeight: 9`) so both `-` and `+` lines AND the composer remain visible simultaneously at `80×24`.
+      - `❚❚ Paused` (`PauseService.Watch` active pause -> Emergency Stop dialog)
+      - `●` / voice mic trigger (hands-free voice toggle `Alt+V`)
+      - `↑ vX.Y` (standing update offer from `FollowUpdates` -> `Settings > Updates`)
+    - `[⌕ Search   Ctrl+K]` trigger (icon-only `⌕` on compact), Notifications bell (`Alt+N`, tinted primary when unread), shortcuts `?` (`?`).
+- **Responsive Breakpoints (`kit.WideFrom = 104`)**:
+  - **Wide (`W >= 104`)**: Persistent `kit.ResponsiveWorkbench` `SplitPane` keeping the right pane mounted across resize (zero remounts or lost dialogs/drafts), full 3-column Kanban + inspector, 3-row header.
+  - **Compact (`80 <= W < 104` or `H <= 26`)**: 1-row header (`Height: 1`), compact keyboard-focusable controls on Voice HUD / Prompt Dock / Composer, Sessions opens as an overlay drawer (`Ctrl+B`), `ResponsiveWorkbench` collapses the left pane while keeping the right pane fiber intact, Prompt Dock bounds diff height (`MaxHeight: 9`) so both `-` and `+` lines AND the composer remain visible simultaneously at `80×24`.
 
 ---
 
@@ -149,9 +147,8 @@ Instead of writing bespoke code for 88 services, the TUI implements **6 universa
    - On join, check `SetupService.State`. When `attention == ATTENTION_RUN` or `ATTENTION_STEP`, show the non-blocking server-driven Setup workflow (`Plan`, `Ways`, `Mark`, `Prove`, `PreviewBlank`/`ApplyBlank`, `Skip`) before or alongside Chat.
 2. **Welcome / Empty Chat Surface**:
    - Rendered when no session is open (`New chat`, `Ctrl+N`) or `SessionService.Continue` returns empty.
-   - **Text Mode Hero**: Full-width rounded panel with animated brand-gradient border (`ice blue → crystal white → crimson`) containing crisp `i c e ┃ b a t h` lockup, live connection status (`● in-process · default · v2.0`), and a live `2×4` Unicode Braille wave canvas (`drawWaveBraille`, transparent surface, 3 delicate intertwined ribbons). In Pixel Mode (`caps.KittyGraphics`), upgrades progressively to embed trimmed `ICE_BATH_BANNER_TEXT_*.png` + `ICE_BATH_BANNER_ART.png` + anti-aliased `drawWavePixels`.
-   - **Core Quick-Start Row** (daily drivers ONLY — zero widgets, zero toys): `Resume · <latest>` (if any), `Voice`, `Models`, `Tasks`, `Schedules`, `Rooms`, `Settings`, `System`.
-   - **Recent Sessions** (3–5 workspace-prioritized rows from `SessionService.List` with `★` pinned, title, folder/branch, message count, relative age).
+   - **Text Mode Hero**: Full-width rounded panel with animated brand-gradient border (`ice blue → crystal white → crimson`) containing crisp `i c e ┃ b a t h` lockup, live connection status (`● in-process · default`), and a live `2×4` Unicode Braille wave canvas (`theme.Water`, transparent surface, 3 delicate intertwined ribbons). In Pixel Mode (`caps.KittyGraphics`), upgrades progressively to embed trimmed `ICE_BATH_BANNER_TEXT_*.png` + `ICE_BATH_BANNER_ART.png` + anti-aliased water waves.
+   - **Recent Sessions**: Workspace-prioritized rows from `SessionService.List` with `★` pinned, title, folder/branch, message count, and relative age, plus first-run Setup or missing-model banners when relevant.
 3. **Full-Width Transcript Stream (`Client.FollowSession` — Section 2.3 Exact Reducer)**:
    - Always `Width: style.Full`, flush left, inside `component.ScrollView{FollowEnd: true}` with jump-to-bottom pill when scrolled up.
    - Implements EVERY reducer rule in `FRONTEND_CONTRACT.md` §2.3: cursor/epoch dedupe, `snapshot_end`, `changed` by `id`, `rewind` restoring dropped user text into composer, `latest_only` tool collapsing, `continued`/`renewed` session follow-through, `todos` highest-revision rail, `subagent` depth+task_index tree, `tool_risk` warnings, `mixture` progress, `side` results, and `TurnBoundary.summary`.
@@ -168,8 +165,8 @@ Instead of writing bespoke code for 88 services, the TUI implements **6 universa
      - `CLARIFY` → compact Q&A transcript summary.
    - **Routine Tool Folding**: Consecutive succeeded read/search/find calls collapse cleanly into a single muted summary line (`Read 4 files, searched 5 patterns, ran 2 shell commands ▸`) expandable with Enter/click.
    - **Structured Remedies (`failure`, `sign_in`, `exhausted`)**: Render `words` + clickable `Remedy` action buttons (`Remedy.line` → `Send`, `SIGN_IN` → Engine 3 `SignIn`, `RETRY_AT` → live countdown timer).
-4. **Full-Duplex Voice HUD (`internal/tui/voice/`)**:
-   - Triggered by `Ctrl+V` (Push-to-Talk / Hands-Free / Wake-Word / Dictate per `VoiceService` & `SpeechService` settings) or `Voice` button.
+4. **Full-Duplex Voice HUD (`internal/tui/chat/voice_hud.go` & `internal/tui/rt/voice.go`)**:
+   - Triggered by `Alt+V` (hands-free voice), `Alt+D` (dictate message), or `Settings > Voice` (`VoiceService` & `SpeechService`).
    - **Idle**: Completely invisible (zero chrome cost).
    - **Active**: Single-row crimson-tinted bar pinned cleanly above the stream: `● HEARING` / `● SPEAKING` / `● WAKE` + live `2×4` Braille FFT spectrum (`Cells` first, Pixel bars progressive) + live partial transcript + `[Stop]` / barge-in key. Reports played progress accurately so server knows exact `heard` text on interruption.
 5. **Multimodal, Server-Completed Composer**:
@@ -236,7 +233,7 @@ One reusable `component.Dialog` driving `Client.SignIn(ctx, SignInOptions{...})`
 
 Every view outside Primary Chat renders inside ONE of **4 uniform Matrix archetypes** (with `← Chat / <View>` breadcrumb and `Esc` back to Chat):
 
-- **Archetype A — Master-Detail Workbench**: `component.Dock` + `component.SplitPane` (Left: structured `Tree` or grouped `List` with live status dots & filter; Right: contextual inspector with live actions, inline controls, and sign-in/settings deep-links). Stacks cleanly to drill-down on `< 96` cols.
+- **Archetype A — Master-Detail Workbench**: `kit.ResponsiveWorkbench` + `kit.SidebarWorkbench` (`SplitPane` with zero-remount collapse below `104` cols). Left: structured sidebar/filter with live status dots; Right: contextual inspector with live actions, inline controls, and sign-in/settings deep-links.
 - **Archetype B — Spatial Board & Lineage Graph**: Multi-column equal-height Kanban board (`AlignItems: style.Stretch`) with right task/run inspector drawer, OR interactive tree/timeline/chart views (`component.Tree` + `component.Plot` + `component.DiffView`).
 - **Archetype C — Live Stream & Telemetry Console**: Top summary/control bar + filter strip + full-width `component.Stream` (auto-following tail until user scrolls up) or structured health findings list with 1-click repair/apply actions.
 - **Archetype D — Focused Modal / Drawer / Picker**: Centered `component.Dialog`, `component.CommandPalette`, `component.Confirm`, or step wizard opened without losing Chat scroll state.
@@ -246,10 +243,10 @@ Every view outside Primary Chat renders inside ONE of **4 uniform Matrix archety
 `Ctrl+K` (`component.CommandPalette`, `Grouped: true`) is the single universal jump bar across the entire platform:
 1. **Sessions** — Pinned & recent sessions (`SessionService.List`) + live search (`SessionService.Search`).
 2. **Work** — `Tasks` (Kanban), `Schedules` (Cron & Loops), `Rooms`, `Projects & Worktrees`, `Runs & Batches`, `Goals`, `Checkpoints & Trajectories`.
-3. **Models & Tools** — `Models & Providers`, `Local Models`, `Tools & MCP`, `Skills & Curator`, `Memory`, `Voice & Speech`, `Extensions & Hooks`, `Integrations` (Chat Apps, Browser, Computer Use, Desktop, Web, Media, Meet, Spotify, Teams, LSP).
+3. **Models & Tools** — `Models`, `Local Models`, `Tools & MCP`, `Skills & Curator`, `Memory`, `Voice & Speech`, `Extensions & Hooks`, `Integrations` (Chat Apps, Browser, Computer Use, Desktop, Web, Media, Meet, Spotify, Teams, LSP).
 4. **Control & Security** — `Settings`, `Approvals`, `Security & Egress`, `Vault & Secrets`, `Profiles`, `Backups & Migrate`, `Server & This Computer` (Remote Switchboard & Device Bridge).
 5. **Diagnostics** — `Doctor`, `System Status`, `Services`, `Processes`, `Logs`, `Programs`, `Monitoring`, `Updates`, `Storage & Cleanup`, `Debug`.
-6. **Slash Commands & Settings** — Live fuzzy search merged from `SlashService.List` and `ConfigService.Find`!
+6. **Slash Commands & Actions** — Live fuzzy search across views, recent sessions, `SlashService.List`, and modal commands (`Session settings`, `Workspace files`, `Dictate message`, etc.); settings keys are searched live inside `Settings` via `ConfigService.Find`.
 
 ### 5.2 Complete 100% Coverage Table — All 88 ConnectRPC Services & All 76 `OPEN_VIEW` Targets
 
@@ -280,39 +277,54 @@ Every single service in `FRONTEND_CONTRACT.md` §5 and every single `OPEN_VIEW` 
 
 ```text
 internal/tui/
-├── app.go                 // Matrix app.Run bootstrap, ThemeSeed, global commands, TopBar, ? shortcuts Dialog
-├── runtime/
-│   ├── client.go          // icebath.Connect lifecycle, Move/Switch/Attend/Presence, Own checks/status, Parting/Depart
-│   ├── bridge.go          // Generic thread-safe ReactiveStore[T] coalescing background callbacks into Matrix state
-│   ├── device.go          // DeviceOptions.Consent broker + local device.json mode controls + safetext reveal
-│   └── errors.go          // Typed icebath.RefusalOf(err) -> human toast / inline remedy mapper
+├── app.go                 // Matrix app.Run bootstrap, ThemeSeed, ToastProvider, global commands, unified route/modal navigation
+├── chat_*.go              // Session lifecycle, composer handlers, turn actions, and session notices hooks
+├── kit/
+│   └── kit.go             // Shared Matrix layout primitives: HeaderBar, ResponsiveWorkbench, SidebarWorkbench, KeyedScrollBody, GroupCard, ListRow, ModalDialog, Plural
+├── rt/
+│   ├── runtime.go         // icebath.Connect lifecycle, Move/Switch/Attend/Presence, Own checks/status, Parting/Depart, reactive stores
+│   ├── services.go        // Typed ConnectRPC service client bundle bound to Client.Conn()
+│   ├── prompts.go         // DeviceOptions.Consent broker + local device.json controls + unified prompt queues
+│   ├── voice.go           // VoiceService/SpeechService full-duplex, dictation, and audio level state
+│   └── errors.go          // Typed icebath.RefusalOf(err) -> user-facing message mapper
 ├── theme/
 │   ├── palette.go         // Official Dark/Light Seeds (#0B0F15/#F4F7FA, #7DD3FC/#0369A1, #EF233C/#DC2626), glyphs, frames
-│   └── canvas.go          // Text-Mode-first 2x4 Braille wave caustics + voice FFT spectrum (Pixels progressive parity)
+│   ├── registry.go        // Built-in theme seed registry
+│   └── water.go           // Text-Mode-first 2x4 Braille wave caustics + voice FFT spectrum (Pixels progressive parity)
 ├── nav/
-│   ├── registry.go        // Deterministic ViewRegistry mapping all 76 OPEN_VIEW targets + OPEN_AREA/OPEN_SETTING/OPEN_WIDGET
-│   └── palette.go         // Ctrl+K CommandPalette merging Views, Sessions, SlashService.List, ConfigService.Find
+│   ├── routes.go          // Deterministic Route resolver mapping all OPEN_VIEW targets & Setting.Domain keys + Palette entries
+│   └── palette.go         // Ctrl+K CommandPalette merging Views, Sessions, SlashService.List, and global actions
 ├── chat/
-│   ├── view.go            // Primary full-width Chat container (Welcome Hero vs. Active Transcript + Docked Sessions SplitPane)
-│   ├── stream.go          // Section 2.3 Transcript renderer + all 10 typed ToolResult renderers + ToolService.Saved viewer
-│   ├── composer.go        // TextArea + / SlashService + @ ReferencesService + PR/Issue previews + attachments + queue strip
-│   └── voice.go           // Live single-row Braille Voice HUD (PushToTalk / HandsFree / WakeWord / Dictate)
+│   ├── view.go            // Primary full-width Chat container (Welcome Hero vs. Active Transcript + zero-remount Sessions sidebar)
+│   ├── stream*.go         // Section 2.3 Transcript renderer + all 10 typed ToolResult renderers + ToolService.Saved viewer
+│   ├── composer*.go       // TextArea + / SlashService + @ ReferencesService + PR/Issue previews + attachments + queue strip
+│   └── voice_hud.go       // Live single-row Braille Voice HUD (HandsFree / Dictate / Speaking)
 ├── prompts/
-│   └── dock.go            // Unified 7-kind Prompt Dock (Approval, Device Bridge, Clarify, Sudo, Browser Code, Secret, MCP)
+│   ├── dock.go            // Unified 7-kind Prompt Dock (Approval, Device Bridge, Clarify, Sudo, Browser Code, Secret, MCP)
+│   └── dock_connection.go // Interactive MCP connection & OAuth prompt card
 ├── engines/
 │   ├── signin.go          // Universal SignInService dialog (all subject kinds, browser loopback, device code, paste, file)
-│   ├── settings.go        // Schema-driven ConfigService hierarchical Tree + all 7 kinds + all 18 pickers + consent + raw files
+│   ├── settings*.go       // Schema-driven ConfigService workbench + Server, Profiles, Backups, Migrate, Programs, Updates, Doctor, Language, Voice
 │   ├── setup.go           // SetupService first-run guided plan, Prove, Blank Slate, Skip
-│   ├── archives.go        // Universal archive download/upload/verify/restore + SessionService.Destinations forms
-│   ├── jobs.go            // Universal RunnerService.WatchJobs / FollowJob inspector (CompressionOf / BatchOf / ModelJobOf)
+│   ├── archives.go        // Universal archive download/upload/verify/restore + export format/options
+│   ├── jobs.go            // Universal RunnerService.WatchJobs / FollowJob inspector
 │   ├── processes.go       // Universal ProcessService.Watch / Follow / interactive Input console
+│   ├── stop.go            // Emergency Stop & Pause dialog (PauseService.Hold / Release)
+│   ├── sessions*.go       // Session details, import, upload, and SessionSettingsDialog / ContextUsageDialog
+│   ├── subagents*.go      // Running subagents, spawn trees, and workspace/library dialogs
 │   └── widgets.go         // ExtensionService + on-demand WidgetService.Open/Watch host
 ├── views/
-│   ├── workbench.go       // Reusable Archetype A Master-Detail shell (Models, Local, Rooms, ChatApps, MCP, Skills, Memory, Vault, Programs, Profiles, etc.)
-│   ├── board.go           // Reusable Archetype B Spatial Board (KanbanService + missed-cursor resync) & Lineage/Insights (Plot)
-│   ├── console.go         // Reusable Archetype C Live Stream & Telemetry Console (Logs, Doctor, System, Services, Security, Monitoring, Updates)
-│   └── switchboard.go     // Archetype D Server Switchboard + Device Bridge + Profile/Language/Sandbox modals
-└── visual_test.go         // Matrix utility.Render + Root().Image(10x20) PNG snapshot suite (Text Mode FIRST + Pixel Mode parity)
+│   ├── router.go          // Dispatches non-Chat nav.Routes to domain views
+│   ├── board*.go          // Kanban boards, tasks, projects, worktrees, goals, and verify
+│   ├── automation*.go     // Cron, inbox, loops, webhooks, unattended runs, deliveries, and batches
+│   ├── models*.go         // Providers, accounts, Codex, local models, catalog, and sign-in proxy
+│   ├── capabilities*.go   // Skills, memory, extensions, hooks, curator, design system, and on-demand pets/widgets
+│   ├── tools*.go          // Tool groups, MCP servers/events/endpoint, execution backends, and LSP servers
+│   ├── rooms*.go          // Chat apps, pairing/access, rooms, bots, and messaging gateway
+│   ├── integrations*.go   // Browser, computer use, desktop, web search, media, meet, spotify, teams pipeline, peers, relay, NeMo relay
+│   ├── security*.go       // Approvals, security audit & guidance, vault, secret sources, and egress proxy
+│   └── console*.go        // Status, monitoring, disk cleanup, debug, trajectories, logs, checkpoints, storage, services, insights
+└── visual_qa_test.go      // Matrix utility.Render + Root().Image(10x20) PNG snapshot suite (Text Mode FIRST + Pixel Mode parity)
 ```
 
 ---
@@ -323,12 +335,15 @@ No bottom footer keybind bar is ever rendered. Press `?` anywhere outside text e
 
 | Chord | Scope | Action |
 | --- | --- | --- |
-| `Ctrl+K` | Global | Jump to any view, session, setting, or `/command` (`CommandPalette`) |
-| `Esc` | Global | Close overlay/modal, return to Chat from any view, or cancel running turn when in Chat |
+| `Ctrl+K` | Global | Jump to any view, session, or `/command` (`CommandPalette`) |
+| `Esc` | Global | Close overlay/modal, return to Chat from any view, or stop a running response when in Chat |
 | `Ctrl+B` | Global | Toggle Sessions tree sidebar / drawer |
 | `Ctrl+N` | Global | Start new chat session |
-| `Ctrl+V` | Global | Toggle Voice mode (push-to-talk / hands-free) |
+| `Alt+V` | Global | Toggle hands-free voice mode |
+| `Alt+D` | Global | Dictate a message into the composer |
+| `Alt+N` | Global | Open Notifications drawer |
 | `Alt+T` | Global | Toggle Dark / Light theme |
+| `Alt+.` | Global | Emergency stop / pause dialog (works over any modal or prompt) |
 | `Ctrl+Q` | Global | Graceful quit (`Parting` check → `Depart`) |
 | `?` | Non-input | Open `Keyboard shortcuts` dialog (`HelpBar` expanded) |
 
@@ -336,7 +351,7 @@ No bottom footer keybind bar is ever rendered. Press `?` anywhere outside text e
 
 ## 8. Visual Verification Contract
 
-Every PR modifying `internal/tui/` must pass `go test -tags goolm ./internal/tui -run TestVisualSnapshots`, rendering PNGs via `matrix/utility.Render` + `har.Root().Image(image.Pt(10, 20))` across:
-1. **Text Mode (`KittyGraphics: false, RoundedCaps: false`)** — Primary baseline across `144×44` Dark, `144×44` Light, and `80×24` Dark covering Welcome, Active Full-Width Chat, Voice + Unified Prompt Dock (with full `-`/`+` diff), Command Palette, Shortcuts Dialog, Archetype A (Settings + Models), Archetype B (Kanban Board), Archetype C (System/Doctor/Logs Console).
+Every PR modifying `internal/tui/` must pass `go test -tags goolm ./internal/tui -run TestRealE2ETextModeVisualQA`, rendering PNGs via `matrix/utility.Render` + `har.Root().Image(image.Pt(10, 20))` across:
+1. **Text Mode (`KittyGraphics: false, RoundedCaps: false`)** — Primary baseline across `144×44` Dark, `144×44` Light, and `80×24` Dark covering Welcome, Active Full-Width Chat, Voice + Unified Prompt Dock (with full `-`/`+` diff), Command Palette, Shortcuts Dialog, and all domain views (Settings, Models, Tasks, Automation, Rooms, Tools, Capabilities, Integrations, Security, Diagnostics).
 2. **Pixel Mode (`KittyGraphics: true, RoundedCaps: true`)** — Parity check verifying progressive artwork/rim rendering without breaking alignment or legibility.
 3. Every rendered PNG is visually inspected — zero clipped buttons, zero truncated headers, zero overlapping overlays, zero empty diff frames at `80×24`, zero footer keybind bars.

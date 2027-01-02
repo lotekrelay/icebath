@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
 	protocolv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/extensions/protocol/v1"
@@ -79,7 +81,7 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 		}
 		cli := p.Runtime.Client()
 		if cli == nil {
-			storeRef.Current.Set(widgetState{Rev: 1, Err: "Not connected to icebath-server"})
+			storeRef.Current.Set(widgetState{Rev: 1, Err: "Disconnected from server"})
 			return nil
 		}
 
@@ -134,6 +136,20 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 			runRef.Current = run
 			runMuRef.Current.Unlock()
 
+			// Watch WidgetService.Watch per widgets.proto so unloading the extension or changing mode closes the dialog.
+			watchCtx, cancelWatch := context.WithCancel(openCtx)
+			defer cancelWatch()
+			go func() {
+				_ = cli.FollowWidgets(watchCtx, icebath.ListFollow{}, func(list []*extensionsv1.Widget) {
+					if watchCtx.Err() != nil {
+						return
+					}
+					if !run.Listed(list) {
+						run.Close()
+					}
+				})
+			}()
+
 			<-run.Done()
 			runMuRef.Current.Lock()
 			if runRef.Current == run {
@@ -148,7 +164,8 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 				rev++
 				r := rev
 				mu.Unlock()
-				storeRef.Current.Set(widgetState{Rev: r, Err: rt.DescribeError(endErr).Message})
+				msg, needsSet, setKey := parseWidgetError(rt.DescribeError(endErr).Message, widget.GetKey())
+				storeRef.Current.Set(widgetState{Rev: r, Err: msg, NeedsSetting: needsSet, SettingKey: setKey})
 				return
 			}
 			if p.OnClose != nil {
@@ -182,24 +199,30 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 		return nil
 	}
 
-	title := p.Widget.GetKey()
-	if spec := p.Widget.GetSpec(); spec != nil && spec.GetId() != "" {
-		title = spec.GetId()
-	}
+	title := widgetDisplayTitle(p.Widget)
 	subtitle := strings.TrimSpace(p.Widget.GetExtension())
 	if strings.EqualFold(subtitle, "icebath") {
 		subtitle = ""
 	}
 
+	errMsg := snap.Err
+	needsSetting := snap.NeedsSetting
+	settingKey := snap.SettingKey
+	if errMsg == "" && snap.View != nil {
+		if viewErr := widgetViewErrorText(snap.View); viewErr != "" {
+			errMsg, needsSetting, settingKey = parseWidgetError(viewErr, p.Widget.GetKey())
+		}
+	}
+
 	var body element.Node
-	var actions []element.Node
-	if snap.Err != "" {
-		if snap.NeedsSetting {
+	actions := []element.Node{kit.SecondaryBtn("widget-close", "Close", style.ToneAuto, p.OnClose)}
+	if errMsg != "" {
+		if needsSetting {
 			body = kit.TintPanel(t, style.Warning, 2, 0,
-				component.Text(snap.Err, style.Style{FG: t.Warning, TextWrap: style.WrapWord}),
+				component.Text(errMsg, style.Style{FG: t.Warning, TextWrap: style.WrapWord}),
 			)
 			targetSec := "widgets"
-			targetKey := snap.SettingKey
+			targetKey := settingKey
 			if targetKey == "" {
 				targetSec = "extensions"
 				targetKey = "extensions"
@@ -212,12 +235,12 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: targetSec, Target: targetKey})
 				}))
 			}
-			if snap.SettingKey != "" {
+			if strings.HasSuffix(settingKey, ".enabled") {
 				enLbl := "Enable"
 				if enabling {
 					enLbl = "Enabling..."
 				}
-				keyToEnable := snap.SettingKey
+				keyToEnable := settingKey
 				actions = append(actions, kit.PrimaryBtn("widget-enable-now", enLbl, style.Primary, func() {
 					cli := p.Runtime.Client()
 					if cli == nil || enabling {
@@ -240,7 +263,7 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 			}
 		} else {
 			body = kit.TintPanel(t, style.Danger, 2, 0,
-				component.Text(snap.Err, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
+				component.Text(errMsg, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
 			)
 		}
 	} else if snap.View == nil {
@@ -321,8 +344,60 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 	}, canvas)
 })
 
+func widgetDisplayTitle(w *extensionsv1.Widget) string {
+	raw := strings.TrimSpace(w.GetKey())
+	if spec := w.GetSpec(); spec != nil && strings.TrimSpace(spec.GetId()) != "" {
+		raw = strings.TrimSpace(spec.GetId())
+	}
+	if raw == "" {
+		return "Widget"
+	}
+	clean := strings.TrimSpace(strings.NewReplacer("_", " ", "-", " ").Replace(raw))
+	r, sz := utf8.DecodeRuneInString(clean)
+	if r == utf8.RuneError && sz == 0 {
+		return "Widget"
+	}
+	return string(unicode.ToUpper(r)) + clean[sz:]
+}
+
+// widgetViewErrorText extracts the text of a short (1-2 line) error-like WidgetView so widgets that report
+// missing settings via WidgetView lines get native Settings controls instead of raw /settings CLI hints.
+func widgetViewErrorText(v *protocolv1.WidgetView) string {
+	lines := v.GetLines()
+	if len(lines) == 0 || len(lines) > 2 {
+		return ""
+	}
+	hasErrRole := false
+	var parts []string
+	for _, wl := range lines {
+		if len(wl.GetPicture()) > 0 {
+			return ""
+		}
+		var b strings.Builder
+		for _, sp := range wl.GetSpans() {
+			if role := sp.GetRole(); role == protocolv1.Role_ROLE_ERROR || role == protocolv1.Role_ROLE_WARN {
+				hasErrRole = true
+			}
+			b.WriteString(sp.GetText())
+		}
+		if s := strings.TrimSpace(b.String()); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	full := strings.TrimSpace(strings.Join(parts, " "))
+	if full == "" {
+		return ""
+	}
+	low := strings.ToLower(full)
+	if hasErrRole || strings.Contains(low, "/settings ") || strings.HasPrefix(full, "▲") || strings.HasPrefix(full, "⚠") || strings.HasPrefix(low, "error:") {
+		return full
+	}
+	return ""
+}
+
 func parseWidgetError(raw, widgetKey string) (msg string, needsSetting bool, settingKey string) {
 	msg = strings.TrimSpace(raw)
+	msg = strings.TrimSpace(strings.TrimLeft(msg, "▲⚠ "))
 	low := strings.ToLower(msg)
 	needsSetting = strings.Contains(low, "disabled") || strings.Contains(low, "extension") || strings.Contains(low, "/settings ")
 	if idx := strings.Index(low, "/settings "); idx >= 0 {
@@ -330,19 +405,34 @@ func parseWidgetError(raw, widgetKey string) (msg string, needsSetting bool, set
 		if fields := strings.Fields(rest); len(fields) > 0 {
 			settingKey = strings.TrimRight(fields[0], ".,;:")
 		}
-		// Strip the CLI slash-command instruction sentence so the GUI presents native Enable + Settings controls.
+		// Strip the CLI slash-command instruction so the TUI presents native Open in Settings / Enable controls.
 		prefix := strings.TrimSpace(msg[:idx])
 		if cut := strings.LastIndex(prefix, "."); cut >= 0 {
 			msg = strings.TrimSpace(prefix[:cut+1])
 		} else {
-			msg = strings.TrimSpace(strings.TrimSuffix(prefix, "Turn it on with"))
+			lowPre := strings.ToLower(prefix)
+			switch {
+			case strings.HasSuffix(lowPre, "or set a default with"):
+				msg = strings.TrimSpace(prefix[:len(prefix)-len("with")]) + " in Settings."
+			case strings.HasSuffix(lowPre, "turn it on with"):
+				msg = strings.TrimSpace(prefix[:len(prefix)-len("turn it on with")])
+			case strings.HasSuffix(lowPre, "with"):
+				msg = strings.TrimSpace(prefix[:len(prefix)-len("with")]) + " in Settings."
+			default:
+				msg = prefix
+			}
 		}
 	}
 	if settingKey == "" && needsSetting && widgetKey != "" {
 		settingKey = "widgets." + widgetKey + ".enabled"
 	}
+	msg = strings.TrimSpace(msg)
 	if msg == "" {
-		msg = "This widget is currently disabled."
+		if settingKey != "" && !strings.HasSuffix(settingKey, ".enabled") {
+			msg = "Configure this widget in Settings."
+		} else {
+			msg = "This widget is currently disabled."
+		}
 	}
 	return msg, needsSetting, settingKey
 }

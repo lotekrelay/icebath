@@ -1,0 +1,87 @@
+# Server methods the terminal client does not call on purpose, one per line: the full method name, then the reason.
+# scripts/inventory reads this file when it writes docs/FEATURE_MAP.md. A method listed here that the client starts
+# calling, or one that is missing here and not called, shows up in that report.
+icebath.backup.v1.BackupService/UploadPart Chunked upload for browsers. The TUI uploads with the SDK's UploadBackup.
+icebath.botdesktop.v1.DesktopService/Observe Ticket for the web desktop viewer. The TUI shows a screenshot with Thumbnail.
+icebath.botdesktop.v1.DesktopService/View Raw RFB stream for a graphical viewer. The TUI shows a screenshot with Thumbnail.
+icebath.doctor.v1.DoctorClientService/Answer The SDK answers these from ClientOptions.Own.
+icebath.doctor.v1.DoctorClientService/Asks The SDK answers these from ClientOptions.Own.
+icebath.extensions.v1.ExtensionService/Events Extension-defined broadcast data, for clients built for one extension.
+icebath.extensions.v1.ExtensionService/List FollowExtensions delivers the same list.
+icebath.install.v1.DaemonService/Purposes Lists ticket purposes, for programs that mint sign-in tickets.
+icebath.install.v1.DaemonService/Ticket Mints a sign-in ticket for another program.
+icebath.languages.v1.LanguageService/Carry Uploads a client's own translation catalogs. The TUI has none.
+icebath.languages.v1.LanguageService/Resolve Resolves a typed language name. The TUI picks from Catalog and List.
+icebath.monitoring.v1.MonitoringService/Overview FollowMonitoring delivers the same overview.
+icebath.packages.v1.PackageService/Environment Prepares a Python environment for a program or extension that asks for one.
+icebath.pause.v1.PauseService/Get FollowPause delivers the same state.
+icebath.peers.v1.PeersService/Runs FollowPeerRuns delivers the same runs.
+icebath.plugins.agent.v1.AgentService/Acknowledge Prompt receipt check for clients that poll. FollowSession withdraws answered prompts.
+icebath.plugins.agent.v1.AgentService/Attached FollowSession delivers the staged attachments.
+icebath.plugins.agent.v1.AgentService/Call Calls a method an extension defines, for clients built for that extension.
+icebath.plugins.agent.v1.AgentService/Events FollowSession delivers the same events.
+icebath.plugins.agent.v1.AgentService/Finalize Ends named sessions when a program exits. The TUI calls Depart on quit.
+icebath.plugins.agent.v1.AgentService/Inject Queues a message under another sender's name, for programs.
+icebath.plugins.agent.v1.AgentService/ListQueue FollowSession delivers the queue.
+icebath.plugins.agent.v1.AgentService/Live FollowOngoing delivers the same sessions.
+icebath.plugins.agent.v1.AgentService/Methods Lists methods extensions define, for clients built for that extension.
+icebath.plugins.agent.v1.AgentService/Observe Reports a slash command a client ran itself. The TUI sends every command to the server.
+icebath.plugins.agent.v1.AgentService/OneShot One-off model completion outside a session, for programs.
+icebath.plugins.agent.v1.AgentService/Run Runs one message to completion for programs without a UI. The TUI uses Send and FollowSession.
+icebath.plugins.agent.v1.AgentService/Todos FollowSession delivers the todo list.
+icebath.plugins.bots.v1.BotsService/Bot FollowBots delivers each bot with its newest messages.
+icebath.plugins.bots.v1.BotsService/Deliver For a client that relays bots between servers.
+icebath.plugins.bots.v1.BotsService/Drain For a client that relays bots between servers.
+icebath.plugins.bots.v1.BotsService/Outbox For a client that relays bots between servers.
+icebath.plugins.bots.v1.BotsService/Reply For a client that relays bots between servers.
+icebath.plugins.bots.v1.BotsService/Roster FollowBots delivers the roster.
+icebath.plugins.bots.v1.BotsService/Sync For a client that relays bots between servers.
+icebath.plugins.cron.v1.CronService/List FollowCron delivers the same list.
+icebath.plugins.cron.v1.CronService/Suggestions FollowCron delivers the pending suggestions.
+icebath.plugins.device.v1.DeviceService/Serve The SDK serves this computer to a remote server (ClientOptions.Device).
+icebath.plugins.diskcleanup.v1.DiskCleanupService/Status FollowDiskCleanup delivers the same status.
+icebath.plugins.hooks.v1.HooksService/List FollowHooks delivers the same list.
+icebath.plugins.kanban.v1.KanbanService/Run Task returns the task's attempts.
+icebath.plugins.kanban.v1.KanbanService/Runs Task returns the task's attempts.
+icebath.plugins.kanban.v1.KanbanService/Workflow Tasks returns the columns, and Task returns the moves a task can take.
+icebath.plugins.llamacpp.v1.LocalModelsService/Catalog FollowModelCatalog delivers the same catalog.
+icebath.plugins.llamacpp.v1.LocalModelsService/Overview FollowLocalModels delivers the same overview.
+icebath.plugins.loops.v1.LoopsService/List FollowLoops delivers the same list.
+icebath.plugins.mcp.v1.McpService/Bridge Runs a chat app tool for an MCP client.
+icebath.plugins.mcp.v1.McpService/CallTool Runs an agent tool for an MCP client.
+icebath.plugins.mcp.v1.McpService/SaveBearer Saves a token and returns headers, for programs that write the settings file. The TUI saves keys with SaveKey.
+icebath.plugins.mcp.v1.McpService/Serve MCP transport for a program that relays an MCP client.
+icebath.plugins.pet.v1.PetService/Sheet Sprite sheet for clients that animate a pet. The TUI shows pictures with Thumb and Look.
+icebath.plugins.projects.v1.ProjectService/Record Uploads the results of a client-side disk scan. The TUI asks the server to scan with Repos.
+icebath.plugins.rooms.v1.RoomsService/List FollowRooms delivers the same rooms.
+icebath.plugins.rooms.v1.RoomsService/Settings FollowRoom delivers the room's settings.
+icebath.plugins.rooms.v1.RoomsService/State FollowRoom delivers the room's state.
+icebath.plugins.securityguidance.v1.SecurityGuidanceService/Status FollowSecurityGuidance delivers the same status.
+icebath.plugins.skills.v1.SkillsService/Modified List already marks each modified built-in skill.
+icebath.plugins.webhooks.v1.WebhooksService/Deliveries FollowWebhookDeliveries delivers the same deliveries.
+icebath.plugins.webhooks.v1.WebhooksService/List FollowWebhooks delivers the same list.
+icebath.plugins.workspace.v1.WorkspaceService/Stream Byte-range file streaming for media players. The TUI reads files with Read.
+icebath.profile.v1.ProfileService/Elsewhere Marks a profile as run on another host, for the plugin that runs it.
+icebath.references.v1.ReferencesService/Prefixes Complete already offers every reference kind.
+icebath.references.v1.ReferencesService/Previewers Preview already answers for any link.
+icebath.remote.v1.RemoteService/Get FollowSavedServer delivers the same server.
+icebath.runner.v1.RunnerService/Jobs FollowJobs delivers the same jobs.
+icebath.runner.v1.RunnerService/List FollowUnattendedRuns delivers the same runs.
+icebath.runner.v1.RunnerService/Wait Blocks until services reach a state, for scripts.
+icebath.server.v1.ServerService/Capabilities The SDK calls this itself while connecting and keeping the connection alive.
+icebath.server.v1.ServerService/Declare The SDK calls this itself while connecting and keeping the connection alive.
+icebath.server.v1.ServerService/Health The SDK calls this itself while connecting and keeping the connection alive.
+icebath.server.v1.ServerService/Hello The SDK calls this itself while connecting and keeping the connection alive.
+icebath.server.v1.ServerService/Hosting The SDK calls this itself while connecting and keeping the connection alive.
+icebath.server.v1.ServerService/Ping The SDK calls this itself while connecting and keeping the connection alive.
+icebath.sessions.v1.SessionService/Import Imports transcripts a program holds in memory. The TUI imports files with Restore and Adopt.
+icebath.sessions.v1.SessionService/Stored Polls stored messages from disk. The TUI reads history with Page and FollowSession.
+icebath.sessions.v1.SessionService/UploadPart Chunked upload for browsers. The TUI uploads with the SDK's UploadSessions.
+icebath.setup.v1.ChatAppsService/List FollowChatApps delivers the same list.
+icebath.setup.v1.SetupService/State FollowSetup delivers the same state.
+icebath.slash.v1.SlashService/Named Structured command dispatch for clients without slash-command input.
+icebath.speech.v1.SpeechService/Converse WebRTC offer exchange, for browsers.
+icebath.speech.v1.SpeechService/Direct Hands out routes and credentials to a client that calls speech services itself.
+icebath.status.v1.StatusClientService/Answer The SDK answers these from ClientOptions.Own.
+icebath.status.v1.StatusClientService/Asks The SDK answers these from ClientOptions.Own.
+icebath.terminal.v1.ProcessService/List FollowProcesses delivers the same list.

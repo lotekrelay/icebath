@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	agentv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/agent/v1"
 	"github.com/lotekrelay/matrix/component"
 	"github.com/lotekrelay/matrix/element"
 	"github.com/lotekrelay/matrix/event"
@@ -13,34 +14,48 @@ import (
 	"github.com/lotekrelay/matrix/style"
 	"github.com/lotekrelay/matrix/text"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 	"github.com/lotekrelay/icebath/v3/internal/tui/theme"
 )
 
+// HasModel reports whether either the active session or profile has a configured model.
+func HasModel(shell rt.ShellSnapshot, sess rt.SessionSnapshot) bool {
+	return sess.Model != "" || shell.PrimaryModel != ""
+}
+
 // ComposerProps configures the chat composer strictly obeying Matrix Guide + user rules:
-// - Single seamless FramePad recessed well (3 rows tall on 1 line, auto-grows to 5 lines).
+// - Single seamless FramePad recessed well (3 rows tall on 1 line, auto-grows up to 8 lines).
 // - Placeholder reflects the live agent config/mode (never static "Ask anything...").
 // - Inline animated water/ice braille breathing/flowing wave right beside the live agent state during activity
 //   (gliding cleanly to the right cluster while typing so it never collides with user text) + context usage + inline "■" stop icon.
 // - NOTHING rendered below the chat input.
 type ComposerProps struct {
-	Value    state.Binding[string]
-	Shell    rt.ShellSnapshot
-	Session  rt.SessionSnapshot
-	Voice    rt.VoiceSnapshot
-	Phase    int
-	Compact  bool
-	OnSubmit func(string)
-	OnStop   func()
+	Value                 state.Binding[string]
+	Shell                 rt.ShellSnapshot
+	Session               rt.SessionSnapshot
+	Voice                 rt.VoiceSnapshot
+	Phase                 int
+	Compact               bool
+	DockRef               *state.RefObject[*element.Host]
+	SessionsOpen          bool
+	OnToggleSess          func()
+	ModelsOpen            bool
+	OnToggleModels        func()
+	OnOpenFiles           func()
+	OnSubmit              func(string)
+	OnStop                func()
+	OnOpenContext         func()
+	OnOpenSessionSettings func()
+	OnRoute               func(nav.Route)
+	Compose               ComposeProps
 }
 
 // Composer renders the clean full-width input well as the bottom-most element of Chat.
 func Composer(t style.Theme, p ComposerProps) *element.Element {
 	surf := style.Surface{Material: style.Panel, Elevation: -1}
 	restBG, restFG, _ := t.Paint(surf, 0)
-	focBG, focFG, _ := t.Paint(surf, style.FocusVisible)
 	rest := style.Style{Ink: style.Ink{BG: restBG, FG: restFG}}
-	focused := style.Style{Ink: style.Ink{BG: focBG, FG: focFG}}
 
 	placeholder := composerPlaceholder(p)
 	emptyInput := p.Value.Get() == ""
@@ -92,12 +107,35 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 		}
 	}
 
-	inputArea := component.TextArea(component.TextAreaProps{
+	readOnly := p.Session.ReadOnly()
+	submit := func(val string) {
+		if readOnly {
+			return
+		}
+		if id := p.Compose.EditingID; id != "" && p.Compose.OnEditSave != nil {
+			p.Compose.OnEditSave(id, val)
+			return
+		}
+		if p.OnSubmit != nil {
+			var staged []*agentv1.Staged
+			if p.Session.Transcript != nil {
+				staged = p.Session.Transcript.Attached().GetStaged()
+			}
+			p.OnSubmit(submitText(val, staged))
+		}
+	}
+	maxRows := 8
+	if p.Compact {
+		maxRows = 4
+	}
+	inputArea := composerField(composerFieldProps{Value: p.Value, DockRef: p.DockRef, Commands: p.Shell.SlashCommands, Compose: p.Compose, OnSubmit: submit, Area: component.TextAreaProps{
 		TextField: component.TextField{
 			Field: component.Field[string]{
 				Props: component.Props{
 					ID:        "chat-composer",
 					Material:  style.Plain,
+					AutoFocus: true,
+					Disabled:  readOnly,
 					FlexGrow:  1,
 					FlexBasis: style.Zero,
 					MinWidth:  style.Zero,
@@ -105,50 +143,151 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 				Value: p.Value,
 			},
 			Placeholder: placeholder,
-			OnSubmit: func(val string) {
-				if p.OnSubmit != nil {
-					p.OnSubmit(val)
-				}
-			},
+			OnSubmit:    submit,
 		},
 		Rows:           1,
-		MaxRows:        5,
+		MaxRows:        maxRows,
 		SubmitOnEnter:  true,
 		ExternalEditor: true,
-	})
+	}})
 
-	var leftSlot element.Node = inputArea
+	// Always keep inputArea permanently mounted at slot 0 of Row so toggling waveCanvas never remounts TextArea or drops focus.
+	var overlayWave element.Node
 	if waveCanvas != nil && emptyInput {
-		leftSlot = component.Row(component.Props{
-			FlexGrow:  1,
-			FlexBasis: style.Zero,
-			MinWidth:  style.Zero,
-			Overflow:  style.OverflowHidden,
-		}, inputArea, waveCanvas)
+		overlayWave = waveCanvas
 	}
+	leftSlot := component.Row(component.Props{
+		FlexGrow:  1,
+		FlexBasis: style.Zero,
+		MinWidth:  style.Zero,
+		Overflow:  style.OverflowHidden,
+	}, inputArea, overlayWave)
 
-	items := []element.Node{leftSlot}
-	if waveCanvas != nil && !emptyInput {
-		items = append(items, waveCanvas)
+	var leftRail []element.Node
+	if p.OnToggleSess != nil {
+		sessFG := t.FGSecondary
+		sessTip := "Show sessions"
+		if p.SessionsOpen {
+			sessFG = t.Primary
+			sessTip = "Hide sessions"
+		}
+		sessText := "◧ Sessions"
+		if p.Compact {
+			sessText = "◧"
+		}
+		leftRail = append(leftRail, component.Box(component.Props{
+			ID:         "chat-sessions-toggle",
+			Label:      sessTip,
+			Tooltip:    sessTip,
+			Shortcut:   "Ctrl+B",
+			Role:       "button",
+			Focusable:  false,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         sessFG,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
+				style.Pressed: {Ink: style.Ink{FG: t.Primary}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				p.OnToggleSess()
+			},
+		}, component.Text(sessText, style.Style{TextWrap: style.WrapNone})))
 	}
-
-	if p.Session.ContextMax > 0 {
-		ctxTxt := formatTokens(p.Session.ContextUse) + " / " + formatTokens(p.Session.ContextMax)
-		items = append(items, component.Text(ctxTxt, style.Style{
+	if p.OnOpenFiles != nil && !readOnly {
+		filesText := "+ Files"
+		if p.Compact {
+			filesText = "+"
+		}
+		leftRail = append(leftRail, component.Box(component.Props{
+			ID:         "chat-files-btn",
+			Label:      "Files and attachments",
+			Tooltip:    "Browse workspace files, attach, or paste image",
+			Role:       "button",
+			Focusable:  false,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
 			FG:         t.FGSecondary,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
+				style.Pressed: {Ink: style.Ink{FG: t.Primary}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				p.OnOpenFiles()
+			},
+		}, component.Text(filesText, style.Style{TextWrap: style.WrapNone})))
+	}
+
+	var rightRail []element.Node
+	if waveCanvas != nil && !emptyInput {
+		rightRail = append(rightRail, waveCanvas)
+	}
+	if p.Session.Yolo && !p.Compact {
+		rightRail = append(rightRail, component.Text("Auto-approve", style.Style{
+			FG:         t.Warning,
 			TextWrap:   style.WrapNone,
 			FlexShrink: style.Off,
 		}))
 	}
-
+	if !p.Compact && !readOnly {
+		if chip, fullModel := activeModelChip(p); chip != "" {
+			tip := "Session model, effort, and controls"
+			if fullModel != "" {
+				tip = fullModel + " · " + tip
+			}
+			rightRail = append(rightRail, component.Box(component.Props{
+				ID:         "composer-model-chip",
+				Label:      chip,
+				Tooltip:    tip,
+				Role:       "button",
+				TabIndex:   -1,
+				MaxWidth:   style.Cells(36),
+				FlexShrink: style.Off,
+				MouseShape: style.MouseShapePointer,
+				FG:         t.FGSecondary,
+				When: style.When{
+					style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
+				},
+				OnClick: func(*event.MouseEvent) {
+					if p.OnOpenSessionSettings != nil {
+						p.OnOpenSessionSettings()
+					}
+				},
+			}, component.Text(chip, style.Style{TextWrap: style.WrapTruncate})))
+		}
+	}
+	if p.Session.ContextMax > 0 {
+		ctxTxt := formatTokens(p.Session.ContextUse) + " / " + formatTokens(p.Session.ContextMax)
+		rightRail = append(rightRail, component.Box(component.Props{
+			ID:         "composer-context",
+			Label:      "Context usage " + ctxTxt,
+			Tooltip:    "Open context usage",
+			Role:       "button",
+			TabIndex:   -1,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         t.FGSecondary,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				if p.OnOpenContext != nil {
+					p.OnOpenContext()
+				}
+			},
+		}, component.Text(ctxTxt, style.Style{TextWrap: style.WrapNone})))
+	}
 	if p.Session.Busy {
-		items = append(items, component.Box(component.Props{
+		stopLabel := "■ Stop"
+		if p.Compact {
+			stopLabel = "■"
+		}
+		rightRail = append(rightRail, component.Box(component.Props{
 			ID:         "composer-stop",
 			Label:      "Stop",
 			Tooltip:    "Stop response (Esc)",
 			Role:       "button",
 			TabIndex:   -1,
-			Padding:    style.Edges{Left: 1},
 			FlexShrink: style.Off,
 			MouseShape: style.MouseShapePointer,
 			FG:         theme.Crimson(t),
@@ -161,31 +300,110 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 					p.OnStop()
 				}
 			},
-		}, component.Text("■", style.Style{TextWrap: style.WrapNone})))
+		}, component.Text(stopLabel, style.Style{TextWrap: style.WrapNone})))
+	}
+	if p.OnToggleModels != nil {
+		mdlFG := t.FGSecondary
+		mdlTip := "Show models"
+		if p.ModelsOpen {
+			mdlFG = t.Primary
+			mdlTip = "Hide models"
+		}
+		mdlText := "Models ◨"
+		if p.Compact {
+			mdlText = "◨"
+		}
+		rightRail = append(rightRail, component.Box(component.Props{
+			ID:         "chat-models-toggle",
+			Label:      mdlTip,
+			Tooltip:    mdlTip,
+			Shortcut:   "Alt+M",
+			Role:       "button",
+			Focusable:  false,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         mdlFG,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
+				style.Pressed: {Ink: style.Ink{FG: t.Primary}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				p.OnToggleModels()
+			},
+		}, component.Text(mdlText, style.Style{TextWrap: style.WrapNone})))
 	}
 
-	return component.Row(component.Props{
+	barPadX := style.Cells(2)
+	if p.Compact {
+		barPadX = style.Cells(1)
+	}
+
+	var rail element.Node
+	if len(leftRail) > 0 || len(rightRail) > 0 {
+		railGap := style.Cells(2)
+		if p.Compact {
+			railGap = style.Cells(1)
+		}
+		var leftNode element.Node
+		if len(leftRail) > 0 {
+			leftNode = component.Row(component.Props{Gap: railGap, AlignItems: style.Center, FlexShrink: style.Off}, leftRail...)
+		} else {
+			leftNode = component.Box(component.Props{Width: style.Zero})
+		}
+		railBG := style.Mix(t.BG, restBG, 0.35)
+		railHair := style.Mix(t.Border, t.BG, 0.25)
+		railLock := style.Style{Ink: style.Ink{BG: railBG}}
+		rail = component.Row(component.Props{
+			ID:             "chat-composer-rail",
+			Width:          style.Full,
+			BG:             railBG,
+			Border:         style.Border{Frame: style.FrameHairline, Sides: style.Top, Color: railHair},
+			JustifyContent: style.SpaceBetween,
+			AlignItems:     style.Center,
+			Padding:        style.Edges{Left: barPadX, Right: barPadX},
+			FlexShrink:     style.Off,
+			When: style.When{
+				style.Hovered:                     railLock,
+				style.Pressed:                     railLock,
+				style.FocusWithin:                 railLock,
+				style.FocusWithin | style.Hovered: railLock,
+			},
+		},
+			leftNode,
+			component.Row(component.Props{Gap: railGap, AlignItems: style.Center, FlexShrink: style.Off}, rightRail...),
+		)
+	}
+
+	bar := component.Row(component.Props{
 		Width:      style.Full,
 		FlexShrink: style.Off,
 		Material:   surf.Material,
 		Elevation:  surf.Elevation,
-		Border:     style.Border{Frame: style.FramePad},
-		Padding:    style.XY(1, 0),
+		Border:     style.Border{Frame: style.FrameNone},
+		Padding:    style.Edges{Top: 1, Bottom: 1, Left: barPadX, Right: barPadX},
 		AlignItems: style.End,
-		Gap:        1,
 		MouseShape: style.MouseShapeText,
 		When: style.When{
 			style.Hovered:                     rest,
 			style.Pressed:                     rest,
-			style.FocusWithin:                 focused,
-			style.FocusWithin | style.Hovered: focused,
+			style.FocusWithin:                 rest,
+			style.FocusWithin | style.Hovered: rest,
 		},
-	}, items...)
+	}, leftSlot)
+
+	return component.Col(component.Props{
+		Width:      style.Full,
+		Gap:        0,
+		FlexShrink: style.Off,
+	}, rail, bar)
 }
 
 func composerPlaceholder(p ComposerProps) string {
 	if !p.Shell.Connected {
 		return "Connecting..."
+	}
+	if p.Session.ReadOnly() {
+		return "Read-only session — clone to send messages"
 	}
 	if p.Shell.Paused {
 		if r := strings.TrimSpace(p.Shell.PauseReason); r != "" && len(r) <= 48 {
@@ -194,33 +412,41 @@ func composerPlaceholder(p ComposerProps) string {
 		return "Paused"
 	}
 
-	var parts []string
+	if !HasModel(p.Shell, p.Session) {
+		return "No model configured"
+	}
+	if p.Compact {
+		return "Message..."
+	}
+	return "Message... (/ commands, @ files, ! shell)"
+}
+
+func activeModelChip(p ComposerProps) (label, full string) {
 	prov := p.Session.Provider
 	mdl := p.Session.Model
 	if mdl == "" {
 		prov = p.Shell.PrimaryProvider
 		mdl = p.Shell.PrimaryModel
 	}
-	if prov != "" && mdl != "" && !strings.Contains(mdl, "/") {
-		parts = append(parts, prov+"/"+mdl)
-	} else if mdl != "" {
-		parts = append(parts, mdl)
+	if mdl == "" {
+		return "", ""
 	}
-
+	full = mdl
+	if prov != "" && !strings.Contains(full, "/") {
+		full = prov + "/" + full
+	}
+	short := mdl
+	if idx := strings.LastIndex(short, "/"); idx >= 0 && idx+1 < len(short) {
+		short = short[idx+1:]
+	}
+	parts := []string{short}
 	if p.Session.Effort != "" {
 		parts = append(parts, p.Session.Effort)
 	}
 	if p.Session.Speed != "" {
 		parts = append(parts, p.Session.Speed)
 	}
-	if p.Session.Yolo {
-		parts = append(parts, "yolo")
-	}
-
-	if len(parts) == 0 {
-		return "No model configured"
-	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " · "), full
 }
 
 // computeActivityEnergy derives a normalized [0.45..1.0] activity energy score from live streaming,

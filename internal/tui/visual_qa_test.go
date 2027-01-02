@@ -48,13 +48,18 @@ func TestAll76OpenViewTargets(t *testing.T) {
 
 func savePNG(t *testing.T, h *utility.Harness, dir, name string) {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", dir, err)
-	}
 	// Park cursor on neutral header spacer so previous click coordinates don't leave accidental hover highlights.
 	w := h.Screen().Size.W
 	h.MoveMouse(style.Point{X: w / 2, Y: 1})
 	h.Advance(16 * time.Millisecond)
+	savePNGKeepCursor(t, h, dir, name)
+}
+
+func savePNGKeepCursor(t *testing.T, h *utility.Harness, dir, name string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", dir, err)
+	}
 	fb := h.Root().Image(image.Pt(10, 20))
 	out := filepath.Join(dir, name)
 	f, err := os.Create(out)
@@ -150,7 +155,7 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	h.Press("esc")
 	h.Advance(80 * time.Millisecond)
 
-	// 05. Unified Settings -> Clean 2-level tree (ZERO "&" category mashups) + Theme Select + Dynamic Dark/Light/System + Searchable Timezone Select!
+	// 05. System -> Settings (unified grouped System sidebar + category Select + Theme Select + Dynamic Dark/Light/System + Searchable Timezone Select!)
 	clickID(t, h, "hdr-search")
 	h.Type("Settings")
 	h.Press("enter")
@@ -160,16 +165,16 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 			len(h.Find(utility.Query{ID: "settings-theme-system"})) > 0 &&
 			len(h.Find(utility.Query{ID: "set-names-general.timezone"})) > 0 &&
 			len(h.Find(utility.Query{Text: "Loading settings..."})) == 0 &&
-			len(h.Find(utility.Query{Text: "Agents"})) > 0
+			len(h.Find(utility.Query{ID: "settings-compact-sec"})) > 0
 	}, 6*time.Second)
 	for _, banned := range []string{"First-run setup", "Sign-in proxy", "Agent & Models", "Tools & Capabilities", "Safety & Secrets", "Voice & Media", "Sessions & Channels", "System & Advanced"} {
 		if len(h.Find(utility.Query{Text: banned})) > 0 {
 			t.Fatalf("banned/obsolete label %q must NOT appear in Settings sidebar", banned)
 		}
 	}
-	for _, expected := range []string{"Agents", "Tool Management", "Safety", "Secret Management", "Media", "Chat Apps", "Automation", "System"} {
+	for _, expected := range []string{"SECURITY", "HEALTH & OPS", "STORAGE & UNDO", "PREFERENCES"} {
 		if len(h.Find(utility.Query{Text: expected})) == 0 {
-			t.Fatalf("expected clean Settings category %q", expected)
+			t.Fatalf("expected clean System workspace group %q", expected)
 		}
 	}
 	h.Advance(100 * time.Millisecond)
@@ -183,18 +188,6 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	clickID(t, h, "settings-theme-dark")
 	h.Advance(60 * time.Millisecond)
 
-	// 05b. Verify parent folder NEVER acts as a page link: clicking "Agents" toggles expand/collapse only!
-	if folders := h.Find(utility.Query{Text: "Agents"}); len(folders) > 0 {
-		h.Click(folders[0])
-		h.Advance(80 * time.Millisecond)
-		if len(h.Find(utility.Query{Text: "General"})) == 0 {
-			t.Fatalf("clicking parent folder 'Agents' erroneously navigated away from active Settings page")
-		}
-		// Re-expand for clean visual tree
-		h.Click(folders[0])
-		h.Advance(80 * time.Millisecond)
-	}
-
 	// Verify clicking @default header link navigates to Profiles!
 	clickID(t, h, "hdr-profile")
 	h.WaitFor(func() bool {
@@ -202,7 +195,11 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	}, 5*time.Second)
 	h.Advance(80 * time.Millisecond)
 
-	// 05c. Verify Settings Search (ConfigService.Find) -> type "browser" -> click result -> lands on Browser page!
+	// 05c. Verify Settings Search (ConfigService.Find) -> return to Settings -> type "browser" -> click result -> lands on Browser page!
+	clickID(t, h, "ws-sys-config")
+	h.WaitFor(func() bool {
+		return len(h.Find(utility.Query{ID: "settings-search"})) > 0
+	}, 5*time.Second)
 	clickID(t, h, "settings-search")
 	h.Type("browser")
 	h.Advance(250 * time.Millisecond)
@@ -260,19 +257,22 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	h.Advance(16 * time.Millisecond)
 	savePNG(t, h, qaDir, "09a_models_loading_dark.png")
 	h.WaitFor(func() bool {
-		return len(h.Find(utility.Query{Text: "Loading providers..."})) == 0 && len(h.Find(utility.Query{Text: "▾"})) > 0
+		return len(h.Find(utility.Query{Text: "Loading providers..."})) == 0 && len(h.Find(utility.Query{ID: "models-tree"})) > 0
 	}, 6*time.Second)
 	h.Advance(100 * time.Millisecond)
 	if len(h.Find(utility.Query{ID: "models-tree"})) == 0 {
-		t.Fatalf("expected uniform component.Tree (models-tree) with Remote and Local folders")
+		t.Fatalf("expected uniform component.Tree (models-tree) with Providers and Local folders")
 	}
-	if len(h.Find(utility.Query{Text: "Remote"})) == 0 || len(h.Find(utility.Query{Text: "Local"})) == 0 {
-		t.Fatalf("expected Remote and Local tree folder labels in Models sidebar")
-	}
-	if len(h.Find(utility.Query{Text: "Add provider"})) > 0 || len(h.Find(utility.Query{Text: "No providers configured"})) > 0 {
-		t.Fatalf("redundant Add provider tab and dead-end No providers configured screen must NOT exist")
+	if len(h.Find(utility.Query{Text: "Providers"})) == 0 || len(h.Find(utility.Query{Text: "Local"})) == 0 {
+		t.Fatalf("expected Providers and Local tree folder labels in Models sidebar")
 	}
 	savePNG(t, h, qaDir, "09_models_providers_dark.png")
+	if len(h.Find(utility.Query{ID: "models-add-prov"})) > 0 {
+		clickID(t, h, "models-add-prov")
+		h.WaitFor(func() bool {
+			return len(h.Find(utility.Query{ID: "spec-signin-anthropic-more"})) > 0 || len(h.Find(utility.Query{Text: "▾"})) > 0
+		}, 6*time.Second)
+	}
 
 	moreTarget := h.Find(utility.Query{ID: "spec-signin-anthropic-more"})
 	if len(moreTarget) == 0 {
@@ -286,20 +286,17 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 		h.Advance(100 * time.Millisecond)
 		savePNG(t, h, qaDir, "09c_models_split_popover_dark.png")
 
-		// Anthropic popover MUST contain strictly:
-		// 0: "Add Claude Subscription", 1: "Add Local Claude Code", 2: "Add API Key" (zero env/setup-token items!).
-		if len(h.Find(utility.Query{Text: "Add Claude Subscription"})) == 0 ||
-			len(h.Find(utility.Query{Text: "Add Local Claude Code"})) == 0 ||
-			len(h.Find(utility.Query{Text: "Add API Key"})) == 0 {
-			t.Fatalf("expected Anthropic popover options: Add Claude Subscription, Add Local Claude Code, Add API Key")
+		// Anthropic popover exposes server-provided sign-in methods plus API key / env / command options.
+		if len(h.Find(utility.Query{Text: "Claude subscription"})) == 0 ||
+			len(h.Find(utility.Query{Text: "Add API key"})) == 0 ||
+			len(h.Find(utility.Query{Text: "Use environment variable"})) == 0 ||
+			len(h.Find(utility.Query{Text: "Use key command"})) == 0 {
+			t.Fatalf("expected Anthropic popover options: Claude subscription, Add API key, Use environment variable, Use key command")
 		}
-		if len(h.Find(utility.Query{Text: "Use env"})) > 0 || len(h.Find(utility.Query{Text: "setup-token"})) > 0 {
-			t.Fatalf("env and setup-token options must NOT appear in auth popover")
+		for range 4 {
+			h.Press("down")
+			h.Advance(40 * time.Millisecond)
 		}
-		h.Press("down")
-		h.Advance(50 * time.Millisecond)
-		h.Press("down")
-		h.Advance(50 * time.Millisecond)
 		h.Press("enter")
 		h.WaitFor(func() bool {
 			return len(h.Find(utility.Query{ID: "models-connect-dialog"})) > 0
@@ -365,7 +362,7 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	h.Type("Live logs")
 	h.Press("enter")
 	h.WaitFor(func() bool {
-		return len(h.Find(utility.Query{ID: "con-nav-all"})) > 0
+		return len(h.Find(utility.Query{ID: "logs-comp-select"})) > 0
 	}, 5*time.Second)
 	time.Sleep(350 * time.Millisecond)
 	h.Advance(150 * time.Millisecond)
@@ -405,9 +402,9 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 		savePNG(t, h, qaDir, "14b_tools_sandbox_dark.png")
 	}
 
-	// 15. Security -> Approvals & Security audit (via Ctrl+K -> Security)
+	// 15. System -> Approvals & Security audit (via Ctrl+K -> Approvals)
 	clickID(t, h, "hdr-search")
-	h.Type("Security")
+	h.Type("Approvals")
 	h.Press("enter")
 	h.WaitFor(func() bool {
 		return len(h.Find(utility.Query{Text: "Approval mode"})) > 0
@@ -438,7 +435,7 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	savePNG(t, h, qaDir, "16b_capabilities_skills_dark.png")
 
 	// 17. Active Chat Full-Width Stream + Sidebar + Diff + Subagents + Queued Strip
-	clickID(t, h, "hdr-back-chat")
+	clickID(t, h, "hdr-ws-chat")
 	runtime.SeedShellFixture(func(s *rt.ShellSnapshot) {
 		now := time.Now()
 		s.Sessions = []*sessionsv1.Session{
@@ -482,9 +479,9 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	if len(h.Find(utility.Query{Text: "3 active"})) > 0 {
 		t.Fatalf("useless '3 active · 0 archived' footer must NOT appear")
 	}
-	// Verify header mic icon is HIDDEN when voice is disabled/unconfigured!
-	if len(h.Find(utility.Query{ID: "hdr-voice"})) > 0 {
-		t.Fatalf("header voice microphone icon must be hidden when voice is not enabled")
+	// Verify header mic icon is always visible (dim when voice is not yet enabled, opens Voice settings on click).
+	if len(h.Find(utility.Query{ID: "hdr-voice"})) == 0 {
+		t.Fatalf("expected always-discoverable header voice microphone icon (hdr-voice)")
 	}
 	savePNG(t, h, qaDir, "17_chat_active_stream_dark.png")
 
@@ -602,9 +599,14 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	h.Press("alt+t")
 	h.Advance(80 * time.Millisecond)
 
-	// Verify individual × dismiss removes the recent notice while keeping non-clearable Action required items intact!
-	clickID(t, h, "notif-dismiss-0")
-	h.Advance(100 * time.Millisecond)
+	// Verify individual × dismiss removes all clearable recent notices while keeping non-clearable Action required items intact!
+	for range 10 {
+		if len(h.Find(utility.Query{ID: "notif-dismiss-0"})) == 0 {
+			break
+		}
+		clickID(t, h, "notif-dismiss-0")
+		h.Advance(100 * time.Millisecond)
+	}
 	if len(h.Find(utility.Query{Text: "Action required"})) == 0 {
 		t.Fatalf("dismissing recent notification must NEVER clear non-clearable Action required prompts")
 	}
@@ -739,8 +741,14 @@ func TestRealE2ETextModeVisualQA(t *testing.T) {
 	h.Advance(5 * time.Second) // dismiss "Enabled weather" toast cleanly before screenshot
 	clickID(t, h, "wig-open-weather")
 	h.WaitFor(func() bool {
-		return len(h.Find(utility.Query{ID: "widget-dialog"})) > 0
+		return len(h.Find(utility.Query{ID: "widget-dialog"})) > 0 || len(h.Find(utility.Query{ID: "wig-arg-open"})) > 0
 	}, 5*time.Second)
+	if len(h.Find(utility.Query{ID: "wig-arg-open"})) > 0 {
+		clickID(t, h, "wig-arg-open")
+		h.WaitFor(func() bool {
+			return len(h.Find(utility.Query{ID: "widget-dialog"})) > 0
+		}, 5*time.Second)
+	}
 	time.Sleep(500 * time.Millisecond)
 	h.Advance(150 * time.Millisecond)
 	savePNG(t, h, qaDir, "25_widget_dialog_dark.png")

@@ -15,15 +15,99 @@ import (
 	"github.com/lotekrelay/matrix/style"
 
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
+	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 )
 
-// renderVaultSources renders password managers with their on/off switches (VaultService.SetSource).
-func renderVaultSources(t style.Theme, p SecurityViewProps, sources []*vaultv1.Source, reload func()) element.Node {
+func secVaultItemMeta(it *vaultv1.Item) string {
+	if it == nil {
+		return ""
+	}
+	var parts []string
+	if k := strings.TrimSpace(it.GetKind()); k != "" {
+		parts = append(parts, strings.ToUpper(k[:1])+k[1:])
+	}
+	if s := strings.TrimSpace(it.GetSource()); s != "" {
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func secVaultCleanFieldTitle(title string) string {
+	if strings.EqualFold(strings.TrimSpace(title), "Signs in with") {
+		return "Sign-in method"
+	}
+	return title
+}
+
+func secVaultIsMultiline(f *vaultv1.Field) bool {
+	if f == nil || f.GetSecret() {
+		return false
+	}
+	key := strings.ToLower(strings.TrimSpace(f.GetKey()))
+	return key == "notes" || key == "note" || key == "address" || strings.Contains(key, "note") || strings.Contains(key, "address")
+}
+
+func secVaultCleanKeychainMsg(raw string) string {
+	s := strings.TrimSpace(raw)
+	low := strings.ToLower(s)
+	if strings.Contains(low, "unreachable") || strings.Contains(low, "dial unix") || strings.Contains(low, "dbus") {
+		return "System keychain is unavailable in this session."
+	}
+	return s
+}
+
+func secVaultFieldPlaceholder(f *vaultv1.Field) string {
+	if f == nil {
+		return ""
+	}
+	switch f.GetKey() {
+	case "label":
+		return "e.g. GitHub work account"
+	case "origin":
+		return "https://example.com"
+	case "password":
+		return "Enter password..."
+	case "otp_secret":
+		return "Enter authenticator key..."
+	}
+	about := strings.TrimSpace(f.GetAbout())
+	low := strings.ToLower(about)
+	if strings.Contains(low, "never shown again") {
+		if idx := strings.Index(low, "stored encrypted"); idx == 0 {
+			return "Enter " + strings.ToLower(f.GetTitle()) + "..."
+		}
+		if idx := strings.Index(low, "never shown again"); idx > 0 {
+			about = strings.TrimSpace(about[:idx])
+			about = strings.TrimRight(about, ".,;:- ")
+		} else {
+			return "Enter " + strings.ToLower(f.GetTitle()) + "..."
+		}
+	}
+	if about == "" && f.GetSecret() {
+		return "Enter " + strings.ToLower(f.GetTitle()) + "..."
+	}
+	return about
+}
+
+// renderVaultSources renders password managers with per-source Unlock/Lock, Settings link, and on/off switches (VaultService.SetSource).
+func renderVaultSources(
+	t style.Theme,
+	p SecurityViewProps,
+	sources []*vaultv1.Source,
+	onUnlock func(name, title string),
+	onLock func(name string),
+	reload func(),
+) element.Node {
 	svcs := p.Runtime.Services()
 	var rows []element.Node
 	for _, s := range sources {
 		src := s
+		sname := src.GetName()
+		stitle := src.GetDisplayName()
+		if stitle == "" {
+			stitle = sname
+		}
 		dot := t.FGDisabled
 		meta := "off"
 		desc := ""
@@ -39,25 +123,50 @@ func renderVaultSources(t style.Theme, p SecurityViewProps, sources []*vaultv1.S
 			dot = t.Warning
 			meta = "needs setup"
 			desc = src.GetNeeds()
+			if strings.Contains(strings.ToLower(desc), "browser.use_real_profile") {
+				desc = "Enable your browser profile in Settings to reuse saved logins"
+			}
 		case "missing":
 			meta = "not installed"
 			desc = src.GetMissing()
 		}
 		var right []element.Node
-		if st := src.GetState(); (st == "on" || st == "off") && svcs != nil && svcs.Vault != nil {
+		st := src.GetState()
+		if st == "on" && svcs != nil && svcs.Vault != nil {
+			if src.GetLocked() && onUnlock != nil {
+				right = append(right, kit.PrimaryBtn("vault-unlock-src-"+sname, "Unlock", style.Primary, func() {
+					onUnlock(sname, stitle)
+				}))
+			} else if !src.GetLocked() && !src.GetReady() && onLock != nil {
+				right = append(right, kit.SecondaryBtn("vault-lock-src-"+sname, "Lock", style.ToneAuto, func() {
+					onLock(sname)
+				}))
+			}
+		}
+		if st == "needs_setting" && p.OnNavigate != nil {
+			target := "browser"
+			if strings.Contains(strings.ToLower(src.GetNeeds()), "browser.use_real_profile") {
+				target = "browser.use_real_profile"
+			}
+			right = append(right, kit.SecondaryBtn("vault-src-cfg-"+sname, "Settings", style.ToneAuto, func() {
+				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: target})
+			}))
+		}
+		if (st == "on" || st == "off" || st == "needs_setting") && svcs != nil && svcs.Vault != nil {
+			isOn := st == "on" || st == "needs_setting"
 			right = append(right, component.Switch(component.ToggleProps{
 				Field: component.Field[bool]{
-					Props: component.Props{ID: "vault-src-" + src.GetName()},
-					Value: state.Bind(st == "on", func(on bool) {
+					Props: component.Props{ID: "vault-src-" + sname},
+					Value: state.Bind(isOn, func(on bool) {
 						go func() {
 							bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 							defer cancel()
-							resp, err := svcs.Vault.SetSource(bg, &vaultv1.SetSourceRequest{Name: src.GetName(), On: on})
+							resp, err := svcs.Vault.SetSource(bg, &vaultv1.SetSourceRequest{Name: sname, On: on})
 							if p.OnNotice != nil {
 								if err != nil {
 									p.OnNotice(rt.DescribeError(err).Message)
-								} else {
-									p.OnNotice(resp.GetNote())
+								} else if note := strings.TrimSpace(resp.GetNote()); note != "" {
+									p.OnNotice(note)
 								}
 							}
 							reload()
@@ -66,7 +175,7 @@ func renderVaultSources(t style.Theme, p SecurityViewProps, sources []*vaultv1.S
 				},
 			}))
 		}
-		rows = append(rows, kit.DotListRow(t, dot, src.GetDisplayName(), meta, desc, right...))
+		rows = append(rows, kit.DotListRow(t, dot, stitle, meta, desc, right...))
 	}
 	if card := kit.GroupCard(t, "Password managers", "", nil, rows...); card != nil {
 		return card
@@ -80,19 +189,40 @@ func renderVaultKey(t style.Theme, key *vaultv1.Key, onMove func(string)) elemen
 		return nil
 	}
 	meta := key.GetStorage()
-	desc := key.GetPath()
+	var parts []string
 	switch key.GetStorage() {
 	case "keychain":
-		desc = key.GetKeychain()
+		if kc := strings.TrimSpace(key.GetKeychain()); kc != "" {
+			parts = append(parts, kc)
+		}
+		if svc := strings.TrimSpace(key.GetService()); svc != "" {
+			acct := strings.TrimSpace(key.GetAccount())
+			if acct != "" {
+				parts = append(parts, fmt.Sprintf("%s / %s", svc, acct))
+			} else {
+				parts = append(parts, svc)
+			}
+		}
 	case "none":
 		meta = "not created yet"
-		desc = "Stored in a file with the first item."
 		if key.GetConfigured() == "keychain" {
-			desc = "Stored in the keychain with the first item."
+			parts = append(parts, "Created in the system keychain when you add the first item.")
+		} else {
+			parts = append(parts, "Created in a key file next to the vault when you add the first item.")
+		}
+		if kc := secVaultCleanKeychainMsg(key.GetKeychain()); kc != "" {
+			parts = append(parts, kc)
+		}
+	default:
+		if pth := strings.TrimSpace(key.GetPath()); pth != "" {
+			parts = append(parts, pth)
+		}
+		if kc := secVaultCleanKeychainMsg(key.GetKeychain()); kc != "" {
+			parts = append(parts, kc)
 		}
 	}
-	if left := key.GetKeychainLeft(); left != "" {
-		desc += " · old copy left in the keychain under " + left
+	if left := strings.TrimSpace(key.GetKeychainLeft()); left != "" {
+		parts = append(parts, "Old copy left in keychain under "+left)
 	}
 	var right []element.Node
 	for _, m := range key.GetMoves() {
@@ -103,24 +233,24 @@ func renderVaultKey(t style.Theme, key *vaultv1.Key, onMove func(string)) elemen
 		}
 		right = append(right, kit.SecondaryBtn("vault-key-"+to, lbl, style.ToneAuto, func() { onMove(to) }))
 	}
-	return kit.GroupCard(t, "", "", nil, kit.ListRow(t, "Vault key", meta, desc, right...))
+	return kit.GroupCard(t, "", "", nil, kit.ListRow(t, "Vault key", meta, strings.Join(parts, " · "), right...))
 }
 
 // renderVaultKeyConfirm asks before the vault key moves (VaultService.MoveKey).
 func renderVaultKeyConfirm(t style.Theme, p SecurityViewProps, key *vaultv1.Key, to string, onClose, reload func()) element.Node {
 	title := "Move vault key to a file?"
-	msg := "The key is saved beside the vault and removed from the system keychain."
+	msg := "Saves the key next to the vault file and removes it from the system keychain."
 	if to == "keychain" {
 		title = "Move vault key to the keychain?"
-		msg = "The key file is deleted. Backups of this profile will no longer include the key."
+		msg = "Deletes the key file. Backups of this profile will no longer include the key."
 	}
 	confirmLbl := "Move"
 	if key.GetStorage() == "none" {
 		title = "Use a file for the vault key?"
-		msg = "The key is created beside the vault with the first item."
+		msg = "Creates the key file next to the vault when you add the first item."
 		if to == "keychain" {
 			title = "Use the keychain for the vault key?"
-			msg = "The key is created in the system keychain with the first item. Backups of this profile will not include it."
+			msg = "Creates the key in the system keychain when you add the first item. Backups of this profile will not include it."
 		}
 		confirmLbl = "Use " + to
 	}
@@ -144,8 +274,8 @@ func renderVaultKeyConfirm(t style.Theme, p SecurityViewProps, key *vaultv1.Key,
 				if p.OnNotice != nil {
 					if err != nil {
 						p.OnNotice(rt.DescribeError(err).Message)
-					} else {
-						p.OnNotice(resp.GetNote())
+					} else if note := strings.TrimSpace(resp.GetNote()); note != "" {
+						p.OnNotice(note)
 					}
 				}
 				reload()
@@ -194,30 +324,50 @@ var vaultAddDialog = component.New(func(c *state.Ctx, p vaultAddProps) element.N
 	for _, f := range kind.GetFields() {
 		fields[f.GetKey()] = f
 	}
+	valueOf := func(key string) string {
+		if v, ok := values[key]; ok {
+			return v
+		}
+		if f := fields[key]; f != nil && f.GetRequired() && len(f.GetChoices()) > 0 {
+			return f.GetChoices()[0].GetValue()
+		}
+		return ""
+	}
 	setValue := func(key, v string) {
+		setErrText("")
 		next := maps.Clone(values)
 		next[key] = v
 		setValues(next)
 	}
 	fieldTitle := func(f *vaultv1.Field) string {
 		if f.GetKey() == "identifier" {
+			idType := valueOf("identifier_type")
 			for _, ch := range fields["identifier_type"].GetChoices() {
-				if ch.GetValue() == values["identifier_type"] {
-					return ch.GetTitle()
+				if ch.GetValue() == idType {
+					return secVaultCleanFieldTitle(ch.GetTitle())
 				}
 			}
 		}
-		return f.GetTitle()
+		return secVaultCleanFieldTitle(f.GetTitle())
 	}
 	missing := func(i int) string {
 		for _, key := range steps[i].GetKeys() {
-			if f := fields[key]; f.GetRequired() && strings.TrimSpace(values[key]) == "" {
+			if f := fields[key]; f.GetRequired() && strings.TrimSpace(valueOf(key)) == "" {
 				return fieldTitle(f) + " is required."
 			}
 		}
 		return ""
 	}
 	last := step >= len(steps)-1
+
+	closeDialog := func() {
+		if busy {
+			return
+		}
+		setValues(map[string]string{})
+		setErrText("")
+		p.OnClose()
+	}
 
 	submit := func() {
 		svcs := p.Runtime.Services()
@@ -240,11 +390,14 @@ var vaultAddDialog = component.New(func(c *state.Ctx, p vaultAddProps) element.N
 				return
 			}
 		}
-		req := &vaultv1.AddRequest{Kind: kind.GetKind(), Label: values["label"], Origin: values["origin"], Values: map[string]string{}}
+		req := &vaultv1.AddRequest{Kind: kind.GetKind(), Label: valueOf("label"), Origin: valueOf("origin"), Values: map[string]string{}}
 		kept := map[string]string{}
-		for key, v := range values {
-			if !fields[key].GetSecret() {
-				kept[key] = v
+		for key, f := range fields {
+			v := valueOf(key)
+			if !f.GetSecret() {
+				if _, explicit := values[key]; explicit {
+					kept[key] = v
+				}
 			}
 			if key != "label" && key != "origin" && v != "" {
 				req.Values[key] = v
@@ -264,7 +417,9 @@ var vaultAddDialog = component.New(func(c *state.Ctx, p vaultAddProps) element.N
 			}
 			p.OnClose()
 			if p.OnNotice != nil {
-				p.OnNotice(resp.GetNote())
+				if note := strings.TrimSpace(resp.GetNote()); note != "" {
+					p.OnNotice(note)
+				}
 			}
 			p.OnSaved()
 		}()
@@ -294,20 +449,20 @@ var vaultAddDialog = component.New(func(c *state.Ctx, p vaultAddProps) element.N
 				lbl += " (optional)"
 			}
 			if len(f.GetChoices()) > 0 {
-				body = append(body, secSelect(t, id, lbl, "", values[key], vaultFieldOptions(f), func(v string) { setValue(key, v) }))
+				body = append(body, secSelect(t, id, lbl, "", valueOf(key), vaultFieldOptions(f), func(v string) { setValue(key, v) }))
 				continue
 			}
-			hint := strings.TrimSuffix(f.GetAbout(), " Never shown again.")
-			switch key {
-			case "label":
-				hint = "e.g. GitHub work account"
-			case "origin":
-				hint = "https://example.com"
-			}
-			body = append(body, secInput(t, secInputProps{
+			hint := secVaultFieldPlaceholder(f)
+			ip := secInputProps{
 				ID: id, Label: lbl, Placeholder: hint, Secret: f.GetSecret(), Focus: i == 0,
-				Value: values[key], Set: func(v string) { setValue(key, v) }, Submit: submit,
-			}))
+				Value: valueOf(key), Set: func(v string) { setValue(key, v) }, Submit: submit,
+			}
+			if secVaultIsMultiline(f) {
+				ip.Submit = nil
+				body = append(body, secTextArea(t, ip, 5))
+			} else {
+				body = append(body, secInput(t, ip))
+			}
 		}
 	}
 	body = append(body, secErrorPanel(t, errText))
@@ -319,7 +474,7 @@ var vaultAddDialog = component.New(func(c *state.Ctx, p vaultAddProps) element.N
 			setStep(step - 1)
 		}))
 	} else {
-		actions = append(actions, kit.SecondaryBtn("vault-add-cancel", "Cancel", style.ToneAuto, p.OnClose))
+		actions = append(actions, kit.SecondaryBtn("vault-add-cancel", "Cancel", style.ToneAuto, closeDialog))
 	}
 	lbl := "Next"
 	if last {
@@ -335,7 +490,7 @@ var vaultAddDialog = component.New(func(c *state.Ctx, p vaultAddProps) element.N
 		Title:    "Add vault item",
 		Subtitle: fmt.Sprintf("Step %d of %d", step+1, len(steps)),
 		MaxWidth: 62,
-		OnClose:  p.OnClose,
+		OnClose:  closeDialog,
 		Actions:  actions,
 	}, component.Col(component.Props{Width: style.Full, Gap: 1}, body...))
 })
@@ -356,6 +511,7 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 	item, setItem := state.UseState[*vaultv1.ItemResponse](c, nil)
 	editKey, setEditKey := state.UseState(c, "")
 	input, setInput := state.UseState(c, "")
+	busy, setBusy := state.UseState(c, false)
 	clearField, setClearField := state.UseState[*vaultv1.Field](c, nil)
 	errText, setErrText := state.UseState(c, "")
 
@@ -374,16 +530,32 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 		setItem(resp)
 	}
 	state.UseEffect(c, func() state.Cleanup {
+		setItem(nil)
+		setEditKey("")
+		setInput("")
+		setErrText("")
+		setBusy(false)
 		go load()
 		return nil
 	}, state.On(p.Handle))
 
+	closeDialog := func() {
+		if busy {
+			return
+		}
+		setInput("")
+		setEditKey("")
+		setErrText("")
+		p.OnClose()
+	}
+
 	change := func(f *vaultv1.Field, value string) {
 		svcs := p.Runtime.Services()
-		if svcs == nil || svcs.Vault == nil {
+		if busy || svcs == nil || svcs.Vault == nil {
 			return
 		}
 		setErrText("")
+		setBusy(true)
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
 			defer cancel()
@@ -391,6 +563,7 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 			if f.GetSecret() {
 				setInput("")
 			}
+			setBusy(false)
 			if err != nil {
 				setErrText(rt.DescribeError(err).Message)
 				return
@@ -398,18 +571,21 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 			setInput("")
 			setEditKey("")
 			if p.OnNotice != nil {
-				p.OnNotice(resp.GetNote())
+				if note := strings.TrimSpace(resp.GetNote()); note != "" {
+					p.OnNotice(note)
+				}
 			}
 			load()
 			p.OnSaved()
 		}()
 	}
 
+	var confirmDlg element.Node
 	if clearField != nil {
 		f := clearField
-		return kit.ConfirmDialog(t, kit.ConfirmDialogProps{
+		confirmDlg = kit.ConfirmDialog(t, kit.ConfirmDialogProps{
 			ID:           "vault-item-clear-confirm",
-			Title:        "Clear " + strings.ToLower(f.GetTitle()) + "?",
+			Title:        "Clear " + strings.ToLower(secVaultCleanFieldTitle(f.GetTitle())) + "?",
 			Message:      "This permanently removes the saved value from " + item.GetItem().GetLabel() + ".",
 			ConfirmLabel: "Clear",
 			OnCancel:     func() { setClearField(nil) },
@@ -420,9 +596,15 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 		})
 	}
 
-	title := p.Handle
+	title := "Vault item"
 	sub := ""
 	var rows []element.Node
+	addRow := func(n element.Node) {
+		if len(rows) > 0 {
+			rows = append(rows, kit.Hairline(t, 1))
+		}
+		rows = append(rows, n)
+	}
 	if item == nil {
 		if errText == "" {
 			rows = append(rows, kit.LoadingRow(t, "Loading item..."))
@@ -430,17 +612,39 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 	} else {
 		it := item.GetItem()
 		title = it.GetLabel()
-		sub = fmt.Sprintf("%s · %s · %s", it.GetHandle(), it.GetKind(), it.GetSource())
+		sub = secVaultItemMeta(it)
 		if !it.GetLocal() {
-			otp := "no"
-			if it.GetOtp() {
-				otp = "yes"
+			if origin := strings.TrimSpace(it.GetOrigin()); origin != "" {
+				addRow(kit.ListRow(t, "Site", "", origin))
 			}
-			rows = append(rows,
-				kit.ListRow(t, "Site", "", it.GetOrigin()),
-				kit.ListRow(t, "Signs in with", "", it.GetIdentifier()),
-				kit.ListRow(t, "One-time codes", "", otp),
-			)
+			isLogin := strings.EqualFold(it.GetKind(), "login")
+			if isLogin || strings.TrimSpace(it.GetIdentifier()) != "" {
+				addRow(kit.ListRow(t, "Sign-in method", "", it.GetIdentifier()))
+			}
+			if isLogin || it.GetOtp() {
+				otp := "No"
+				if it.GetOtp() {
+					otp = "Yes"
+				}
+				addRow(kit.ListRow(t, "One-time codes", "", otp))
+			}
+		}
+		// Resolve the dynamic title of "identifier" from the item's identifier_type choice.
+		identifierLabel := ""
+		for _, v := range item.GetValues() {
+			if v.GetField().GetKey() == "identifier_type" {
+				for _, ch := range v.GetField().GetChoices() {
+					if ch.GetValue() == v.GetValue() && ch.GetTitle() != "" {
+						identifierLabel = secVaultCleanFieldTitle(ch.GetTitle())
+					}
+				}
+			}
+		}
+		fieldLabel := func(f *vaultv1.Field) string {
+			if f.GetKey() == "identifier" && identifierLabel != "" {
+				return identifierLabel
+			}
+			return secVaultCleanFieldTitle(f.GetTitle())
 		}
 		// The server lists the name and site on the item itself.
 		var vals []*vaultv1.Value
@@ -450,12 +654,20 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 				vals = append(vals, &vaultv1.Value{Field: f, Value: common[f.GetKey()], Set: true})
 			}
 		}
+		setInputClear := func(v string) {
+			setErrText("")
+			setInput(v)
+		}
 		for _, v := range append(vals, item.GetValues()...) {
 			f := v.GetField()
 			key := f.GetKey()
+			fTitle := fieldLabel(f)
 			if key == editKey {
 				var control element.Node
 				save := func() {
+					if busy {
+						return
+					}
 					if strings.TrimSpace(input) == "" {
 						setErrText("Enter a value.")
 						return
@@ -463,21 +675,33 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 					change(f, input)
 				}
 				if len(f.GetChoices()) > 0 {
-					control = secSelect(t, "vault-item-input", f.GetTitle(), "", input, vaultFieldOptions(f), setInput)
+					control = secSelect(t, "vault-item-input", fTitle, "", input, vaultFieldOptions(f), setInputClear)
+				} else if secVaultIsMultiline(f) {
+					control = secTextArea(t, secInputProps{
+						ID: "vault-item-input", Label: fTitle, Placeholder: secVaultFieldPlaceholder(f), Focus: true,
+						Value: input, Set: setInputClear,
+					}, 5)
 				} else {
 					control = secInput(t, secInputProps{
-						ID: "vault-item-input", Label: f.GetTitle(), Placeholder: strings.TrimSuffix(f.GetAbout(), " Never shown again."), Secret: f.GetSecret(), Focus: true,
-						Value: input, Set: setInput, Submit: save,
+						ID: "vault-item-input", Label: fTitle, Placeholder: secVaultFieldPlaceholder(f), Secret: f.GetSecret(), Focus: true,
+						Value: input, Set: setInputClear, Submit: save,
 					})
 				}
-				rows = append(rows, component.Row(component.Props{Key: "edit-" + key, Width: style.Full, Gap: 1, AlignItems: style.End, FlexShrink: style.Off},
+				saveLbl := "Save"
+				if busy {
+					saveLbl = "Saving..."
+				}
+				addRow(component.Row(component.Props{Key: "edit-" + key, Width: style.Full, Gap: 1, AlignItems: style.End, FlexShrink: style.Off},
 					component.Box(component.Props{FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero}, control),
 					kit.SecondaryBtn("vault-item-cancel", "Cancel", style.ToneAuto, func() {
+						if busy {
+							return
+						}
 						setInput("")
 						setErrText("")
 						setEditKey("")
 					}),
-					kit.PrimaryBtn("vault-item-save", "Save", style.Primary, save),
+					kit.PrimaryBtn("vault-item-save", saveLbl, style.Primary, save),
 				))
 				continue
 			}
@@ -495,26 +719,35 @@ var vaultItemDialog = component.New(func(c *state.Ctx, p vaultItemProps) element
 			}
 			var right []element.Node
 			if v.GetSet() && !f.GetRequired() {
-				right = append(right, kit.PlainBtn("vault-item-clear-"+key, "Clear", t.FGSecondary, false, func() { setClearField(f) }))
+				right = append(right, kit.PlainBtn("vault-item-clear-"+key, "Clear", t.FGSecondary, false, func() {
+					if !busy {
+						setClearField(f)
+					}
+				}))
 			}
 			right = append(right, kit.SecondaryBtn("vault-item-edit-"+key, "Edit", style.ToneAuto, func() {
+				if busy {
+					return
+				}
 				setErrText("")
 				setInput(v.GetValue())
 				setEditKey(key)
 			}))
-			rows = append(rows, kit.ListRow(t, f.GetTitle(), "", shown, right...))
+			addRow(kit.ListRow(t, fTitle, "", shown, right...))
 		}
 	}
 
-	return kit.ModalDialog(t, kit.ModalDialogProps{
+	mainDlg := kit.ModalDialog(t, kit.ModalDialogProps{
 		ID:       "vault-item-dialog",
+		Key:      "vault-item-" + p.Handle,
 		Title:    title,
 		Subtitle: sub,
 		MaxWidth: 68,
-		OnClose:  p.OnClose,
-		Actions:  []element.Node{kit.SecondaryBtn("vault-item-close", "Close", style.ToneAuto, p.OnClose)},
+		OnClose:  closeDialog,
+		Actions:  []element.Node{kit.SecondaryBtn("vault-item-close", "Close", style.ToneAuto, closeDialog)},
 	},
 		secErrorPanel(t, errText),
 		component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off}, rows...),
 	)
+	return component.Col(component.Props{}, mainDlg, confirmDlg)
 })

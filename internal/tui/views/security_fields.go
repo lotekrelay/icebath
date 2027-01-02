@@ -54,6 +54,31 @@ func secInput(t style.Theme, p secInputProps) element.Node {
 	)
 }
 
+func secTextArea(t style.Theme, p secInputProps, maxRows int) element.Node {
+	if maxRows <= 0 {
+		maxRows = 4
+	}
+	return component.Col(component.Props{Key: p.ID, Width: style.Full, Gap: 0, FlexShrink: style.Off},
+		kit.TextOrNil(p.Label, style.Style{FG: t.FGSecondary}),
+		kit.TextOrNil(p.Hint, style.Style{FG: t.FGDisabled, TextWrap: style.WrapWord}),
+		kit.AutoTextArea(kit.AutoTextAreaProps{
+			ID:            p.ID,
+			Value:         state.Bind(p.Value, p.Set),
+			Placeholder:   p.Placeholder,
+			MinRows:       1,
+			MaxRows:       maxRows,
+			SubmitOnEnter: p.Submit != nil,
+			AutoFocus:     p.Focus,
+			InModal:       true,
+			OnSubmit: func(string) {
+				if p.Submit != nil {
+					p.Submit()
+				}
+			},
+		}),
+	)
+}
+
 func secSelect(t style.Theme, id, label, hint, value string, opts []component.Choice[string], set func(string)) element.Node {
 	return component.Col(component.Props{Key: id, Width: style.Full, Gap: 0, FlexShrink: style.Off},
 		kit.TextOrNil(label, style.Style{FG: t.FGSecondary}),

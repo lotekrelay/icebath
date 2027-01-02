@@ -2,6 +2,7 @@ package rt
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"runtime"
@@ -25,6 +26,8 @@ import (
 	terminalv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/terminal/v1"
 	updatev1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/update/v1"
 	"github.com/lotekrelay/matrix/state"
+
+	"github.com/lotekrelay/icebath/v3/internal/web"
 )
 
 // ShellSnapshot holds global app-level live state streamed from icebath-server/v2.
@@ -46,11 +49,16 @@ type ShellSnapshot struct {
 	PrimaryProvider string
 	PrimaryModel    string
 	Sessions        []*sessionsv1.Session
+	SessionsMore    bool
 	SlashCommands []*slashv1.Command
 	SavedServer   string
 	ReachFell     string // non-empty when saved remote server fell back locally
 	ReachAnswers  bool   // true when previously unreachable saved remote server is reachable again
 	Notice        string
+
+	Live    []*agentv1.LiveSession   // sessions the server is running now
+	Roster  []*agentv1.RosterSession // sessions with subagents or background commands still running
+	Changes map[string]uint64        // change signals received per topic ("cron", "skills", ...), "" after a reconnect
 }
 
 // SessionSnapshot holds the live reactive state of the active conversation.
@@ -78,6 +86,25 @@ type SessionSnapshot struct {
 	ActivityPulse    uint64
 	LastActivityAt   time.Time
 	ErrorText        string
+	Mine             bool
+	WriteBar         sessionsv1.WriteBar
+	ClaimedUntil     time.Time
+	Holder           string
+	Lost             *sessionsv1.LostResponse
+}
+
+// ReadOnly reports whether another window, process, or server owner prevents this client from writing to the session.
+func (s SessionSnapshot) ReadOnly() bool {
+	if s.SessionID == "" {
+		return false
+	}
+	if s.WriteBar != sessionsv1.WriteBar_WRITE_BAR_UNSPECIFIED {
+		return true
+	}
+	if s.Transcript != nil && s.Transcript.State() != nil {
+		return !s.Mine
+	}
+	return false
 }
 
 // Runtime owns the live icebath-server/v2 Client, all 88 ConnectRPC service accessors,
@@ -87,12 +114,16 @@ type Runtime struct {
 	cancel context.CancelFunc
 
 	mu          sync.Mutex
+	openMu      sync.Mutex
+	openSeq     atomic.Uint64
+	sessLimit   int32
 	srv         *icebath.Server // non-nil only when started explicitly in isolated test mode
 	cli         *icebath.Client
 	svcs        *Services
 	presence    *icebath.Presence
 	sessFollow  *icebath.SessionFollower
 	codesFollow *icebath.CodesFollower
+	connFollow  *icebath.ConnectionsFollower
 	watchers    []func()
 	localDir    string // local settings folder (for local server.json reads/writes even while dialed remotely)
 	localProf   string // local profile name owning local server.json
@@ -103,6 +134,9 @@ type Runtime struct {
 	session  SessionSnapshot
 	cwd      string
 	onAction func(*slashv1.UiAction)
+
+	rosterBusy  bool // a roster request is running
+	rosterAgain bool // something changed while it ran
 
 	ShellStore   *state.Store[ShellSnapshot]
 	SessionStore *state.Store[SessionSnapshot]
@@ -119,12 +153,14 @@ func NewOffline() *Runtime {
 		cancel:       cancel,
 		svcs:         NewServices(nil),
 		cwd:          cwd,
-		ShellStore:   state.NewStore(ShellSnapshot{ServerName: "local", Profile: "default", Local: true, Version: "v2.0", DeviceMode: icebath.DeviceOff}),
-		SessionStore: state.NewStore(SessionSnapshot{}),
+		sessLimit:    80,
+		ShellStore:   state.NewStore(ShellSnapshot{ServerName: "local", Profile: "default", Local: true, DeviceMode: icebath.DeviceOff}),
+		SessionStore: state.NewStore(SessionSnapshot{Mine: true}),
 		Prompts:      NewPromptBroker(),
 		Voice:        NewVoiceController(),
 	}
 	r.shell = r.ShellStore.Get()
+	r.session = r.SessionStore.Get()
 	return r
 }
 
@@ -133,9 +169,6 @@ func NewOffline() *Runtime {
 func Connect(parent context.Context, dir, version string) (*Runtime, error) {
 	ctx, cancel := context.WithCancel(parent)
 	cwd, _ := os.Getwd()
-	if version == "" {
-		version = "v2.0"
-	}
 
 	localDir := dir
 	if localDir == "" {
@@ -147,15 +180,22 @@ func Connect(parent context.Context, dir, version string) (*Runtime, error) {
 		ctx:          ctx,
 		cancel:       cancel,
 		cwd:          cwd,
+		sessLimit:    80,
 		localDir:     localDir,
 		localProf:    "default",
 		ShellStore:   state.NewStore(ShellSnapshot{ServerName: "local", Profile: "default", Local: true, Version: version, DeviceMode: icebath.DeviceOff}),
-		SessionStore: state.NewStore(SessionSnapshot{}),
+		SessionStore: state.NewStore(SessionSnapshot{Mine: true}),
 		Prompts:      NewPromptBroker(),
 		Voice:        NewVoiceController(),
 	}
 	r.shell = r.ShellStore.Get()
+	r.session = r.SessionStore.Get()
 
+	webapp, err := web.Files()
+	if err != nil {
+		cancel()
+		return nil, err
+	}
 	cli, err := icebath.Connect(ctx, icebath.ConnectOptions{
 		Dir:          dir,
 		StartService: true,
@@ -177,6 +217,7 @@ func Connect(parent context.Context, dir, version string) (*Runtime, error) {
 		},
 		Server: icebath.ServerOptions{
 			Events: r.onServerEvent,
+			Webapp: webapp,
 		},
 	})
 	if err != nil {
@@ -193,22 +234,21 @@ func Connect(parent context.Context, dir, version string) (*Runtime, error) {
 func ConnectIsolated(parent context.Context, dir, version string) (*Runtime, error) {
 	ctx, cancel := context.WithCancel(parent)
 	cwd, _ := os.Getwd()
-	if version == "" {
-		version = "v2.0"
-	}
 
 	r := &Runtime{
 		ctx:          ctx,
 		cancel:       cancel,
 		cwd:          cwd,
+		sessLimit:    80,
 		localDir:     dir,
 		localProf:    "default",
 		ShellStore:   state.NewStore(ShellSnapshot{ServerName: "local", Profile: "default", Local: true, Version: version, DeviceMode: icebath.DeviceOff}),
-		SessionStore: state.NewStore(SessionSnapshot{}),
+		SessionStore: state.NewStore(SessionSnapshot{Mine: true}),
 		Prompts:      NewPromptBroker(),
 		Voice:        NewVoiceController(),
 	}
 	r.shell = r.ShellStore.Get()
+	r.session = r.SessionStore.Get()
 
 	srv, err := icebath.Start(ctx, icebath.ServerOptions{
 		Dir:     dir,
@@ -275,6 +315,19 @@ func (r *Runtime) attachClient(cli *icebath.Client, srv *icebath.Server) {
 	r.startCoreFollowers()
 }
 
+func formatDeviceMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "", icebath.DeviceOff:
+		return "Off"
+	case icebath.DeviceAsk:
+		return "Ask"
+	case icebath.DeviceAlways:
+		return "Always"
+	default:
+		return mode
+	}
+}
+
 func shortServerName(reach icebath.Reach) string {
 	if reach.Local || reach.Server == "" {
 		return "local"
@@ -315,7 +368,7 @@ func (r *Runtime) ownDiagnostics() icebath.Own {
 					Order: 5,
 					Rows: []icebath.Row{
 						{Label: "Runtime", Value: fmt.Sprintf("Matrix TUI (%s/%s)", runtime.GOOS, runtime.GOARCH), Mark: icebath.MarkGood},
-						{Label: "Device bridge", Value: r.DeviceMode(), Mark: icebath.MarkPlain},
+						{Label: "Device bridge", Value: formatDeviceMode(r.DeviceMode()), Mark: icebath.MarkPlain},
 					},
 				},
 			}, nil
@@ -330,9 +383,17 @@ func (r *Runtime) startCoreFollowers() {
 	}
 	r.presence = cli.Presence(r.ctx, nil)
 
+	// Apply the profile's saved language to this client.
+	go func() {
+		bg, cancel := context.WithTimeout(r.ctx, 8*time.Second)
+		defer cancel()
+		_, _ = cli.PickLanguage(bg, "")
+	}()
+
 	// 1. Sessions list watcher
 	sf := cli.FollowSessions(r.ctx, func(msg *sessionsv1.WatchResponse) {
 		r.RefreshSessions()
+		go r.RefreshRoster()
 	}, icebath.FollowOptions{})
 	r.watchers = append(r.watchers, sf.Stop)
 
@@ -417,6 +478,26 @@ func (r *Runtime) startCoreFollowers() {
 	connPtr.Store(connF)
 	r.watchers = append(r.watchers, connF.Stop)
 
+	// 7. Running sessions watcher
+	of := cli.FollowOngoing(r.ctx, func(live []*agentv1.LiveSession) {
+		r.mu.Lock()
+		r.shell.Live = live
+		r.publishShellLocked()
+		r.mu.Unlock()
+		go r.RefreshRoster()
+	}, icebath.FollowOptions{})
+	r.watchers = append(r.watchers, of.Stop)
+
+	// 8. Changed lists watcher (the first open is covered by the initial hydration below)
+	var opened atomic.Bool
+	chf := cli.FollowChanges(r.ctx, &agentv1.ChangesRequest{}, func(ch *agentv1.Change) {
+		if ch.GetTopic() == "" && !opened.Swap(true) {
+			return
+		}
+		r.listChanged(ch)
+	}, icebath.FollowOptions{})
+	r.watchers = append(r.watchers, chf.Stop)
+
 	// Initial async hydration: sessions + slash commands + primary provider/model + voice/wake auto-detect
 	go func() {
 		r.RefreshSessions()
@@ -470,7 +551,7 @@ func (r *Runtime) onClientEvent(ev icebath.Event) {
 		r.shell.ReachAnswers = true
 		r.shell.Notice = "Saved server is reachable again."
 	case icebath.EventHostLeft:
-		r.shell.Notice = "Server host left; reconnecting..."
+		r.shell.Notice = "Disconnected from server; reconnecting..."
 	case icebath.EventRefused:
 		if ev.Err != nil {
 			r.shell.Notice = ev.Err.Error()
@@ -497,6 +578,15 @@ func (r *Runtime) publishShellLocked() {
 	cp := r.shell
 	cp.Sessions = append([]*sessionsv1.Session(nil), r.shell.Sessions...)
 	cp.SlashCommands = append([]*slashv1.Command(nil), r.shell.SlashCommands...)
+	cp.Live = append([]*agentv1.LiveSession(nil), r.shell.Live...)
+	cp.Roster = append([]*agentv1.RosterSession(nil), r.shell.Roster...)
+	if r.shell.Changes != nil {
+		ch := make(map[string]uint64, len(r.shell.Changes))
+		for k, v := range r.shell.Changes {
+			ch[k] = v
+		}
+		cp.Changes = ch
+	}
 	r.ShellStore.Set(cp)
 }
 
@@ -647,6 +737,7 @@ func (r *Runtime) SwitchProfile(ctx context.Context, name string) error {
 	}
 	r.mu.Lock()
 	r.shell.Profile = name
+	r.sessLimit = 80
 	if isLocal {
 		r.localProf = name
 	}
@@ -686,18 +777,37 @@ func (r *Runtime) RefreshSessions() {
 	if svcs == nil || svcs.Sessions == nil {
 		return
 	}
+	r.mu.Lock()
+	limit := r.sessLimit
+	if limit <= 0 {
+		limit = 80
+		r.sessLimit = limit
+	}
+	r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()
 	resp, err := svcs.Sessions.List(ctx, &sessionsv1.ListRequest{
-		Filter: &sessionsv1.Filter{Tree: true, IncludeArchived: true, Limit: 80},
+		Filter: &sessionsv1.Filter{Tree: true, IncludeArchived: true, Limit: limit},
 	})
 	if err != nil {
 		return
 	}
 	r.mu.Lock()
 	r.shell.Sessions = resp.GetSessions()
+	r.shell.SessionsMore = resp.GetMore()
 	r.publishShellLocked()
 	r.mu.Unlock()
+}
+
+// LoadMoreSessions increases the session list page size and reloads the session tree.
+func (r *Runtime) LoadMoreSessions() {
+	r.mu.Lock()
+	if r.sessLimit <= 0 {
+		r.sessLimit = 80
+	}
+	r.sessLimit += 80
+	r.mu.Unlock()
+	r.RefreshSessions()
 }
 
 // RefreshSlashCommands loads available server slash commands for completion and Ctrl+K.
@@ -740,20 +850,99 @@ func (r *Runtime) RefreshProviders() {
 	r.mu.Unlock()
 }
 
-// OpenSession starts following a session via Client.FollowSession and BrowserService.Codes.
-func (r *Runtime) OpenSession(sessionID string) {
+// RefreshRoster reloads the sessions that still have subagents or background commands running.
+// Calls made while a request is running are merged into one more request after it.
+func (r *Runtime) RefreshRoster() {
+	svcs := r.Services()
+	if svcs == nil || svcs.Agent == nil {
+		return
+	}
 	r.mu.Lock()
-	if r.sessFollow != nil {
-		r.sessFollow.Stop()
-		r.sessFollow = nil
+	if r.rosterBusy {
+		r.rosterAgain = true
+		r.mu.Unlock()
+		return
 	}
-	if r.codesFollow != nil {
-		r.codesFollow.Stop()
-		r.codesFollow = nil
+	r.rosterBusy = true
+	r.mu.Unlock()
+
+	for {
+		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+		resp, err := svcs.Agent.Roster(ctx, &agentv1.RosterRequest{})
+		cancel()
+
+		r.mu.Lock()
+		if err == nil && len(resp.GetSessions())+len(r.shell.Roster) > 0 {
+			r.shell.Roster = resp.GetSessions()
+			r.publishShellLocked()
+		}
+		if !r.rosterAgain || r.ctx.Err() != nil {
+			r.rosterBusy = false
+			r.rosterAgain = false
+			r.mu.Unlock()
+			return
+		}
+		r.rosterAgain = false
+		r.mu.Unlock()
 	}
+}
+
+// listChanged counts a change signal by topic and reloads the shell lists it affects.
+func (r *Runtime) listChanged(ch *agentv1.Change) {
+	topic := ch.GetTopic()
+	r.mu.Lock()
+	if prof := ch.GetProfile(); prof != "" && prof != r.shell.Profile {
+		r.mu.Unlock()
+		return
+	}
+	next := make(map[string]uint64, len(r.shell.Changes)+1)
+	for k, v := range r.shell.Changes {
+		next[k] = v
+	}
+	next[topic]++
+	r.shell.Changes = next
+	r.publishShellLocked()
+	r.mu.Unlock()
+
+	if topic == "" || topic == "skills" {
+		go r.RefreshSlashCommands()
+	}
+	if topic == "" || topic == "readiness" {
+		go r.RefreshProviders()
+	}
+}
+
+// stopSessionFollowers stops the active session's followers. Stop waits for a running callback, and callbacks
+// take r.mu, so it runs outside the lock.
+func (r *Runtime) stopSessionFollowers() {
+	r.mu.Lock()
+	sf, cf, nf := r.sessFollow, r.codesFollow, r.connFollow
+	r.sessFollow, r.codesFollow, r.connFollow = nil, nil, nil
+	r.mu.Unlock()
+	if sf != nil {
+		sf.Stop()
+	}
+	if cf != nil {
+		cf.Stop()
+	}
+	if nf != nil {
+		nf.Stop()
+	}
+}
+
+// OpenSession starts following a session via Client.FollowSession and BrowserService.Codes.
+// Concurrent calls are serialized so an earlier follower cannot leak past a newer OpenSession.
+func (r *Runtime) OpenSession(sessionID string) {
+	r.openMu.Lock()
+	defer r.openMu.Unlock()
+	seq := r.openSeq.Add(1)
+
+	r.stopSessionFollowers()
+	r.mu.Lock()
 	cli := r.cli
+	svcs := r.svcs
 	if sessionID == "" {
-		r.session = SessionSnapshot{}
+		r.session = SessionSnapshot{Mine: true}
 		r.publishSessionLocked()
 		r.mu.Unlock()
 		r.Prompts.SetSessionPrompts("", nil, nil)
@@ -763,7 +952,7 @@ func (r *Runtime) OpenSession(sessionID string) {
 		}
 		return
 	}
-	r.session = SessionSnapshot{SessionID: sessionID}
+	r.session = SessionSnapshot{SessionID: sessionID, Mine: true}
 	r.publishSessionLocked()
 	r.mu.Unlock()
 
@@ -777,9 +966,12 @@ func (r *Runtime) OpenSession(sessionID string) {
 	var sessPtr atomic.Pointer[icebath.SessionFollower]
 	f := cli.FollowSession(r.ctx, sessionID, icebath.SessionOptions{
 		Events: func(ev icebath.SessionEvent) {
+			if r.openSeq.Load() != seq {
+				return
+			}
 			if sf := sessPtr.Load(); sf != nil {
 				tr := sf.Transcript()
-				r.syncTranscript(ev.Session, tr)
+				r.syncTranscript(seq, ev.Session, tr)
 			}
 		},
 	})
@@ -793,14 +985,118 @@ func (r *Runtime) OpenSession(sessionID string) {
 	}, icebath.FollowOptions{})
 	codesPtr.Store(cf)
 
+	// The server opens a connection prompt only for a client that watches this session.
+	// The profile-wide follower in startCoreFollowers delivers its frames.
+	nf := cli.FollowConnections(r.ctx, &mcpv1.WatchRequest{Session: sessionID}, func(*mcpv1.Operation, bool) {}, icebath.FollowOptions{})
+
 	r.mu.Lock()
 	r.sessFollow = f
 	r.codesFollow = cf
+	r.connFollow = nf
+	r.mu.Unlock()
+
+	if svcs != nil && svcs.Sessions != nil {
+		go func(sid string, openSeq uint64) {
+			r.checkLost(sid, openSeq)
+			ctx, cancel := context.WithTimeout(r.ctx, 6*time.Second)
+			defer cancel()
+			if _, err := svcs.Sessions.Mark(ctx, &sessionsv1.MarkRequest{
+				Id:        sid,
+				Read:      true,
+				RequestId: rand.Text(),
+			}); err == nil {
+				r.RefreshSessions()
+			}
+		}(sessionID, seq)
+	}
+}
+
+// rebindAuxFollowers moves the per-session codes and connections followers onto a renewed or continued session
+// while keeping the existing SessionFollower stream uninterrupted.
+func (r *Runtime) rebindAuxFollowers(expectedSeq uint64, sessionID string) {
+	r.openMu.Lock()
+	defer r.openMu.Unlock()
+	if expectedSeq != 0 && r.openSeq.Load() != expectedSeq {
+		return
+	}
+	r.mu.Lock()
+	cli := r.cli
+	oldCF, oldNF := r.codesFollow, r.connFollow
+	r.codesFollow, r.connFollow = nil, nil
+	r.mu.Unlock()
+	if oldCF != nil {
+		oldCF.Stop()
+	}
+	if oldNF != nil {
+		oldNF.Stop()
+	}
+	r.Prompts.SetCodes(nil)
+	if cli == nil || sessionID == "" {
+		return
+	}
+	var codesPtr atomic.Pointer[icebath.CodesFollower]
+	cf := cli.FollowCodes(r.ctx, &browserv1.CodesRequest{Session: sessionID}, func(*browserv1.CodeAsk) {
+		if c := codesPtr.Load(); c != nil {
+			r.Prompts.SetCodes(c.Pending())
+		}
+	}, icebath.FollowOptions{})
+	codesPtr.Store(cf)
+	nf := cli.FollowConnections(r.ctx, &mcpv1.WatchRequest{Session: sessionID}, func(*mcpv1.Operation, bool) {}, icebath.FollowOptions{})
+	r.mu.Lock()
+	if expectedSeq != 0 && r.openSeq.Load() != expectedSeq {
+		r.mu.Unlock()
+		cf.Stop()
+		nf.Stop()
+		return
+	}
+	r.codesFollow = cf
+	r.connFollow = nf
 	r.mu.Unlock()
 }
 
-func (r *Runtime) syncTranscript(sessionID string, tr *icebath.Transcript) {
+func (r *Runtime) checkLost(sessionID string, expectedSeq uint64) {
+	if sessionID == "" {
+		return
+	}
+	svcs := r.Services()
+	if svcs == nil || svcs.Sessions == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 6*time.Second)
+	defer cancel()
+	resp, err := svcs.Sessions.Lost(ctx, &sessionsv1.LostRequest{Session: sessionID})
+	if err != nil {
+		return
+	}
+	if expectedSeq != 0 && r.openSeq.Load() != expectedSeq {
+		return
+	}
+	var lost *sessionsv1.LostResponse
+	if len(resp.GetAdmissions()) > 0 {
+		lost = resp
+	}
+	r.mu.Lock()
+	if r.session.SessionID == sessionID {
+		r.session.Lost = lost
+		r.publishSessionLocked()
+	}
+	r.mu.Unlock()
+}
+
+// RefreshLost re-checks whether the active session has lost or interrupted turns.
+func (r *Runtime) RefreshLost() {
+	sid := r.ActiveSessionID()
+	if sid == "" {
+		return
+	}
+	r.checkLost(sid, r.openSeq.Load())
+}
+
+func (r *Runtime) syncTranscript(expectedSeq uint64, sessionID string, tr *icebath.Transcript) {
 	if tr == nil {
+		return
+	}
+	if expectedSeq != 0 && r.openSeq.Load() != expectedSeq {
 		return
 	}
 	st := tr.State()
@@ -814,6 +1110,12 @@ func (r *Runtime) syncTranscript(sessionID string, tr *icebath.Transcript) {
 		}
 	}
 	r.mu.Lock()
+	if expectedSeq != 0 && r.openSeq.Load() != expectedSeq {
+		r.mu.Unlock()
+		return
+	}
+	wasBusy := r.session.Busy
+	moved := r.session.SessionID != "" && sessionID != "" && r.session.SessionID != sessionID
 	r.session.SessionID = sessionID
 	r.session.Transcript = tr
 	r.session.Title = tr.Title()
@@ -826,6 +1128,9 @@ func (r *Runtime) syncTranscript(sessionID string, tr *icebath.Transcript) {
 	r.session.RunningSubagents = runningSubs
 	r.session.ActivityPulse++
 	r.session.LastActivityAt = time.Now()
+	if r.session.Busy || moved {
+		r.session.Lost = nil
+	}
 	if st != nil {
 		r.session.Model = st.GetModel()
 		r.session.Provider = st.GetProvider()
@@ -836,11 +1141,34 @@ func (r *Runtime) syncTranscript(sessionID string, tr *icebath.Transcript) {
 		r.session.ContextUse = st.GetContextUsed()
 		r.session.ContextMax = st.GetContextMax()
 		r.session.CostUSD = st.GetCost()
+		r.session.Mine = st.GetMine()
+		r.session.WriteBar = st.GetWriteBar()
+		r.session.Holder = st.GetHolder()
+		if cu := st.GetClaimedUntil(); cu != nil {
+			r.session.ClaimedUntil = cu.AsTime()
+		} else {
+			r.session.ClaimedUntil = time.Time{}
+		}
 	}
+	cli := r.cli
+	pres := r.presence
 	r.publishSessionLocked()
 	r.mu.Unlock()
 
+	if moved {
+		if pres != nil {
+			pres.Report(icebath.Activity{Sessions: []string{sessionID}})
+		}
+		if cli != nil {
+			go r.rebindAuxFollowers(expectedSeq, sessionID)
+		}
+		go r.RefreshSessions()
+	}
+
 	r.Prompts.SetSessionPrompts(sessionID, tr.Approvals(), tr.Questions())
+	if wasBusy && !tr.Busy() {
+		go r.RefreshLost()
+	}
 }
 
 // Send submits user text (prompt, slash command, or both) through AgentService.Send.
@@ -849,21 +1177,32 @@ func (r *Runtime) Send(ctx context.Context, text string) error {
 	if text == "" {
 		return nil
 	}
+	r.mu.Lock()
+	sid := r.session.SessionID
+	if r.session.ErrorText != "" {
+		r.session.ErrorText = ""
+		r.publishSessionLocked()
+	}
+	r.mu.Unlock()
+
+	if sid == "" {
+		low := strings.ToLower(text)
+		if low == "/clear" || low == "/new" || low == "/reset" {
+			return nil
+		}
+	}
+
 	svcs := r.Services()
 	cli := r.Client()
 	if svcs == nil || svcs.Agent == nil || cli == nil {
 		return fmt.Errorf("not connected to icebath-server")
 	}
 
-	r.mu.Lock()
-	sid := r.session.SessionID
-	r.mu.Unlock()
-
 	req := &agentv1.SendRequest{
 		SessionId: sid,
 		Text:      text,
 		Surface:   icebath.KindTUI,
-		RequestId: fmt.Sprintf("tui-%d", time.Now().UnixNano()),
+		RequestId: rand.Text(),
 	}
 	if sid == "" {
 		req.Start = &agentv1.NewSession{Directory: r.cwd}
@@ -878,10 +1217,13 @@ func (r *Runtime) Send(ctx context.Context, text string) error {
 		r.session.ErrorText = DescribeError(err).Message
 		r.publishSessionLocked()
 		r.mu.Unlock()
+		if sid != "" {
+			go r.RefreshLost()
+		}
 		return err
 	}
 
-	if newID := resp.GetSessionId(); newID != "" && newID != sid {
+	if newID := resp.GetSessionId(); newID != "" && newID != r.ActiveSessionID() {
 		r.OpenSession(newID)
 		go r.RefreshSessions()
 	}
@@ -894,6 +1236,75 @@ func (r *Runtime) Send(ctx context.Context, text string) error {
 		}
 	}
 	return nil
+}
+
+// RunCommand runs one slash command and returns its answer without posting it to the session.
+func (r *Runtime) RunCommand(ctx context.Context, line string) (*agentv1.CommandResponse, error) {
+	svcs := r.Services()
+	if svcs == nil || svcs.Agent == nil {
+		return nil, fmt.Errorf("not connected to icebath-server")
+	}
+	req := &agentv1.CommandRequest{
+		SessionId: r.ActiveSessionID(),
+		Line:      line,
+		Surface:   icebath.KindTUI,
+		RequestId: rand.Text(),
+	}
+	if req.SessionId == "" {
+		req.Folder = r.cwd
+	}
+	resp, err := svcs.Agent.Command(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if next := resp.GetRenewed(); next != "" && r.ActiveSessionID() == req.SessionId {
+		r.OpenSession(next)
+	}
+	if act := resp.GetUiAction(); act != nil {
+		r.mu.Lock()
+		fn := r.onAction
+		r.mu.Unlock()
+		if fn != nil {
+			fn(act)
+		}
+	}
+	return resp, nil
+}
+
+// Renew ends the active session and opens a new one in the same folder, as /new does. The server asks for
+// confirmation first through the session's approval prompt. It returns what the server said.
+func (r *Runtime) Renew(ctx context.Context) (string, error) {
+	svcs := r.Services()
+	if svcs == nil || svcs.Agent == nil {
+		return "", fmt.Errorf("not connected to icebath-server")
+	}
+	sid := r.ActiveSessionID()
+	if sid == "" {
+		return "", nil
+	}
+	asked, err := svcs.Agent.Confirm(ctx, &agentv1.ConfirmRequest{
+		SessionId: sid,
+		Command:   "new",
+		Detail:    "This ends the session and starts a new one in the same folder.",
+		RequestId: rand.Text(),
+	})
+	if err != nil {
+		return "", err
+	}
+	note := strings.TrimSpace(asked.GetNote())
+	if !asked.GetOk() {
+		return note, nil
+	}
+	resp, err := svcs.Agent.Renew(ctx, &agentv1.RenewRequest{SessionId: sid, RequestId: rand.Text()})
+	if err != nil {
+		return "", err
+	}
+	if next := resp.GetSessionId(); next != "" && r.ActiveSessionID() == sid {
+		r.OpenSession(next)
+	}
+	go r.RefreshSessions()
+	said := append([]string{note}, resp.GetMessages()...)
+	return strings.TrimSpace(strings.Join(said, "\n")), nil
 }
 
 // Stop cancels the running reply in the active session via AgentService.Stop.
@@ -910,6 +1321,84 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	return err
 }
 
+// End terminates a session via AgentService.End and returns any end-hook messages.
+func (r *Runtime) End(ctx context.Context, sessionID string) ([]string, error) {
+	svcs := r.Services()
+	if svcs == nil || svcs.Agent == nil {
+		return nil, fmt.Errorf("not connected to icebath-server")
+	}
+	if sessionID == "" {
+		sessionID = r.ActiveSessionID()
+	}
+	if sessionID == "" {
+		return nil, nil
+	}
+	resp, err := svcs.Agent.End(ctx, &agentv1.EndRequest{SessionId: sessionID})
+	if err != nil {
+		return nil, err
+	}
+	if r.ActiveSessionID() == sessionID {
+		r.OpenSession("")
+	}
+	go r.RefreshSessions()
+	go r.RefreshRoster()
+	return resp.GetMessages(), nil
+}
+
+// Shut closes a running session on the server via AgentService.Shut without running end hooks.
+func (r *Runtime) Shut(ctx context.Context, sessionID string, idle bool) error {
+	svcs := r.Services()
+	if svcs == nil || svcs.Agent == nil {
+		return fmt.Errorf("not connected to icebath-server")
+	}
+	if sessionID == "" {
+		sessionID = r.ActiveSessionID()
+	}
+	if sessionID == "" {
+		return nil
+	}
+	if _, err := svcs.Agent.Shut(ctx, &agentv1.ShutRequest{
+		SessionId: sessionID,
+		Idle:      idle,
+		RequestId: rand.Text(),
+	}); err != nil {
+		return err
+	}
+	if r.ActiveSessionID() == sessionID {
+		r.OpenSession("")
+	}
+	go r.RefreshSessions()
+	go r.RefreshRoster()
+	return nil
+}
+
+// Leave releases this window's hold on a session via AgentService.Leave.
+func (r *Runtime) Leave(ctx context.Context, sessionID, reason string) (*agentv1.LeaveResponse, error) {
+	svcs := r.Services()
+	if svcs == nil || svcs.Agent == nil {
+		return nil, fmt.Errorf("not connected to icebath-server")
+	}
+	if sessionID == "" {
+		sessionID = r.ActiveSessionID()
+	}
+	if sessionID == "" {
+		return nil, nil
+	}
+	resp, err := svcs.Agent.Leave(ctx, &agentv1.LeaveRequest{
+		SessionId: sessionID,
+		Reason:    reason,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if r.ActiveSessionID() == sessionID {
+		r.OpenSession("")
+	}
+	go r.RefreshSessions()
+	go r.RefreshRoster()
+	return resp, nil
+}
+
 // Parting queries AgentService.Parting to check whether active work would be interrupted by quitting.
 func (r *Runtime) Parting(ctx context.Context) (*agentv1.PartingResponse, error) {
 	svcs := r.Services()
@@ -923,23 +1412,17 @@ func (r *Runtime) Parting(ctx context.Context) (*agentv1.PartingResponse, error)
 func (r *Runtime) Close() {
 	r.Voice.Stop()
 
+	r.stopSessionFollowers()
 	r.mu.Lock()
-	if r.sessFollow != nil {
-		r.sessFollow.Stop()
-		r.sessFollow = nil
-	}
-	if r.codesFollow != nil {
-		r.codesFollow.Stop()
-		r.codesFollow = nil
-	}
-	for _, stop := range r.watchers {
-		stop()
-	}
+	watchers := r.watchers
 	r.watchers = nil
 	cli := r.cli
 	srv := r.srv
 	svcs := r.svcs
 	r.mu.Unlock()
+	for _, stop := range watchers {
+		stop()
+	}
 
 	if svcs != nil && svcs.Agent != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

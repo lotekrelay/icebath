@@ -1,8 +1,14 @@
 package chat
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
 	agentv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/agent/v1"
@@ -15,18 +21,28 @@ import (
 	"github.com/lotekrelay/matrix/text"
 
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
+	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 )
 
 // StreamProps configures the full-width, flush-left conversation transcript stream.
 type StreamProps struct {
-	Session       rt.SessionSnapshot
-	Compact       bool
-	ExpandedTools map[string]bool
-	OnToggleTool  func(id string)
-	OnRemedy      func(*agentv1.Remedy)
-	OnExpandSaved func(msgID int64, path string)
-	SavedOutputs  map[string]string
+	Session         rt.SessionSnapshot
+	Compact         bool
+	ExpandedTools   map[string]bool
+	OnToggleTool    func(id string)
+	OnRemedy        func(*agentv1.Remedy)
+	OnExpandSaved   func(msgID int64, path string)
+	OnLoadMoreSaved func(msgID int64, path string)
+	SavedOutputs    map[string]string
+	SavedHasMore    map[string]bool
+
+	Sides         []*agentv1.SideResult // side questions and background tasks
+	OnDismissSide func(taskID string)
+	OnOpenSession func(id string)
+	OnMessageMenu func(msg *sessionsv1.Message, at style.Point)
+	OnSubagents   func()
+	OnRoute       func(nav.Route)
 }
 
 // Stream renders the full Section 2.3 icebath.Transcript flush-left at 100% terminal width,
@@ -41,8 +57,16 @@ func Stream(t style.Theme, p StreamProps) element.Node {
 			items = append(items, kit.TintPanel(t, style.Danger, 2, 0,
 				component.Text(p.Session.ErrorText, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
 			))
+		} else if p.Session.SessionID != "" {
+			items = append(items, kit.LoadingRow(t, "Loading session..."))
 		}
-		return kit.ScrollBody(true, items...)
+		return kit.KeyedScrollBody("stream-"+p.Session.SessionID, true, items...)
+	}
+
+	if ctrl := tr.Control(); ctrl != nil {
+		if node := renderSessionControl(t, ctrl, p.OnRoute); node != nil {
+			items = append(items, node)
+		}
 	}
 
 	entries := tr.Entries()
@@ -75,26 +99,55 @@ func Stream(t style.Theme, p StreamProps) element.Node {
 		if msg == nil || msg.GetRemoved() || msg.GetModelOnly() {
 			continue
 		}
+		if msg.GetDisplay() == "hidden" {
+			continue
+		}
+		if msg.GetDisplay() == "extension_card" {
+			items = append(items, renderExtensionCard(t, msg))
+			continue
+		}
+		if msg.GetSummary() {
+			items = append(items, renderCompactionSummary(t, msg))
+			continue
+		}
 
 		switch msg.GetRole() {
 		case sessionsv1.Role_ROLE_USER:
-			items = append(items, renderUserTurn(t, msg))
+			items = append(items, messageTarget(t, msg, p, renderUserTurn(t, msg, p)))
 		case sessionsv1.Role_ROLE_ASSISTANT:
-			items = append(items, renderAssistantTurn(t, entry, entries, p))
+			items = append(items, messageTarget(t, msg, p, renderAssistantTurn(t, entry, entries, p)))
 		case sessionsv1.Role_ROLE_TOOL:
 			items = append(items, renderToolResult(t, nil, msg, p))
 		}
 	}
 
+	if progress := tr.Progress(); len(progress) > 0 {
+		items = append(items, renderToolProgress(t, progress))
+	}
+
+	if mix := tr.Mixture(); mix != nil && mix.GetKind() != "" {
+		if node := renderMixtureStatus(t, mix); node != nil {
+			items = append(items, node)
+		}
+	}
+
 	if subs := tr.Subagents(); len(subs) > 0 {
-		items = append(items, renderSubagentTree(t, subs))
+		items = append(items, renderSubagentTree(t, subs, p.OnSubagents))
 	}
 
 	if todos := tr.Todos(); todos != nil && len(todos.GetTodos()) > 0 {
 		items = append(items, renderTodosRail(t, todos))
 	}
 
+	for _, side := range p.Sides {
+		items = append(items, renderSide(t, side, p))
+	}
+
 	draftText, draftReason := tr.Draft()
+	if act := strings.TrimSpace(p.Session.Activity); act != "" && !isGenericActivity(act) && (p.Session.Busy || draftText == "") {
+		items = append(items, component.Text("◇ "+act, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
+	}
+
 	if draftReason != "" || draftText != "" {
 		var draftNodes []element.Node
 		if draftReason != "" {
@@ -114,57 +167,325 @@ func Stream(t style.Theme, p StreamProps) element.Node {
 		items = append(items, component.Col(component.Props{Width: style.Full, Gap: 1}, draftNodes...))
 	}
 
-	if f := tr.Failure(); f != nil && f.GetMessage() != "" {
+	// Suppress duplicate generic Failure card when SignIn or Exhausted already explains the failure with tailored remedies.
+	si := tr.SignIn()
+	ex := tr.Exhausted()
+	hasSpecific := (si != nil && si.GetWords() != "") || (ex != nil && ex.GetWords() != "")
+	if f := tr.Failure(); f != nil && f.GetMessage() != "" && !hasSpecific {
 		items = append(items, renderRemedyCard(t, style.Danger, f.GetMessage(), f.GetRemedies(), p.OnRemedy))
 	}
-	if si := tr.SignIn(); si != nil && si.GetWords() != "" {
+	if si != nil && si.GetWords() != "" {
 		items = append(items, renderRemedyCard(t, style.Warning, si.GetWords(), si.GetRemedies(), p.OnRemedy))
 	}
-	if ex := tr.Exhausted(); ex != nil && ex.GetWords() != "" {
-		items = append(items, renderRemedyCard(t, style.Warning, ex.GetWords(), ex.GetRemedies(), p.OnRemedy))
+	if ex != nil && ex.GetWords() != "" {
+		words := ex.GetWords()
+		if r := ex.GetResets(); r != nil {
+			at := r.AsTime().Local().Format("15:04")
+			if !strings.Contains(words, at) {
+				words += " Resets at " + at + "."
+			}
+		}
+		items = append(items, renderRemedyCard(t, style.Warning, words, ex.GetRemedies(), p.OnRemedy))
 	}
 
-	return component.ScrollView(component.ScrollViewProps{
-		Props:     kit.FlexFill,
-		FollowEnd: true,
-	},
-		component.Col(component.Props{
-			Width:      style.Full,
-			Padding:    style.Edges{Bottom: 1},
-			Gap:        1,
-			FlexShrink: style.Off,
-		}, items...),
+	return kit.KeyedScrollBody("stream-"+p.Session.SessionID, true, items...)
+}
+
+func renderSessionControl(t style.Theme, ctrl *agentv1.SessionControl, onRoute func(nav.Route)) element.Node {
+	var goalText string
+	if g := ctrl.GetGoal(); g != nil && g.GetText() != "" && g.GetStatus() != "cleared" {
+		status := strings.TrimSpace(g.GetStatus())
+		desc := "Goal: " + g.GetText()
+		if status != "" {
+			desc += " (" + status + ")"
+		}
+		if g.GetMaxTurns() > 0 {
+			desc += fmt.Sprintf(" · turn %d/%d", g.GetTurnsUsed(), g.GetMaxTurns())
+		}
+		if w := strings.TrimSpace(g.GetWaiting()); w != "" {
+			desc += " · waiting: " + w
+		}
+		goalText = desc
+	}
+	var autoBtn element.Node
+	if n := len(ctrl.GetAutomations()); n > 0 {
+		lbl := kit.Plural(n, "active automation", "active automations")
+		if onRoute != nil {
+			autoBtn = kit.PlainBtn("chat-active-automations", lbl+" →", t.Primary, true, func() {
+				onRoute(nav.Route{View: nav.ViewSchedules})
+			})
+		} else {
+			autoBtn = component.Text(lbl, style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone, FlexShrink: style.Off})
+		}
+	}
+	if goalText == "" && autoBtn == nil {
+		return nil
+	}
+	if goalText == "" {
+		return kit.StillPanel(t, -1, 2, 0, autoBtn)
+	}
+	if autoBtn == nil {
+		return kit.StillPanel(t, -1, 2, 0,
+			component.Text(goalText, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+		)
+	}
+	return kit.StillPanel(t, -1, 2, 0,
+		component.Row(component.Props{
+			Width:          style.Full,
+			JustifyContent: style.SpaceBetween,
+			AlignItems:     style.Center,
+			Gap:            2,
+			FlexWrap:       style.On,
+		},
+			component.Text(goalText, style.Style{FG: t.FGSecondary, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Cells(20), TextWrap: style.WrapWord}),
+			autoBtn,
+		),
 	)
 }
 
-func renderUserTurn(t style.Theme, msg *sessionsv1.Message) element.Node {
+func renderExtensionCard(t style.Theme, msg *sessionsv1.Message) element.Node {
+	var card struct {
+		Extension string `json:"extension"`
+		Title     string `json:"title"`
+		Text      string `json:"text"`
+	}
+	raw := cmp.Or(msg.GetShown(), msg.GetText())
+	_ = json.Unmarshal([]byte(raw), &card)
+	title := strings.TrimSpace(card.Title)
+	ext := strings.TrimSpace(card.Extension)
+	body := strings.TrimSpace(card.Text)
+	if body == "" {
+		body = strings.TrimSpace(msg.GetText())
+	}
+	var headParts []string
+	if ext != "" {
+		headParts = append(headParts, ext)
+	}
+	if title != "" {
+		headParts = append(headParts, title)
+	}
+	if len(headParts) == 0 {
+		headParts = append(headParts, "Extension")
+	}
+	var nodes []element.Node
+	nodes = append(nodes, component.Text(strings.Join(headParts, " · "), style.Style{FG: t.Primary, Attrs: style.Bold, TextWrap: style.WrapWord}))
+	if body != "" {
+		nodes = append(nodes, component.Markdown(component.MarkdownProps{
+			Props:    component.Props{Width: style.Full},
+			Content:  body,
+			WrapCode: true,
+		}))
+	}
+	return kit.StillPanel(t, -1, 2, 1, nodes...)
+}
+
+func renderCompactionSummary(t style.Theme, msg *sessionsv1.Message) element.Node {
+	head := "Context summary"
+	if n := int(msg.GetCompactedMessages()); n > 0 {
+		head = fmt.Sprintf("Context summary (%s compacted)", kit.Plural(n, "message", "messages"))
+	}
+	body := strings.TrimSpace(cmp.Or(msg.GetShown(), msg.GetText()))
+	var nodes []element.Node
+	nodes = append(nodes, component.Text(head, style.Style{FG: t.FGSecondary, Attrs: style.Bold}))
+	if body != "" {
+		nodes = append(nodes, component.Markdown(component.MarkdownProps{
+			Props:    component.Props{Width: style.Full},
+			Content:  body,
+			WrapCode: true,
+		}))
+	}
+	return kit.StillPanel(t, -1, 2, 1, nodes...)
+}
+
+func renderToolProgress(t style.Theme, progress map[string]*agentv1.Progress) element.Node {
+	keys := make([]string, 0, len(progress))
+	for k := range progress {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var rows []element.Node
+	for _, k := range keys {
+		pr := progress[k]
+		if pr == nil {
+			continue
+		}
+		name := humanizeToolName(pr.GetName())
+		if name == "" {
+			name = "Tool"
+		}
+		var parts []string
+		parts = append(parts, name)
+		if tot := pr.GetTotal(); tot > 0 {
+			pct := int((pr.GetProgress() / tot) * 100)
+			if pct < 0 {
+				pct = 0
+			}
+			if pct > 100 {
+				pct = 100
+			}
+			parts = append(parts, fmt.Sprintf("%d%%", pct))
+		}
+		if msg := strings.TrimSpace(pr.GetMessage()); msg != "" {
+			parts = append(parts, msg)
+		}
+		rows = append(rows, component.RichText(component.Props{Width: style.Full, TextWrap: style.WrapWord},
+			text.Span{Text: "  … ", Ink: style.Ink{FG: t.Primary, Attrs: style.Bold}},
+			text.Span{Text: strings.Join(parts, " · "), Ink: style.Ink{FG: t.FGSecondary}},
+		))
+	}
+	return component.Col(component.Props{Width: style.Full, Gap: 0}, rows...)
+}
+
+func renderMixtureStatus(t style.Theme, mix *agentv1.Mixture) element.Node {
+	var parts []string
+	if preset := strings.TrimSpace(mix.GetPreset()); preset != "" {
+		parts = append(parts, "Mixture: "+preset)
+	} else {
+		parts = append(parts, "Mixture")
+	}
+	switch mix.GetKind() {
+	case "asking":
+		if mix.GetCount() > 0 {
+			parts = append(parts, fmt.Sprintf("asking %s", kit.Plural(int(mix.GetCount()), "adviser", "advisers")))
+		}
+	case "progress", "reference":
+		if mix.GetCount() > 0 {
+			parts = append(parts, fmt.Sprintf("%d/%d advisers done", mix.GetDone(), mix.GetCount()))
+		}
+		if lbl := strings.TrimSpace(mix.GetLabel()); lbl != "" {
+			if mix.GetFailed() {
+				parts = append(parts, lbl+" failed")
+			} else {
+				parts = append(parts, lbl)
+			}
+		}
+	case "acting":
+		if lbl := strings.TrimSpace(mix.GetLabel()); lbl != "" {
+			parts = append(parts, "synthesizing with "+lbl)
+		} else {
+			parts = append(parts, "synthesizing")
+		}
+	default:
+		if lbl := strings.TrimSpace(mix.GetLabel()); lbl != "" {
+			parts = append(parts, lbl)
+		}
+	}
+	return component.Text("◇ "+strings.Join(parts, " · "), style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord})
+}
+
+func renderInjections(t style.Theme, injections []*sessionsv1.Injection) element.Node {
+	if len(injections) == 0 {
+		return nil
+	}
+	var rows []element.Node
+	for _, inj := range injections {
+		if inj == nil {
+			continue
+		}
+		src := cmp.Or(strings.TrimSpace(inj.GetFrom()), "external content")
+		threats := strings.Join(inj.GetThreats(), ", ")
+		if threats == "" {
+			threats = "prompt injection"
+		}
+		line := fmt.Sprintf("▲ Security notice: %s in %s", threats, src)
+		if did := strings.TrimSpace(inj.GetDid()); did != "" {
+			line += " (" + did + ")"
+		}
+		rows = append(rows, component.Text(line, style.Style{FG: t.Warning, TextWrap: style.WrapWord}))
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return component.Col(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}, Gap: 0}, rows...)
+}
+
+func renderUserTurn(t style.Theme, msg *sessionsv1.Message, p StreamProps) element.Node {
 	body := msg.GetShown()
 	if body == "" {
 		body = msg.GetText()
 	}
-	nodes := []element.Node{
-		component.Text(body, style.Style{FG: t.FGHighlight, TextWrap: style.WrapWord}),
+
+	var topRight []element.Node
+	if msg.GetCompacted() {
+		topRight = append(topRight, component.Text("Compacted", style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off}))
 	}
+	if trig := messageActionTrigger(t, msg, p); trig != nil {
+		topRight = append(topRight, trig)
+	}
+
+	var nodes []element.Node
+	if len(topRight) > 0 {
+		nodes = append(nodes, component.Row(component.Props{Width: style.Full, JustifyContent: style.SpaceBetween, AlignItems: style.Start, Gap: 2},
+			component.Text(body, style.Style{FG: t.FGHighlight, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapWord}),
+			component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, topRight...),
+		))
+	} else {
+		nodes = append(nodes, component.Text(body, style.Style{FG: t.FGHighlight, TextWrap: style.WrapWord}))
+	}
+
+	// Deduplicate @file:/@ref badges that are already displayed verbatim inside body.
 	if atts := msg.GetAttachments(); len(atts) > 0 {
 		var spans []text.Span
-		for i, att := range atts {
-			if i > 0 {
+		for _, att := range atts {
+			ref := strings.TrimSpace(att.GetReference())
+			fail := strings.TrimSpace(att.GetFailure())
+			if ref != "" && strings.Contains(body, ref) && fail == "" {
+				continue
+			}
+			if len(spans) > 0 {
 				spans = append(spans, text.Span{Text: "   "})
 			}
-			spans = append(spans, text.Span{Text: att.GetReference(), Ink: style.Ink{FG: t.Primary}})
+			if fail != "" {
+				lbl := ref
+				if lbl == "" {
+					lbl = "Attachment"
+				}
+				spans = append(spans, text.Span{Text: lbl + " (" + fail + ")", Ink: style.Ink{FG: t.Danger}})
+			} else if ref != "" {
+				spans = append(spans, text.Span{Text: ref, Ink: style.Ink{FG: t.Primary}})
+			}
 		}
-		nodes = append(nodes, component.RichText(component.Props{Width: style.Full, TextWrap: style.WrapWord}, spans...))
+		if len(spans) > 0 {
+			nodes = append(nodes, component.RichText(component.Props{Width: style.Full, TextWrap: style.WrapWord}, spans...))
+		}
 	}
+
+	if media := msg.GetMedia(); len(media) > 0 {
+		var mParts []string
+		for _, m := range media {
+			mime := cmp.Or(strings.TrimSpace(m.GetMimeType()), "media")
+			if sz := int64(len(m.GetData())); sz > 0 {
+				mParts = append(mParts, fmt.Sprintf("[%s · %s]", mime, kit.FormatBytes(sz)))
+			} else {
+				mParts = append(mParts, fmt.Sprintf("[%s]", mime))
+			}
+		}
+		nodes = append(nodes, component.Text(strings.Join(mParts, "  "), style.Style{FG: t.Primary, TextWrap: style.WrapWord}))
+	}
+
+	if refused := strings.TrimSpace(msg.GetRefused()); refused != "" {
+		nodes = append(nodes, component.Text("Refused: "+refused, style.Style{FG: t.Danger, TextWrap: style.WrapWord}))
+	}
+	if withheld := strings.TrimSpace(msg.GetWithheld()); withheld != "" {
+		nodes = append(nodes, component.Text("Withheld: "+withheld, style.Style{FG: t.Warning, TextWrap: style.WrapWord}))
+	}
+
 	// Borderless FramePad tonal band (half-row pad + half-row margin, zero 0-pad slab, zero border bleed!)
 	return kit.StillPanel(t, -1, 2, 1, nodes...)
 }
 
 func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry, p StreamProps) element.Node {
 	msg := entry.Message
+	sid := p.Session.SessionID
 	var nodes []element.Node
 
-	if reason := strings.TrimSpace(msg.GetReasoning()); reason != "" {
-		rKey := fmt.Sprintf("reason:%d", msg.GetId())
+	if msg.GetCompacted() {
+		nodes = append(nodes, component.Text("  Compacted", style.Style{FG: t.FGDisabled}))
+	}
+
+	reason := strings.TrimSpace(cmp.Or(msg.GetShownReasoning(), msg.GetReasoning()))
+	if reason != "" {
+		rKey := fmt.Sprintf("%s:reason:%d", sid, msg.GetId())
 		expanded := p.ExpandedTools[rKey]
 		chevron := "▸"
 		if expanded {
@@ -177,7 +498,7 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 					p.OnToggleTool(rKey)
 				}
 			},
-		}, component.Text(fmt.Sprintf("◇ Reasoning (%d chars) %s", len(reason), chevron), style.Style{FG: t.FGDisabled})))
+		}, component.Text(fmt.Sprintf("◇ Reasoning (%d chars) %s", utf8.RuneCountInString(reason), chevron), style.Style{FG: t.FGDisabled})))
 		if expanded {
 			nodes = append(nodes, component.Text(reason, style.Style{FG: t.FGSecondary, Padding: style.Edges{Left: 2}, TextWrap: style.WrapWord}))
 		}
@@ -185,13 +506,26 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 
 	if txt := strings.TrimSpace(msg.GetText()); txt != "" {
 		nodes = append(nodes, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Start},
-			component.Text("●", style.Style{FG: t.Primary, FlexShrink: style.Off}),
+			messageDot(t, msg, p),
 			component.Markdown(component.MarkdownProps{
 				Props:    component.Props{FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
 				Content:  txt,
 				WrapCode: true,
 			}),
 		))
+	}
+
+	if media := msg.GetMedia(); len(media) > 0 {
+		var mParts []string
+		for _, m := range media {
+			mime := cmp.Or(strings.TrimSpace(m.GetMimeType()), "media")
+			if sz := int64(len(m.GetData())); sz > 0 {
+				mParts = append(mParts, fmt.Sprintf("[%s · %s]", mime, kit.FormatBytes(sz)))
+			} else {
+				mParts = append(mParts, fmt.Sprintf("[%s]", mime))
+			}
+		}
+		nodes = append(nodes, component.Text("  "+strings.Join(mParts, "  "), style.Style{FG: t.Primary, TextWrap: style.WrapWord}))
 	}
 
 	calls := msg.GetToolCalls()
@@ -205,8 +539,9 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 			if ci < len(entry.Results) && entry.Results[ci] >= 0 && entry.Results[ci] < len(all) {
 				resMsg = all[entry.Results[ci]].Message
 			}
-			if isRoutineCall(call, resMsg) && !p.ExpandedTools["call:"+call.GetId()] {
-				routineIDs = append(routineIDs, "call:"+call.GetId())
+			callKey := fmt.Sprintf("%s:call:%s", sid, call.GetId())
+			if isRoutineCall(call, resMsg) && !p.ExpandedTools[callKey] {
+				routineIDs = append(routineIDs, callKey)
 				switch toolIconKind(call, resMsg) {
 				case toolsv1.ToolIcon_TOOL_ICON_READ:
 					routineReads++
@@ -223,7 +558,7 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 		if len(routineIDs) > 0 {
 			var parts []string
 			if routineReads > 0 {
-				parts = append(parts, pluralCount(routineReads, "Read %d file", "Read %d files"))
+				parts = append(parts, pluralCount(routineReads, "read %d file", "read %d files"))
 			}
 			if routineSearches > 0 {
 				parts = append(parts, pluralCount(routineSearches, "searched %d pattern", "searched %d patterns"))
@@ -231,6 +566,7 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 			if routineShells > 0 {
 				parts = append(parts, pluralCount(routineShells, "ran %d command", "ran %d commands"))
 			}
+			summary := capitalizeFirst(strings.Join(parts, ", "))
 			ids := append([]string(nil), routineIDs...)
 			nodes = append(nodes, component.Box(component.Props{
 				MouseShape: style.MouseShapePointer,
@@ -241,7 +577,7 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 						}
 					}
 				},
-			}, component.Text("  "+strings.Join(parts, ", ")+" ›", style.Style{FG: t.FGSecondary})))
+			}, component.Text("  "+summary+" ›", style.Style{FG: t.FGSecondary})))
 		}
 		nodes = append(nodes, richNodes...)
 	}
@@ -255,6 +591,9 @@ func renderAssistantTurn(t style.Theme, entry icebath.Entry, all []icebath.Entry
 
 func isRoutineCall(call *sessionsv1.ToolCall, res *sessionsv1.Message) bool {
 	if call == nil || res == nil || res.GetFailed() {
+		return false
+	}
+	if len(res.GetInjections()) > 0 {
 		return false
 	}
 	if r := res.GetResult(); r != nil && r.GetKind() == toolsv1.ToolViewKind_TOOL_VIEW_KIND_DIFF {
@@ -295,13 +634,15 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 	callID := ""
 	if call != nil {
 		callID = call.GetId()
-		title = call.GetName()
+		title = humanizeToolName(call.GetName())
 		if labels := call.GetLabels(); len(labels) > 0 {
-			if txt := labels[0].GetText(); txt != "" {
+			if txt := strings.TrimSpace(labels[0].GetText()); txt != "" {
 				title = txt
 			}
 			preview = labels[0].GetPreview()
 		}
+	} else if res != nil && res.GetToolName() != "" {
+		title = humanizeToolName(res.GetToolName())
 	}
 
 	mark := "✓"
@@ -325,7 +666,7 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 	}
 
 	tr := res.GetResult()
-	var detail element.Node
+	var detailNodes []element.Node
 	if tr != nil {
 		switch tr.GetKind() {
 		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_DIFF:
@@ -334,40 +675,38 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 				patch = res.GetText()
 			}
 			if patch != "" {
-				detail = component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
+				detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 					component.DiffView(component.DiffViewProps{
 						Props:    component.Props{Width: style.Full, MaxHeight: style.Cells(10)},
 						FileName: preview,
 						Patch:    patch,
 						WordDiff: true,
 					}),
-				)
+				))
 			}
 		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_FILE_READ:
 			body := tr.GetText()
 			if body == "" {
 				body = res.GetText()
 			}
-			if len(body) > 1200 {
-				body = body[:1200] + "\n..."
-			}
-			detail = component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
+			body = truncateRunes(body, 1200, "\n...")
+			detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 				component.CodeBlock(component.CodeBlockProps{
 					Props:       component.Props{Width: style.Full, MaxHeight: style.Cells(10)},
 					Code:        body,
 					Language:    preview,
 					LineNumbers: true,
 				}),
-			)
+			))
 		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_CONTENT_BLOCKS:
 			if raw := tr.GetStructured(); raw != nil {
-				detail = component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
+				detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 					component.Inspector(component.InspectorProps{
 						Props:    component.Props{Width: style.Full, MaxHeight: style.Cells(8)},
 						Value:    raw.AsInterface(),
 						MaxDepth: 3,
 					}),
-				)
+				))
 			}
 		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_TERMINAL,
 			toolsv1.ToolViewKind_TOOL_VIEW_KIND_SEARCH_RESULTS,
@@ -379,46 +718,75 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 			if body == "" {
 				body = strings.TrimSpace(res.GetText())
 			}
-			if len(body) > 600 {
-				body = body[:600] + "..."
-			}
+			body = truncateRunes(body, 600, "...")
 			if body != "" {
-				detail = component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
+				detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 					component.CodeBlock(component.CodeBlockProps{
 						Props: component.Props{Width: style.Full, MaxHeight: style.Cells(8)},
 						Code:  body,
 					}),
-				)
+				))
 			}
 		}
 
 		if saved := tr.GetSaved(); len(saved) > 0 && p.OnExpandSaved != nil {
-			sf := saved[0]
-			sKey := fmt.Sprintf("%d:%s", res.GetId(), sf.GetPath())
-			if loaded, ok := p.SavedOutputs[sKey]; ok {
-				detail = component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
-					component.CodeBlock(component.CodeBlockProps{
+			sid := p.Session.SessionID
+			for si, savedFile := range saved {
+				sf := savedFile
+				sKey := fmt.Sprintf("%s:%d:%s", sid, res.GetId(), sf.GetPath())
+				if loaded, ok := p.SavedOutputs[sKey]; ok {
+					var sCol []element.Node
+					if len(saved) > 1 && sf.GetPath() != "" {
+						sCol = append(sCol, component.Text(sf.GetPath(), style.Style{FG: t.FGSecondary, TextWrap: style.WrapTruncate}))
+					}
+					sCol = append(sCol, component.CodeBlock(component.CodeBlockProps{
 						Props: component.Props{Width: style.Full, MaxHeight: style.Cells(14)},
 						Code:  loaded,
-					}),
-				)
-			} else {
-				expBtn := kit.PlainBtn("saved-"+callID, fmt.Sprintf("  ▸ Load saved output (%d chars)", sf.GetChars()), t.Primary, true, func() {
-					p.OnExpandSaved(res.GetId(), sf.GetPath())
-				})
-				if detail == nil {
-					detail = expBtn
+					}))
+					if p.SavedHasMore[sKey] && p.OnLoadMoreSaved != nil {
+						sCol = append(sCol, kit.PlainBtn(fmt.Sprintf("saved-more-%s-%d", callID, si), "Load more output", t.Primary, true, func() {
+							p.OnLoadMoreSaved(res.GetId(), sf.GetPath())
+						}))
+					}
+					detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
+						component.Col(component.Props{Width: style.Full, Gap: 0}, sCol...),
+					))
 				} else {
-					detail = component.Col(component.Props{Width: style.Full, Gap: 1}, detail, expBtn)
+					lbl := fmt.Sprintf("  ▸ Load saved output (%d chars)", sf.GetChars())
+					if len(saved) > 1 && sf.GetPath() != "" {
+						lbl = fmt.Sprintf("  ▸ Load %s (%d chars)", filepath.Base(sf.GetPath()), sf.GetChars())
+					}
+					btnID := "saved-" + callID
+					if si > 0 {
+						btnID = fmt.Sprintf("saved-%s-%d", callID, si)
+					}
+					detailNodes = append(detailNodes, component.Box(component.Props{
+						ID:         btnID,
+						Label:      lbl,
+						Tooltip:    sf.GetPath(),
+						Role:       "button",
+						Focusable:  false,
+						Width:      style.Full,
+						FlexShrink: style.On,
+						MinWidth:   style.Zero,
+						MouseShape: style.MouseShapePointer,
+						OnClick: func(*event.MouseEvent) {
+							p.OnExpandSaved(res.GetId(), sf.GetPath())
+						},
+					}, component.Text(lbl, style.Style{FG: t.Primary, TextWrap: style.WrapTruncate})))
 				}
 			}
 		}
 	}
 
-	if detail == nil {
+	if injNode := renderInjections(t, res.GetInjections()); injNode != nil {
+		detailNodes = append(detailNodes, injNode)
+	}
+
+	if len(detailNodes) == 0 {
 		return header
 	}
-	return component.Col(component.Props{Width: style.Full, Gap: 1}, header, detail)
+	return component.Col(component.Props{Width: style.Full, Gap: 1}, append([]element.Node{header}, detailNodes...)...)
 }
 
 func pluralCount(n int, singular, plural string) string {
@@ -428,7 +796,52 @@ func pluralCount(n int, singular, plural string) string {
 	return fmt.Sprintf(plural, n)
 }
 
-func renderSubagentTree(t style.Theme, subs []*agentv1.Subagent) element.Node {
+func capitalizeFirst(s string) string {
+	if s == "" {
+		return ""
+	}
+	r, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[size:]
+}
+
+// humanizeToolName turns raw snake_case or dotted tool identifiers (e.g. "edit_file") into plain English ("Edit file").
+func humanizeToolName(name string) string {
+	s := strings.TrimSpace(name)
+	if s == "" {
+		return "Tool"
+	}
+	if !strings.ContainsAny(s, "_-.") && unicode.IsUpper(rune(s[0])) {
+		return s
+	}
+	parts := strings.FieldsFunc(s, func(r rune) bool {
+		return r == '_' || r == '-' || r == '.'
+	})
+	if len(parts) == 0 {
+		return s
+	}
+	joined := strings.Join(parts, " ")
+	return capitalizeFirst(joined)
+}
+
+// truncateRunes trims s to at most maxRunes Unicode runes without splitting multibyte UTF-8 sequences.
+func truncateRunes(s string, maxRunes int, suffix string) string {
+	if maxRunes <= 0 || len(s) <= maxRunes {
+		return s
+	}
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i] + suffix
+		}
+		count++
+	}
+	return s
+}
+
+func renderSubagentTree(t style.Theme, subs []*agentv1.Subagent, onOpen func()) element.Node {
 	running := 0
 	for _, s := range subs {
 		if s.GetStatus() == "running" || s.GetStatus() == "queued" || s.GetStatus() == "" {
@@ -440,9 +853,26 @@ func renderSubagentTree(t style.Theme, subs []*agentv1.Subagent) element.Node {
 		head = pluralCount(len(subs), "Completed %d agent", "Completed %d agents")
 	}
 	rows := []element.Node{
-		component.Row(component.Props{Gap: 1},
+		component.Row(component.Props{
+			ID:         "chat-subagents",
+			Label:      head,
+			Tooltip:    "Manage subagents",
+			Role:       "button",
+			Gap:        1,
+			AlignItems: style.Center,
+			MouseShape: style.MouseShapePointer,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.Primary}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				if onOpen != nil {
+					onOpen()
+				}
+			},
+		},
 			component.Text("●", style.Style{FG: t.Primary, FlexShrink: style.Off}),
 			component.Text(head, style.Style{FG: t.FGHighlight, Attrs: style.Bold}),
+			component.Text("Manage ›", style.Style{FG: t.Primary, TextWrap: style.WrapNone, FlexShrink: style.Off}),
 		),
 	}
 	for i, s := range subs {
@@ -492,12 +922,31 @@ func renderSubagentTree(t style.Theme, subs []*agentv1.Subagent) element.Node {
 
 func renderTodosRail(t style.Theme, todos *agentv1.Todos) element.Node {
 	items := todos.GetTodos()
+	parentByID := make(map[string]string, len(items))
+	for _, it := range items {
+		if id := it.GetId(); id != "" {
+			parentByID[id] = it.GetParent()
+		}
+	}
+	depthOf := func(it *agentv1.Todo) int {
+		d := 0
+		cur := it.GetParent()
+		seen := map[string]bool{it.GetId(): true}
+		for cur != "" && d < 4 && !seen[cur] {
+			seen[cur] = true
+			d++
+			cur = parentByID[cur]
+		}
+		return d
+	}
+
 	done := 0
 	var rows []element.Node
 	for _, it := range items {
 		mark := "○"
 		col := t.FGSecondary
-		switch it.GetStatus() {
+		var attrs style.Attr
+		switch strings.ToLower(strings.TrimSpace(it.GetStatus())) {
 		case "completed", "done":
 			mark = "✓"
 			col = t.Success
@@ -505,10 +954,15 @@ func renderTodosRail(t style.Theme, todos *agentv1.Todos) element.Node {
 		case "in_progress", "running":
 			mark = "●"
 			col = t.Primary
+		case "cancelled", "canceled":
+			mark = "✕"
+			col = t.FGDisabled
+			attrs = style.Strikethrough
 		}
+		indent := strings.Repeat("  ", depthOf(it)+1)
 		rows = append(rows, component.RichText(component.Props{Width: style.Full, TextWrap: style.WrapWord},
-			text.Span{Text: "  " + mark + " ", Ink: style.Ink{FG: col}},
-			text.Span{Text: it.GetContent(), Ink: style.Ink{FG: col}},
+			text.Span{Text: indent + mark + " ", Ink: style.Ink{FG: col}},
+			text.Span{Text: it.GetContent(), Ink: style.Ink{FG: col, Attrs: attrs}},
 		))
 	}
 	head := component.Text(fmt.Sprintf("Tasks (%d/%d)", done, len(items)), style.Style{FG: t.FGSecondary, Attrs: style.Bold})
@@ -569,4 +1023,13 @@ func formatTokens(n int64) string {
 		return fmt.Sprintf("%.1fk", float64(n)/1_000)
 	}
 	return fmt.Sprintf("%d", n)
+}
+
+func isGenericActivity(s string) bool {
+	switch strings.ToLower(strings.TrimRight(strings.TrimSpace(s), ".…")) {
+	case "flowing", "working":
+		return true
+	default:
+		return false
+	}
 }

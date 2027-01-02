@@ -87,7 +87,7 @@ func (f *signInFlow) start(r *rt.Runtime, req SignInRequest) {
 	cli := r.Client()
 	if cli == nil {
 		f.update(func(s *signInState) {
-			*s = signInState{Err: "Not connected to icebath-server"}
+			*s = signInState{Err: "Disconnected from server"}
 		})
 		return
 	}
@@ -566,6 +566,9 @@ var SignInDialog = component.New(func(c *state.Ctx, p SignInDialogProps) element
 
 	handleClose := func() {
 		flow.stop()
+		setInputVal("")
+		setChoiceVal("")
+		setPasteVal("")
 		if snap.Done && p.OnDone != nil {
 			p.OnDone(snap.Identity)
 		}
@@ -581,6 +584,9 @@ var SignInDialog = component.New(func(c *state.Ctx, p SignInDialogProps) element
 	} else {
 		actions = append(actions, kit.SecondaryBtn("signin-cancel", "Cancel", style.ToneAuto, func() {
 			flow.stop()
+			setInputVal("")
+			setChoiceVal("")
+			setPasteVal("")
 			if p.OnClose != nil {
 				p.OnClose()
 			}
