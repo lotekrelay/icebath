@@ -284,7 +284,7 @@ func boardOpenChat(runtime *rt.Runtime, onNavigate func(nav.Route), sid string) 
 	}
 	runtime.OpenSession(sid)
 	if onNavigate != nil {
-		onNavigate(nav.Route{View: nav.ViewChat})
+		onNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 	}
 }
 
@@ -408,11 +408,11 @@ func boardSlashToRoute(slash string) (nav.Route, bool) {
 	arg = strings.TrimSpace(arg)
 	switch cmd {
 	case "providers":
-		return nav.Route{View: nav.ViewModels, Section: "providers"}, true
+		return nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", ""), true
 	case "profiles":
-		return nav.Route{View: nav.ViewSettings, Section: "profiles"}, true
+		return nav.SettingsRoute(nav.SettingsSecurity, "profiles", "profiles", ""), true
 	case "settings":
-		return nav.Route{View: nav.ViewSettings, Section: "config", Target: arg}, true
+		return nav.ResolveConfigRoute(arg, ""), true
 	case "":
 		return nav.Route{}, false
 	default:

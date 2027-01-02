@@ -256,7 +256,7 @@ var BotDialog = component.New(func(c *state.Ctx, p BotDialogProps) element.Node 
 			}
 			p.OnClose()
 			if p.OnNavigate != nil {
-				p.OnNavigate(nav.Route{View: nav.ViewChat})
+				p.OnNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 			}
 			p.Runtime.OpenSession(resp.GetSession())
 		}()
@@ -395,7 +395,7 @@ var BotDialog = component.New(func(c *state.Ctx, p BotDialogProps) element.Node 
 				setOpenMsg("")
 				p.OnClose()
 				if p.OnNavigate != nil {
-					p.OnNavigate(nav.Route{View: nav.ViewChat})
+					p.OnNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 				}
 				go func() {
 					if profile != "" && profile != shellSnap.Profile {

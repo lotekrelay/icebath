@@ -84,7 +84,7 @@ func renderExtensionActions(p CapabilitiesViewProps, open func(kind, name string
 				Label:         "Settings",
 				DividerBefore: true,
 				Run: func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "extensions", Target: "extensions"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "plugins", "extensions", ""))
 				},
 			})
 		}
@@ -680,7 +680,7 @@ var extensionDetailsDialog = component.New(func(c *state.Ctx, p extensionDetails
 		if ext.GetSettings() != "" && p.OnNavigate != nil {
 			actions = append(actions, kit.SecondaryBtn("ext-details-cfg", "Configure", style.ToneAuto, func() {
 				p.OnClose()
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: ext.GetSettings(), Target: ext.GetSettings()})
+				p.OnNavigate(nav.ResolveConfigRoute(ext.GetSettings(), ext.GetSettings()))
 			}))
 		}
 		if p.OnRemove != nil {

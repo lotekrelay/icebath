@@ -76,7 +76,6 @@ var owners = []owner{
 	{"toolbox", "hooks", "icebath.plugins.nemorelay.v1.NemoRelayService", nil},
 	{"toolbox", "extensions", "icebath.extensions.v1.ExtensionService", nil},
 	{"toolbox", "extensions", "icebath.extensions.v1.WidgetService", nil},
-	{"toolbox", "extensions", "icebath.plugins.pet.v1.PetService", nil},
 	{"toolbox", "lsp", "icebath.plugins.lsp.v1.LspService", nil},
 	{"toolbox", "browser", "icebath.plugins.browser.v1.BrowserService", nil},
 	{"toolbox", "browser", "icebath.vault.v1.VaultService", nil},

@@ -323,7 +323,7 @@ func TestQAProjects(t *testing.T) {
 		}
 		return got
 	}
-	click("board-mode-worktrees")
+	click("work-tab-files")
 	click("wt-new")
 	typeIn("wt-new-name", "retry-logic")
 	wait(utility.Query{Text: "Repository: "})
@@ -346,11 +346,15 @@ func TestQAProjects(t *testing.T) {
 	click("wt-enter")
 	until("session entered", func() bool { return folder() == first && len(owned()) == 1 })
 	toProjects()
-	click("board-mode-worktrees")
+	click("work-tab-files")
 	click("wt-open-1")
+	until("worktree dialog state loaded", func() bool {
+		return shown(utility.Query{ID: "wt-choice-archive"}) && !shown(utility.Query{Text: "Checking worktree..."})
+	})
 
 	// Settle with archive, Recreate, Restore
 	click("wt-choice-archive")
+	wait(utility.Query{Text: "Saves its work to an archive"})
 	click("wt-settle")
 	savePNG(t, h, qaDir, "worktrees_archive_confirm.png")
 	click("wt-settle-confirm-confirm")
@@ -379,7 +383,7 @@ func TestQAProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	toProjects()
-	click("board-mode-worktrees")
+	click("work-tab-files")
 	settle()
 
 	// Finish
@@ -410,7 +414,9 @@ func TestQAProjects(t *testing.T) {
 	}
 	row := slices.IndexFunc(list.GetLines(), func(ln string) bool { return strings.HasPrefix(ln, first+"-restored ") })
 	click(fmt.Sprintf("wt-open-%d", row))
-	wait(utility.Query{Text: "retry-logic-restored"})
+	until("worktree dialog state loaded", func() bool {
+		return shown(utility.Query{Text: "retry-logic-restored"}) && shown(utility.Query{ID: "wt-choice-discard"}) && !shown(utility.Query{Text: "Checking worktree..."})
+	})
 	click("wt-choice-discard")
 	savePNG(t, h, qaDir, "worktrees_discard.png")
 	click("wt-settle")

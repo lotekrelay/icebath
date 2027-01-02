@@ -245,7 +245,7 @@ func settingsFactRow(t style.Theme, label, value string) element.Node {
 		return nil
 	}
 	return component.Row(component.Props{Width: style.Full, Gap: 2, AlignItems: style.Start, FlexShrink: style.Off},
-		component.Text(label, style.Style{FG: t.FGSecondary, Width: style.Cells(12), TextWrap: style.WrapNone, FlexShrink: style.Off}),
+		component.Text(label, style.Style{FG: t.FGSecondary, Width: style.Cells(14), TextWrap: style.WrapTruncate, FlexShrink: style.Off}),
 		component.Text(value, style.Style{FG: t.FG, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapWord}),
 	)
 }

@@ -309,8 +309,8 @@ func TestQAIntegrations(t *testing.T) {
 	press := func(id string) {
 		t.Helper()
 		waitID(id)
-		h.Get(utility.Query{ID: id}).ScrollIntoView(style.AlignAuto)
-		h.Advance(60 * time.Millisecond)
+		h.Act(func() { h.Get(utility.Query{ID: id}).ScrollIntoView(style.Center) })
+		h.Advance(500 * time.Millisecond)
 		clickID(t, h, id)
 	}
 	quiet := func() { h.Advance(6 * time.Second) } // let toasts expire
@@ -339,16 +339,18 @@ func TestQAIntegrations(t *testing.T) {
 	}
 	compact("int_browser_80x24.png")
 
-	// Computer use: drivers and permissions.
-	press("int-computer")
+	// Computer use: Settings -> Extensions / Desktop.
+	press("set-leaf-extensions.desktop")
 	waitText("Drivers")
 	press("cu-perms")
 	waitText("System permissions")
 	shot("int_computer.png")
 	compact("int_computer_80x24.png")
 
-	// Virtual desktop: sudo password during an install, then a screenshot.
-	press("int-desktop")
+	// Virtual desktop: Activity -> Desktop canvas (via Palette "vnc").
+	press("hdr-search")
+	h.Type("vnc")
+	h.Press("enter")
 	waitID("desk-install")
 	press("desk-install")
 	waitID("desk-install-confirm")
@@ -371,9 +373,9 @@ func TestQAIntegrations(t *testing.T) {
 	desktop.verbs = []string{"stop", "shot"}
 	desktop.mu.Unlock()
 	quiet()
-	press("hdr-back-chat")
+	press("hdr-brand")
 	press("hdr-search")
-	h.Type("Virtual desktop")
+	h.Type("vnc")
 	h.Press("enter")
 	waitID("desk-shot")
 	press("desk-shot")
@@ -383,9 +385,9 @@ func TestQAIntegrations(t *testing.T) {
 	press("desk-shot-done")
 	waitGone("desk-shot-modal")
 
-	// Media: lives in Models -> Media generation (models, generate, and recent images).
+	// Media: lives in Settings -> Integrations -> Media (Images | Videos | Playback).
 	press("hdr-search")
-	h.Type("Media generation")
+	h.Type("Media")
 	h.Press("enter")
 	waitText("Recent images")
 	waitID("gen-img-open")
@@ -541,8 +543,10 @@ func TestQAIntegrations(t *testing.T) {
 	waitGone("peer-run-view-run_a")
 	quiet()
 
-	// Meet: transcript of a stored call, then speaking in a live one.
-	press("int-meet")
+	// Meet: lives on Conversations -> Meetings live canvas.
+	press("hdr-search")
+	h.Type("Meetings")
+	h.Press("enter")
 	waitID("meet-transcript-" + qaCall)
 	shot("int_meet.png")
 	press("meet-transcript-" + qaCall)

@@ -53,10 +53,9 @@ func isolateAutomationEnv(t *testing.T) string {
 func autoTestClickID(t *testing.T, h *utility.Harness, id string) {
 	t.Helper()
 	h.WaitFor(func() bool { return len(h.Find(utility.Query{ID: id})) > 0 }, 8*time.Second)
-	el := h.Get(utility.Query{ID: id})
-	el.ScrollIntoView(style.Center)
-	h.Advance(60 * time.Millisecond)
-	h.Click(el)
+	h.Act(func() { h.Get(utility.Query{ID: id}).ScrollIntoView(style.Center) })
+	h.Advance(100 * time.Millisecond)
+	h.Click(h.Get(utility.Query{ID: id}))
 	h.Advance(80 * time.Millisecond)
 }
 

@@ -439,7 +439,7 @@ var intgPeerInviteDialog = component.New(func(c *state.Ctx, p intgPeerInviteProp
 			if p.OnNavigate != nil {
 				setURLBtn = kit.SecondaryBtn("peer-invite-puburl", "Set public URL", style.ToneAuto, func() {
 					p.OnClose()
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "server", Target: "server.public_url"})
+					p.OnNavigate(nav.ResolveConfigRoute("server.public_url", "server"))
 				})
 			}
 			body = append(body, kit.Hairline(t, 1), kit.ListRow(t, "Public URL", "Not set", "Set server.public_url so remote peers can reach this host.", setURLBtn))

@@ -137,7 +137,9 @@ var ProfileDialog = component.New(func(c *state.Ctx, p ProfileDialogProps) eleme
 			})
 			if err == nil {
 				load(bg, p.Name, false)
-				p.OnReload()
+				if p.OnReload != nil {
+					p.OnReload()
+				}
 			}
 		}()
 	}
@@ -189,7 +191,9 @@ var ProfileDialog = component.New(func(c *state.Ctx, p ProfileDialogProps) eleme
 			} else {
 				load(bg, p.Name, false)
 			}
-			p.OnReload()
+			if p.OnReload != nil {
+				p.OnReload()
+			}
 		}()
 	}
 
@@ -221,7 +225,9 @@ var ProfileDialog = component.New(func(c *state.Ctx, p ProfileDialogProps) eleme
 				setConfirm("delete")
 				return
 			}
-			p.OnReload()
+			if p.OnReload != nil {
+				p.OnReload()
+			}
 			if resp.GetFailure() != "" {
 				return
 			}
@@ -229,7 +235,9 @@ var ProfileDialog = component.New(func(c *state.Ctx, p ProfileDialogProps) eleme
 				if err := p.Runtime.SwitchProfile(bg, p.DefaultName); err != nil {
 					notice(rt.DescribeError(err).Message)
 				}
-				p.OnReload()
+				if p.OnReload != nil {
+					p.OnReload()
+				}
 			}
 			if len(resp.GetFailed()) > 0 {
 				notice(strings.Join(resp.GetFailed(), " "))

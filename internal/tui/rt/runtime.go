@@ -12,6 +12,7 @@ import (
 	"time"
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
+	configv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1"
 	agentv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/agent/v1"
 	browserv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/browser/v1"
 	mcpv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/mcp/v1"
@@ -20,6 +21,7 @@ import (
 	profilev1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/profile/v1"
 	providerv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/provider/v1"
 	remotev1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/remote/v1"
+	runnerv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/runner/v1"
 	sessionsv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/sessions/v1"
 	setupv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/setup/v1"
 	slashv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/slash/v1"
@@ -27,6 +29,7 @@ import (
 	updatev1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/update/v1"
 	"github.com/lotekrelay/matrix/state"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/web"
 )
 
@@ -50,15 +53,20 @@ type ShellSnapshot struct {
 	PrimaryModel    string
 	Sessions        []*sessionsv1.Session
 	SessionsMore    bool
-	SlashCommands []*slashv1.Command
-	SavedServer   string
+	SlashCommands   []*slashv1.Command
+	ConfigSections  []*configv1.Section
+	ConfigSettings  []*configv1.Setting
+	SavedServer     string
 	ReachFell     string // non-empty when saved remote server fell back locally
 	ReachAnswers  bool   // true when previously unreachable saved remote server is reachable again
 	Notice        string
 
-	Live    []*agentv1.LiveSession   // sessions the server is running now
-	Roster  []*agentv1.RosterSession // sessions with subagents or background commands still running
-	Changes map[string]uint64        // change signals received per topic ("cron", "skills", ...), "" after a reconnect
+	Live             []*agentv1.LiveSession   // sessions the server is running now
+	Roster           []*agentv1.RosterSession // sessions with subagents or background commands still running
+	RunningProcesses int                      // running background processes outside or inside sessions
+	RunningJobs      int                      // active runner jobs (downloads, batches, compressions)
+	DegradedServices int                      // background services in error/degraded state
+	Changes          map[string]uint64        // change signals received per topic ("cron", "skills", ...), "" after a reconnect
 }
 
 // SessionSnapshot holds the live reactive state of the active conversation.
@@ -142,6 +150,7 @@ type Runtime struct {
 	SessionStore *state.Store[SessionSnapshot]
 	Prompts      *PromptBroker
 	Voice        *VoiceController
+	Keys         *keys.Service
 }
 
 // NewOffline constructs an empty Runtime (used only before Connect finishes or in pure layout tests).
@@ -158,6 +167,7 @@ func NewOffline() *Runtime {
 		SessionStore: state.NewStore(SessionSnapshot{Mine: true}),
 		Prompts:      NewPromptBroker(),
 		Voice:        NewVoiceController(),
+		Keys:         keys.New(""),
 	}
 	r.shell = r.ShellStore.Get()
 	r.session = r.SessionStore.Get()
@@ -187,6 +197,7 @@ func Connect(parent context.Context, dir, version string) (*Runtime, error) {
 		SessionStore: state.NewStore(SessionSnapshot{Mine: true}),
 		Prompts:      NewPromptBroker(),
 		Voice:        NewVoiceController(),
+		Keys:         keys.New(keys.DefaultFile(localDir)),
 	}
 	r.shell = r.ShellStore.Get()
 	r.session = r.SessionStore.Get()
@@ -246,6 +257,7 @@ func ConnectIsolated(parent context.Context, dir, version string) (*Runtime, err
 		SessionStore: state.NewStore(SessionSnapshot{Mine: true}),
 		Prompts:      NewPromptBroker(),
 		Voice:        NewVoiceController(),
+		Keys:         keys.New(keys.DefaultFile(dir)),
 	}
 	r.shell = r.ShellStore.Get()
 	r.session = r.SessionStore.Get()
@@ -383,11 +395,11 @@ func (r *Runtime) startCoreFollowers() {
 	}
 	r.presence = cli.Presence(r.ctx, nil)
 
-	// Apply the profile's saved language to this client.
+	// Follow the profile's saved language live across language.use changes, catalog updates, and reconnects.
+	langCtx, cancelLang := context.WithCancel(r.ctx)
+	r.watchers = append(r.watchers, cancelLang)
 	go func() {
-		bg, cancel := context.WithTimeout(r.ctx, 8*time.Second)
-		defer cancel()
-		_, _ = cli.PickLanguage(bg, "")
+		_ = cli.FollowLanguage(langCtx, icebath.Speaking{})
 	}()
 
 	// 1. Sessions list watcher
@@ -498,12 +510,13 @@ func (r *Runtime) startCoreFollowers() {
 	}, icebath.FollowOptions{})
 	r.watchers = append(r.watchers, chf.Stop)
 
-	// Initial async hydration: sessions + slash commands + primary provider/model + voice/wake auto-detect
+	// Initial async hydration: sessions + slash commands + primary provider/model + voice/wake + config index
 	go func() {
 		r.RefreshSessions()
 		r.RefreshSlashCommands()
 		r.RefreshProviders()
 		r.RefreshVoice()
+		r.RefreshConfigIndex()
 	}()
 }
 
@@ -578,6 +591,8 @@ func (r *Runtime) publishShellLocked() {
 	cp := r.shell
 	cp.Sessions = append([]*sessionsv1.Session(nil), r.shell.Sessions...)
 	cp.SlashCommands = append([]*slashv1.Command(nil), r.shell.SlashCommands...)
+	cp.ConfigSections = append([]*configv1.Section(nil), r.shell.ConfigSections...)
+	cp.ConfigSettings = append([]*configv1.Setting(nil), r.shell.ConfigSettings...)
 	cp.Live = append([]*agentv1.LiveSession(nil), r.shell.Live...)
 	cp.Roster = append([]*agentv1.RosterSession(nil), r.shell.Roster...)
 	if r.shell.Changes != nil {
@@ -749,6 +764,7 @@ func (r *Runtime) SwitchProfile(ctx context.Context, name string) error {
 		r.RefreshSlashCommands()
 		r.RefreshProviders()
 		r.RefreshVoice()
+		r.RefreshConfigIndex()
 	}()
 	return nil
 }
@@ -831,6 +847,25 @@ func (r *Runtime) RefreshSlashCommands() {
 	r.mu.Unlock()
 }
 
+// RefreshConfigIndex loads the bare ConfigService catalog for 0ms Command Palette search and dynamic routing.
+func (r *Runtime) RefreshConfigIndex() {
+	svcs := r.Services()
+	if svcs == nil || svcs.Config == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+	resp, err := svcs.Config.List(ctx, &configv1.ListRequest{Bare: true})
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	r.shell.ConfigSections = resp.GetSections()
+	r.shell.ConfigSettings = resp.GetSettings()
+	r.publishShellLocked()
+	r.mu.Unlock()
+}
+
 // RefreshProviders hydrates the active profile's primary provider and model for the composer status.
 func (r *Runtime) RefreshProviders() {
 	svcs := r.Services()
@@ -868,12 +903,58 @@ func (r *Runtime) RefreshRoster() {
 
 	for {
 		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
-		resp, err := svcs.Agent.Roster(ctx, &agentv1.RosterRequest{})
+		var wg sync.WaitGroup
+		var resp *agentv1.RosterResponse
+		var err error
+		var procRunning, jobRunning, svcDegraded int
+
+		wg.Go(func() { resp, err = svcs.Agent.Roster(ctx, &agentv1.RosterRequest{}) })
+		if svcs.Processes != nil {
+			wg.Go(func() {
+				if pr, perr := svcs.Processes.List(ctx, &terminalv1.ListRequest{}); perr == nil {
+					for _, p := range pr.GetProcesses() {
+						if strings.EqualFold(p.GetStatus(), "running") {
+							procRunning++
+						}
+					}
+				}
+			})
+		}
+		if svcs.Runner != nil {
+			wg.Go(func() {
+				if jr, jerr := svcs.Runner.Jobs(ctx, &runnerv1.JobsRequest{}); jerr == nil {
+					for _, j := range jr.GetJobs() {
+						st := strings.ToLower(strings.TrimSpace(j.GetState()))
+						if st == "running" || st == "queued" || st == "starting" {
+							jobRunning++
+						}
+					}
+				}
+			})
+			wg.Go(func() {
+				if sr, serr := svcs.Runner.Services(ctx, &runnerv1.ServicesRequest{}); serr == nil {
+					for _, s := range sr.GetServices() {
+						hl := strings.ToLower(strings.TrimSpace(s.GetHealth()))
+						if hl == "failed" || hl == "unwell" || strings.TrimSpace(s.GetUnwell()) != "" {
+							svcDegraded++
+						}
+					}
+				}
+			})
+		}
+		wg.Wait()
 		cancel()
 
 		r.mu.Lock()
+		changed := r.shell.RunningProcesses != procRunning || r.shell.RunningJobs != jobRunning || r.shell.DegradedServices != svcDegraded
+		r.shell.RunningProcesses = procRunning
+		r.shell.RunningJobs = jobRunning
+		r.shell.DegradedServices = svcDegraded
 		if err == nil && len(resp.GetSessions())+len(r.shell.Roster) > 0 {
 			r.shell.Roster = resp.GetSessions()
+			changed = true
+		}
+		if changed {
 			r.publishShellLocked()
 		}
 		if !r.rosterAgain || r.ctx.Err() != nil {
@@ -909,6 +990,9 @@ func (r *Runtime) listChanged(ch *agentv1.Change) {
 	}
 	if topic == "" || topic == "readiness" {
 		go r.RefreshProviders()
+	}
+	if topic == "" || topic == "config" || topic == "extensions" || topic == "skills" {
+		go r.RefreshConfigIndex()
 	}
 }
 

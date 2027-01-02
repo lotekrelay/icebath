@@ -521,7 +521,7 @@ var roomManageDialog = component.New(func(c *state.Ctx, p roomManageProps) eleme
 			var act element.Node
 			if p.OnNavigate != nil {
 				act = kit.SecondaryBtn("room-share-peers", "Open peers", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewIntegrations, Section: "peers", Target: "peers"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "peers", "peers", ""))
 				})
 			}
 			body = append(body, kit.EmptyState(t, "No peers configured", "Add a peer server to share this room with its users.", act))

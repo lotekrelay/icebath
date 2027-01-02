@@ -25,18 +25,21 @@ import (
 )
 
 type setupSnapshot struct {
-	Rev      uint64
-	Loaded   bool
-	Plan     *setupv1.PlanResponse
-	Blanks   []*setupv1.Blanked
-	ShowPrev bool
-	BusyStep string
-	Err      string
+	Rev         uint64
+	Loaded      bool
+	Plan        *setupv1.PlanResponse
+	Blanks      []*setupv1.Blanked
+	ShowPrev    bool
+	PreviewBusy bool
+	BusyStep    string
+	Err         string
 }
 
 // SetupPanelProps configures the guided first-run setup panel backed by SetupService.
 type SetupPanelProps struct {
 	Runtime    *rt.Runtime
+	Compact    bool
+	Embedded   bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -72,6 +75,7 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 	muRef := state.UseRef(c, &sync.Mutex{})
 	snap := state.Use(c, storeRef.Current)
 	confirmAction, setConfirmAction := state.UseState(c, "")
+	pendingPreset, setPendingPreset := state.UseState(c, "")
 
 	update := func(fn func(*setupSnapshot)) {
 		muRef.Current.Lock()
@@ -201,7 +205,17 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 	}
 
 	loadMinimalPreview := func() {
-		if svcs == nil || svcs.Setup == nil || !claimStep("blank") {
+		if svcs == nil || svcs.Setup == nil {
+			return
+		}
+		claimed := false
+		update(func(s *setupSnapshot) {
+			if !s.PreviewBusy {
+				s.PreviewBusy = true
+				claimed = true
+			}
+		})
+		if !claimed {
 			return
 		}
 		go func() {
@@ -209,7 +223,7 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 			defer cancel()
 			resp, err := svcs.Setup.PreviewBlank(bg, &setupv1.PreviewBlankRequest{})
 			update(func(s *setupSnapshot) {
-				s.BusyStep = ""
+				s.PreviewBusy = false
 				if err != nil {
 					s.Err = rt.DescribeError(err).Message
 				} else {
@@ -230,8 +244,11 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 		)
 	}
 
-	nodes := []element.Node{
-		kit.SectionHead(t, "Setup", "Configure this profile step by step", headerActions...),
+	var nodes []element.Node
+	if !p.Compact && !p.Embedded {
+		nodes = append(nodes, kit.SectionHead(t, "Setup", "Configure this profile step by step", headerActions...))
+	} else if len(headerActions) > 0 {
+		nodes = append(nodes, component.Row(component.Props{Width: style.Full, JustifyContent: style.End, Gap: 1, FlexShrink: style.Off}, headerActions...))
 	}
 
 	if snap.Err != "" {
@@ -258,17 +275,11 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 			}
 		}
 
-		selectLevel := func(next string) {
-			if next == "" || next == curMode {
-				if next == "blank" && !snap.ShowPrev {
-					loadMinimalPreview()
-				}
-				return
-			}
+		applyPreset := func(next string) {
 			if started && !snap.Plan.GetFinished() {
-				runMark("way", next, setupv1.MarkAction_MARK_ACTION_WAY, "Setup level updated")
+				runMark("way", next, setupv1.MarkAction_MARK_ACTION_WAY, "Setup preset updated")
 			} else {
-				setPlan("start", "Setup level updated", func(bg context.Context) (*setupv1.PlanResponse, error) {
+				setPlan("start", "Setup preset updated", func(bg context.Context) (*setupv1.PlanResponse, error) {
 					return svcs.Setup.Start(bg, &setupv1.StartRequest{Way: next, Rerun: snap.Plan.GetFinished(), RequestId: rand.Text()})
 				})
 			}
@@ -277,6 +288,21 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 			} else if snap.ShowPrev {
 				update(func(s *setupSnapshot) { s.ShowPrev = false })
 			}
+		}
+
+		selectLevel := func(next string) {
+			if next == "" || next == curMode {
+				if next == "blank" && !snap.ShowPrev {
+					loadMinimalPreview()
+				}
+				return
+			}
+			if started || next == "blank" {
+				setPendingPreset(next)
+				setConfirmAction("preset")
+				return
+			}
+			applyPreset(next)
 		}
 
 		var metaParts []string
@@ -367,9 +393,33 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 		}
 
 		nodes = append(nodes, kit.GroupCard(t, "", "", nil,
-			kit.SettingRow(t, "Configuration level", "", modeAbout, kit.SegmentedBar("setup-mode", modeOpts, curMode, selectLevel), false),
+			kit.SettingRow(t, "Setup preset", "", modeAbout, kit.SegmentedBar("setup-mode", modeOpts, curMode, selectLevel), false),
 			kit.ListRow(t, "Progress", strings.Join(metaParts, " · "), runDesc, runActs...),
 		))
+		if confirmAction == "preset" && pendingPreset != "" {
+			nextPreset := pendingPreset
+			presetTitle := nextPreset
+			for _, o := range modeOpts {
+				if o.Value == nextPreset {
+					presetTitle = o.Label
+					break
+				}
+			}
+			nodes = append(nodes, kit.ConfirmDialog(t, kit.ConfirmDialogProps{
+				ID:           "setup-preset-confirm",
+				Title:        "Switch setup preset to " + presetTitle + "?",
+				Message:      "Updates the checklist for profile " + shellSnap.Profile + " without deleting existing credentials.",
+				ConfirmLabel: "Switch preset",
+				CancelLabel:  "Cancel",
+				ConfirmTone:  style.Primary,
+				OnCancel:     func() { setConfirmAction(""); setPendingPreset("") },
+				OnConfirm: func() {
+					setConfirmAction("")
+					setPendingPreset("")
+					applyPreset(nextPreset)
+				},
+			}))
+		}
 	}
 
 	willTurnOff := 0
@@ -508,14 +558,10 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 
 	routeForStep := func(step *setupv1.Step) (nav.Route, bool) {
 		if key := strings.TrimSpace(step.GetSetting()); key != "" {
-			return nav.Route{View: nav.ViewSettings, Section: "config", Target: key}, true
+			return nav.ResolveConfigRoute(key, step.GetArea()), true
 		}
 		if area := strings.TrimSpace(step.GetArea()); area != "" {
-			r := nav.ResolveOpenView(area, "")
-			if r.View == nav.ViewSettings && r.Section == "config" && !strings.EqualFold(area, "settings") {
-				return nav.Route{View: nav.ViewSettings, Section: area, Target: area}, true
-			}
-			return r, true
+			return nav.ResolveOpenView(area, ""), true
 		}
 		if sl := strings.TrimSpace(strings.TrimPrefix(step.GetSlash(), "/")); sl != "" {
 			head := strings.Fields(sl)[0]
@@ -547,7 +593,7 @@ var SetupPanel = component.New(func(c *state.Ctx, p SetupPanelProps) element.Nod
 		var right []element.Node
 		if dest, ok := routeForStep(step); ok && p.OnNavigate != nil {
 			id := step.GetId()
-			right = append(right, kit.SecondaryBtn("setup-open-"+id, "Configure", style.ToneAuto, func() {
+			right = append(right, kit.SecondaryBtn("setup-open-"+id, "Configure →", style.ToneAuto, func() {
 				if svcs != nil && svcs.Setup != nil {
 					go func() {
 						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 5*time.Second)

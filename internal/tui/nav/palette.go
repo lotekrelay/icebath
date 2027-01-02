@@ -2,10 +2,14 @@ package nav
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
+	configv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1"
+	slashv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/slash/v1"
 	"github.com/lotekrelay/matrix/app"
 	"github.com/lotekrelay/matrix/component"
 	"github.com/lotekrelay/matrix/element"
@@ -13,17 +17,20 @@ import (
 	"github.com/lotekrelay/matrix/state"
 	"github.com/lotekrelay/matrix/style"
 
-	slashv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/slash/v1"
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 )
 
-// PaletteProps configures the universal Ctrl+K CommandPalette.
+// PaletteProps configures the universal Palette-first browser and fuzzy command search.
 type PaletteProps struct {
 	Open           state.Prop[bool]
 	InitialQuery   string
 	CurrentRoute   Route
+	ReturnLabel    string // Non-empty when nav.Stack can pop back to a warm caller
+	OnReturn       func()
 	Shell          rt.ShellSnapshot
 	BaseCmds       []component.Command
+	OnFindConfig   func(ctx context.Context, query string) ([]*configv1.Hit, error)
 	OnRoute        func(Route)
 	OnSession      func(sessionID string)
 	OnSlashRun     func(line string)
@@ -38,8 +45,8 @@ type paletteCmd struct {
 	Shortcut    string
 	Badge       string // Compact right-side category pill shown in flat search mode
 	Group       string
-	Scope       string // "views", "sessions", "actions", "commands", "skills"
-	Priority    int    // Tie-breaker weight (workspaces > views/actions > sessions > commands > skills)
+	Scope       string // "settings", "sessions", "actions", "commands", "skills"
+	Priority    int
 	Uses        int64
 	Bundled     bool
 	TopBrowse   bool // Shown on empty "All" browse screen
@@ -54,8 +61,8 @@ type paletteScope struct {
 
 var paletteScopes = []paletteScope{
 	{ID: "all", Label: "All"},
-	{ID: "views", Label: "Views"},
 	{ID: "sessions", Label: "Sessions"},
+	{ID: "settings", Label: "Settings"},
 	{ID: "actions", Label: "Actions"},
 	{ID: "commands", Label: "/Commands"},
 	{ID: "skills", Label: "Skills"},
@@ -68,15 +75,14 @@ type paletteRow struct {
 	cmdIdx    int // index into filtered, or -1 for headers/dividers
 }
 
-// CommandPalette merges workspaces, canonical views, all live sessions, global actions,
-// and deduplicated server slash/skill commands into a top-anchored, fixed-height modal
-// whose dimensions never jump while scrolling or filtering.
+// CommandPalette merges Canvases, Settings categories & 37 leaves, live ConfigService keys,
+// non-archived sessions, app actions, and deduplicated /commands & skills into a top-anchored,
+// strictly fixed-height overlay whose dimensions never jump while scrolling or filtering.
 var CommandPalette = component.New(func(c *state.Ctx, p PaletteProps) element.Node {
 	open := state.UseBinding(c, p.Open)
 	if !open.Get() {
 		return nil
 	}
-	// Mount body only while open so search/scroll state resets atomically with zero stale flash.
 	return commandPaletteBody(paletteBodyArgs{Props: p, Open: open})
 })
 
@@ -89,12 +95,40 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 	p := args.Props
 	t := state.Use(c, app.Theme)
 	vp := state.Use(c, app.Viewport)
+	km := component.UseKeyMap(c)
 
 	query, setQuery := state.UseState(c, p.InitialQuery)
 	scope, setScope := state.UseState(c, "all")
 	activeIdx, setActiveIdx := state.UseState(c, 0)
 	rowScroll, setRowScroll := state.UseState(c, 0)
+	remoteHits, setRemoteHits := state.UseState(c, []*configv1.Hit(nil))
 	searchRef := state.UseRef[*element.Host](c, nil)
+
+	qTrim := strings.TrimSpace(query)
+
+	// Debounced ConfigService.Find enrichment when typing >= 2 chars so server-side descriptions/help/vars match too.
+	state.UseEffect(c, func() state.Cleanup {
+		if p.OnFindConfig == nil || len(qTrim) < 2 || strings.HasPrefix(qTrim, "/") {
+			setRemoteHits(nil)
+			return nil
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		timer := time.AfterFunc(120*time.Millisecond, func() {
+			if ctx.Err() != nil {
+				return
+			}
+			reqCtx, reqCancel := context.WithTimeout(ctx, 2*time.Second)
+			defer reqCancel()
+			hits, err := p.OnFindConfig(reqCtx, qTrim)
+			if err == nil && ctx.Err() == nil {
+				setRemoteHits(hits)
+			}
+		})
+		return func() {
+			timer.Stop()
+			cancel()
+		}
+	}, state.On(qTrim))
 
 	closePalette := func() {
 		args.Open.Set(false)
@@ -103,9 +137,9 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}
 	}
 
-	// Build slash-command keyword index for deduplicating OPEN_VIEW slash commands with canonical views.
-	viewSlashKW := make(map[string][]string)
-	viewSlashSeen := make(map[string]bool)
+	// Build slash-command keyword index so canonical OPEN_VIEW slash commands fold into leaf/sub-view keywords without duplicates.
+	routeSlashKW := make(map[string][]string)
+	routeSlashSeen := make(map[string]bool)
 	for _, cmd := range p.Shell.SlashCommands {
 		if cmd == nil || cmd.GetSkill() || cmd.GetBundle() {
 			continue
@@ -115,19 +149,19 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			continue
 		}
 		r := ResolveOpenView(ua.GetTarget(), ua.GetArgument())
-		if r.View == ViewChat {
+		if r.IsPrimaryChat() {
 			continue
 		}
-		key := string(r.View) + ":" + r.Section
+		key := string(r.EffectiveView()) + ":" + string(r.Category) + ":" + r.EffectiveLeaf()
 		name := strings.TrimSpace(cmd.GetName())
 		if name != "" {
-			viewSlashKW[key] = append(viewSlashKW[key], name, "/"+name)
+			routeSlashKW[key] = append(routeSlashKW[key], name, "/"+name)
 			for _, a := range cmd.GetAliases() {
 				if al := strings.TrimSpace(a); al != "" {
-					viewSlashKW[key] = append(viewSlashKW[key], al, "/"+al)
+					routeSlashKW[key] = append(routeSlashKW[key], al, "/"+al)
 				}
 			}
-			viewSlashSeen[name] = true
+			routeSlashSeen[name] = true
 		}
 	}
 
@@ -136,70 +170,108 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 	skillCount := 0
 	sessCount := 0
 
-	// 0. Back to chat when outside Chat (high priority, top browse).
-	if p.CurrentRoute.View != "" && p.CurrentRoute.View != ViewChat {
+	// 0. Optional "<- Return" entry at very top when nav.Stack can pop back (or outside Chat).
+	if p.ReturnLabel != "" && p.OnReturn != nil {
 		all = append(all, paletteCmd{
-			ID:          "go-back-chat",
-			Label:       "Back to chat",
-			Description: "Return to active conversation",
-			Shortcut:    "Alt+1",
-			Badge:       "Chat",
-			Group:       "Workspaces",
-			Scope:       "views",
-			Priority:    36,
+			ID:          "nav-return",
+			Label:       "← Return to " + p.ReturnLabel,
+			Description: "Resume previous canvas",
+			Shortcut:    keys.Format(km.First(keys.CmdBack, "esc")),
+			Badge:       "Back",
+			Group:       "Navigation",
+			Scope:       "actions",
+			Priority:    42,
 			TopBrowse:   true,
-			Keywords:    []string{"chat", "home", "back", "conversation"},
+			Keywords:    []string{"back", "return", "previous", strings.ToLower(p.ReturnLabel)},
+			Run: func() {
+				closePalette()
+				p.OnReturn()
+			},
+		})
+	} else if !p.CurrentRoute.IsPrimaryChat() {
+		all = append(all, paletteCmd{
+			ID:          "nav-return-chat",
+			Label:       "← Return to Chat",
+			Description: "Return to active conversation",
+			Badge:       "Conversations",
+			Group:       "Navigation",
+			Scope:       "actions",
+			Priority:    40,
+			TopBrowse:   true,
+			Keywords:    []string{"chat", "home", "back", "return", "conversation"},
 			Run: func() {
 				closePalette()
 				if p.OnRoute != nil {
-					p.OnRoute(Route{View: ViewChat})
+					p.OnRoute(CanvasRoute(ViewConversations, "chat", "", "", ""))
 				}
 			},
 		})
 	}
 
-	// 1. The 7 top-level Workspaces (always shown cleanly on empty "All" browse).
-	for _, ws := range Workspaces {
-		w := ws
-		if w.ID == WorkspaceChat && p.CurrentRoute.View != "" && p.CurrentRoute.View != ViewChat {
-			continue // Already offered as "Back to chat" above.
-		}
+	// 1. CANVASES (all 4 shown immediately at top of empty "All" browse).
+	for _, cv := range Canvases {
+		cSpec := cv
 		all = append(all, paletteCmd{
-			ID:          "ws-" + string(w.ID),
-			Label:       w.Label,
-			Description: w.Description,
-			Shortcut:    w.Shortcut,
-			Badge:       "Workspace",
-			Group:       "Workspaces",
-			Scope:       "views",
+			ID:          "canvas-" + string(cSpec.View),
+			Label:       cSpec.Title,
+			Description: cSpec.Description,
+			Badge:       "Canvas",
+			Group:       "Canvases",
+			Scope:       "actions",
 			Priority:    32,
 			TopBrowse:   true,
-			Keywords:    []string{strings.ToLower(w.Label), "workspace"},
+			Keywords:    append([]string{strings.ToLower(cSpec.Title), "canvas"}, cSpec.Keywords...),
 			Run: func() {
 				closePalette()
 				if p.OnRoute != nil {
-					p.OnRoute(w.DefaultRoute)
+					p.OnRoute(CanvasRoute(cSpec.View, cSpec.DefaultLeaf, "", "", ""))
 				}
 			},
 		})
 	}
 
-	// 2. All canonical sub-views (browsable under Views, immediately searchable in All).
+	// 2. SETTINGS CATEGORIES (all 6 one-word categories shown immediately below CANVASES on empty "All" browse).
+	for _, cat := range SettingsCategories {
+		catSpec := cat
+		all = append(all, paletteCmd{
+			ID:          "settings-cat-" + string(catSpec.ID),
+			Label:       catSpec.Title,
+			Description: catSpec.Description,
+			Badge:       "Settings",
+			Group:       "Settings",
+			Scope:       "settings",
+			Priority:    30,
+			TopBrowse:   true,
+			Keywords:    append([]string{strings.ToLower(catSpec.Title), "settings"}, catSpec.Keywords...),
+			Run: func() {
+				closePalette()
+				if p.OnRoute != nil {
+					p.OnRoute(SettingsRoute(catSpec.ID, catSpec.DefaultLeaf, "", ""))
+				}
+			},
+		})
+	}
+
+	// 3. All canonical Canvas sub-views & 37 one-word Settings leaves (browsable in their scope, searchable everywhere).
 	for _, entry := range PaletteEntries {
 		e := entry
 		kw := append([]string(nil), e.Keywords...)
-		vKey := string(e.Route.View) + ":" + e.Route.Section
-		if extra := viewSlashKW[vKey]; len(extra) > 0 {
+		rKey := string(e.Route.EffectiveView()) + ":" + string(e.Route.Category) + ":" + e.Route.EffectiveLeaf()
+		if extra := routeSlashKW[rKey]; len(extra) > 0 {
 			kw = append(kw, extra...)
+		}
+		badge := e.Group
+		if e.Scope == "settings" {
+			badge = "Settings / " + e.Group
 		}
 		all = append(all, paletteCmd{
 			ID:          e.ID,
 			Label:       e.Title,
 			Description: e.Description,
-			Badge:       e.Group,
+			Badge:       badge,
 			Group:       e.Group,
-			Scope:       "views",
-			Priority:    24,
+			Scope:       e.Scope,
+			Priority:    36,
 			TopBrowse:   false,
 			Keywords:    kw,
 			Run: func() {
@@ -211,7 +283,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		})
 	}
 
-	// 3. ALL live non-archived sessions (searchable beyond 12; top 6 shown on empty "All").
+	// 4. Live non-archived Sessions (top 5 shown on empty "All" browse; all searchable).
 	for _, s := range p.Shell.Sessions {
 		if s == nil || s.GetArchived() {
 			continue
@@ -221,7 +293,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			title = strings.TrimSpace(s.GetId())
 		}
 		if title == "" {
-			title = "Untitled session"
+			title = "Untitled conversation"
 		}
 		sid := s.GetId()
 		desc := strings.TrimSpace(s.GetDirectory())
@@ -239,8 +311,8 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			Badge:       "Session",
 			Group:       "Recent sessions",
 			Scope:       "sessions",
-			Priority:    18,
-			TopBrowse:   sessCount <= 6,
+			Priority:    20,
+			TopBrowse:   sessCount <= 5,
 			Keywords:    []string{sid, desc},
 			Run: func() {
 				closePalette()
@@ -251,19 +323,28 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		})
 	}
 
-	// 4. Global app actions (excluding palette self-trigger, Esc back handler, and duplicate Alt+1..7 workspace triggers).
+	// 5. Global & session app actions (shortcuts derived live from KeyBindings; zero hardcoded keystrings).
+	quickActionIDs := map[string]bool{
+		keys.CmdNewChat:       true,
+		keys.CmdSessions:      true,
+		keys.CmdModels:        true,
+		keys.CmdTheme:         true,
+		keys.CmdEmergencyStop: true,
+		"shell-command":       true,
+	}
 	for _, k := range p.BaseCmds {
-		if k.ID == "search" || k.ID == "back" || strings.HasPrefix(k.ID, "ws-") || k.Disabled {
+		if k.ID == keys.CmdPalette || k.ID == keys.CmdBack || k.Disabled {
 			continue
 		}
 		cmd := k
 		sc := ""
-		if len(cmd.Keys) > 0 {
-			sc = formatPaletteShortcut(cmd.Keys[0])
+		if resolved := km.First(cmd.ID, cmd.Keys...); resolved != "" {
+			sc = keys.Format(resolved)
 		}
 		grp := cmp.Or(cmd.Group, "Actions")
-		if grp == "Session" {
-			grp = "Current session"
+		topBrowse := quickActionIDs[cmd.ID]
+		if topBrowse {
+			grp = "Quick actions"
 		}
 		all = append(all, paletteCmd{
 			ID:          cmd.ID,
@@ -273,8 +354,8 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			Badge:       "Action",
 			Group:       grp,
 			Scope:       "actions",
-			Priority:    22,
-			TopBrowse:   sc != "",
+			Priority:    24,
+			TopBrowse:   topBrowse,
 			Keywords:    cmd.Keywords,
 			Run: func() {
 				closePalette()
@@ -285,7 +366,55 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		})
 	}
 
-	// 5. Server slash commands split cleanly into built-in /Commands vs Skills (deduplicating canonical OPEN_VIEW commands).
+	// 6. Live ConfigService settings (0ms local index + debounced Find enrichment; search mode only).
+	if qTrim != "" {
+		seenCfg := make(map[string]bool)
+		addCfg := func(cfgKey, section, title, desc string, prio int) {
+			ck := strings.TrimSpace(cfgKey)
+			if ck == "" || seenCfg[ck] {
+				return
+			}
+			seenCfg[ck] = true
+			dest := ResolveConfigRoute(ck, section)
+			lbl := strings.TrimSpace(title)
+			if lbl == "" {
+				lbl = ck
+			}
+			badge := CategoryTitle(dest.Category) + " / " + LeafTitle(ViewSettings, dest.Category, dest.Leaf)
+			all = append(all, paletteCmd{
+				ID:          "cfg:" + ck,
+				Label:       lbl,
+				Description: cmp.Or(strings.TrimSpace(desc), ck),
+				Badge:       badge,
+				Group:       "Config",
+				Scope:       "settings",
+				Priority:    prio,
+				TopBrowse:   false,
+				Keywords:    []string{ck, section, badge},
+				Run: func() {
+					closePalette()
+					if p.OnRoute != nil {
+						p.OnRoute(dest)
+					}
+				},
+			})
+		}
+		for _, h := range remoteHits {
+			if h == nil || h.GetKey() == "" {
+				continue
+			}
+			prio := 22 - int(h.GetRank())*2
+			addCfg(h.GetKey(), h.GetSection(), h.GetTitle(), h.GetDescription(), prio)
+		}
+		for _, st := range p.Shell.ConfigSettings {
+			if st == nil || st.GetInternal() || st.GetCoveredBy() != "" || st.GetEntryOf() != "" {
+				continue
+			}
+			addCfg(st.GetKey(), cmp.Or(st.GetPlace(), st.GetSection()), st.GetTitle(), st.GetDescription(), 14)
+		}
+	}
+
+	// 7. Server slash commands split into /Commands vs Skills (deduplicating canonical OPEN_VIEW commands).
 	for _, cmd := range p.Shell.SlashCommands {
 		if cmd == nil {
 			continue
@@ -295,8 +424,8 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			continue
 		}
 		isSkill := cmd.GetSkill() || cmd.GetBundle()
-		if !isSkill && viewSlashSeen[rawName] && !cmd.GetArgumentRequired() {
-			continue // Already merged as keyword on the canonical view entry.
+		if !isSkill && routeSlashSeen[rawName] && !cmd.GetArgumentRequired() {
+			continue
 		}
 		name := "/" + rawName
 		help := strings.TrimSpace(cmd.GetHelp())
@@ -348,10 +477,8 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		})
 	}
 
-	qTrim := strings.TrimSpace(query)
 	isSlashQuery := strings.HasPrefix(qTrim, "/")
 
-	// Build scoped slice and live per-scope match counts so tabs always tell you where results are.
 	filterForScope := func(targetScope string) []paletteCmd {
 		var scoped []paletteCmd
 		for _, item := range all {
@@ -361,7 +488,6 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 						continue
 					}
 				} else {
-					// Avoid flooding "All" with hundreds of unused bundled skills on 1–2 chars.
 					if item.Scope == "skills" && item.Bundled && item.Uses == 0 && !isSlashQuery && len(qTrim) < 3 {
 						continue
 					}
@@ -398,12 +524,10 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}
 	}
 
-	// Fixed viewport-aware list height in terminal rows: NEVER changes on scroll or filter!
-	listRows := min(max(vp.H-13, 7), 15)
+	// Strictly fixed viewport-aware height: shows all 4 Canvases + 6 Settings above the fold on 144x44
+	// and fits cleanly inside 80x24 without overflowing the footer or jumping across filter/scroll/scope changes.
+	listRows := min(max(vp.H-15, 5), 16)
 
-	// Build the exact renderable row sequence:
-	// - When browsing (qTrim == ""): grouped with clean section headings (no vertical-jumping dividers).
-	// - When searching (qTrim != ""): pure flat relevance-ranked rows (zero alternating header explosion!).
 	var rows []paletteRow
 	itemToRow := make([]int, len(filtered))
 	if qTrim == "" {
@@ -427,22 +551,13 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}
 	}
 
-	// Clamp activeIdx and rowScroll cleanly.
 	maxRowStart := max(0, len(rows)-listRows)
 	if len(filtered) == 0 {
 		activeIdx = 0
 		rowScroll = 0
 	} else {
-		if activeIdx >= len(filtered) {
-			activeIdx = len(filtered) - 1
-		} else if activeIdx < 0 {
-			activeIdx = 0
-		}
-		if rowScroll > maxRowStart {
-			rowScroll = maxRowStart
-		} else if rowScroll < 0 {
-			rowScroll = 0
-		}
+		activeIdx = max(0, min(len(filtered)-1, activeIdx))
+		rowScroll = max(0, min(maxRowStart, rowScroll))
 	}
 
 	ensureVisible := func(idx int) int {
@@ -451,7 +566,6 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}
 		r := itemToRow[idx]
 		nextStart := rowScroll
-		// Include the heading immediately above the first item in a group when scrolling up.
 		topTarget := r
 		if r > 0 && rows[r-1].isHeader {
 			topTarget = r - 1
@@ -479,7 +593,6 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}
 		nextStart := max(0, min(maxRowStart, rowScroll+delta))
 		setRowScroll(nextStart)
-		// Keep active item inside the visible row window.
 		if len(filtered) > 0 {
 			curRow := itemToRow[activeIdx]
 			if curRow < nextStart || curRow >= nextStart+listRows {
@@ -523,7 +636,6 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}
 	}
 
-	// Container-level key handler: clicking tabs, headers, padding, or scrollbar NEVER breaks keyboard nav!
 	handleKey := func(ev *event.KeyEvent) {
 		if ev == nil {
 			return
@@ -601,18 +713,27 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 	hoverBG := style.Mix(panelBG, t.Primary, 0.12)
 	palHair := style.Mix(t.Border, panelBG, 0.45)
 
-	// Scope tabs with live counts and wrapping on narrow viewports.
+	// Strictly single-row scope bar (FlexWrap: Off so height NEVER shifts on narrow viewports).
+	compactScopes := vp.W < 92
 	scopeNodes := make([]element.Node, 0, len(visibleScopes))
 	for _, sc := range visibleScopes {
 		scItem := sc
 		active := scope == scItem.ID
 		cnt := scopeCounts[scItem.ID]
 		lbl := scItem.Label
-		if qTrim != "" {
-			lbl = fmt.Sprintf("%s %d", scItem.Label, cnt)
-		} else if scItem.ID == "commands" && slashCount > 0 {
+		if compactScopes {
+			switch scItem.ID {
+			case "commands":
+				lbl = "/Cmds"
+			case "sessions":
+				lbl = "Sess"
+			}
+		}
+		if qTrim != "" && !compactScopes {
+			lbl = fmt.Sprintf("%s %d", lbl, cnt)
+		} else if !compactScopes && scItem.ID == "commands" && slashCount > 0 {
 			lbl = fmt.Sprintf("/Cmds %d", slashCount)
-		} else if scItem.ID == "skills" && skillCount > 0 {
+		} else if !compactScopes && scItem.ID == "skills" && skillCount > 0 {
 			lbl = fmt.Sprintf("Skills %d", skillCount)
 		}
 		tabFG := t.FGSecondary
@@ -639,12 +760,14 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, BG: hoverBG}},
 			},
 			OnClick: func(*event.MouseEvent) { selectScope(scItem.ID) },
-		}, component.Text(lbl, style.Style{Attrs: tabAttrs, TextWrap: style.WrapNone})))
+		}, component.Text(lbl, style.Style{Attrs: tabAttrs, TextWrap: style.WrapNone, Ornament: style.On})))
 	}
 	scopeBar := component.Row(component.Props{
 		Width:      style.Full,
+		Height:     style.Cells(1),
 		Gap:        1,
-		FlexWrap:   style.On,
+		FlexWrap:   style.Off,
+		Overflow:   style.OverflowHidden,
 		Padding:    style.Edges{Left: 1, Right: 1},
 		AlignItems: style.Center,
 		FlexShrink: style.Off,
@@ -662,21 +785,17 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 					AutoFocus: true,
 				},
 				Value: state.Bind(query, func(v string) {
+					// Leading '/' boosts /Commands and Skills non-destructively without mutating scope.
 					setQuery(v)
 					setActiveIdx(0)
 					setRowScroll(0)
-					// Typing leading '/' on a non-command tab automatically switches to /Commands.
-					if strings.HasPrefix(strings.TrimSpace(v), "/") && scope != "all" && scope != "commands" && scope != "skills" && slashCount > 0 {
-						setScope("commands")
-					}
 				}),
 			},
-			Placeholder: "Jump to a workspace, view, session, or /command...",
+			Placeholder: "Jump to a canvas, setting, session, or /command...",
 		},
 		Prefix: "⌕ ",
 	})
 
-	// Pinned Header (search input + scope tabs + divider) — never scrolls out of view!
 	headerNode := component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off},
 		searchInput,
 		scopeBar,
@@ -687,21 +806,19 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}),
 	)
 
-	// Fixed-height body rows: ALWAYS fills exactly `listRows` rows so dialog height NEVER jumps!
 	var listNodes []element.Node
 	firstShownItem, lastShownItem := 0, 0
 	if len(filtered) == 0 {
 		emptyMsg := "No matches."
 		if scope != "all" && scopeCounts["all"] > 0 {
-			emptyMsg = fmt.Sprintf("No matches in %s — press Tab or check All (%d).", scope, scopeCounts["all"])
+			emptyMsg = fmt.Sprintf("No matches in %s — press Tab or switch to All (%d).", scope, scopeCounts["all"])
 		}
 		listNodes = append(listNodes, component.Box(
 			component.Props{Width: style.Full, Padding: style.Edges{Top: 1, Left: 1, Right: 1}},
-			component.Text(emptyMsg, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+			component.Text(emptyMsg, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord, Ornament: style.On}),
 		))
 	} else {
 		rowEnd := min(len(rows), rowScroll+listRows)
-		// Avoid rendering an orphan section heading or divider on the very last visible row.
 		for rowEnd > rowScroll && (rows[rowEnd-1].isHeader || rows[rowEnd-1].isDivider) {
 			rowEnd--
 		}
@@ -727,6 +844,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 						FG:       t.FGDisabled,
 						Attrs:    style.Bold,
 						TextWrap: style.WrapNone,
+						Ornament: style.On,
 					}),
 				))
 				continue
@@ -755,6 +873,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 					FG:         t.FGSecondary,
 					TextWrap:   style.WrapTruncate,
 					FlexShrink: style.On,
+					Ornament:   style.On,
 				}))
 			}
 			if qTrim != "" && item.Badge != "" {
@@ -762,6 +881,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 					FG:         t.FGDisabled,
 					TextWrap:   style.WrapNone,
 					FlexShrink: style.Off,
+					Ornament:   style.On,
 				}))
 			}
 			if item.Shortcut != "" {
@@ -769,6 +889,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 					FG:         t.Primary,
 					TextWrap:   style.WrapNone,
 					FlexShrink: style.Off,
+					Ornament:   style.On,
 				}))
 			}
 			var rightEl element.Node
@@ -800,6 +921,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 				AlignItems:     style.Center,
 				Gap:            2,
 				FlexShrink:     style.Off,
+				Ornament:       style.On,
 				OnClick: func(*event.MouseEvent) {
 					setActiveIdx(idx)
 					if item.Run != nil {
@@ -813,13 +935,14 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 					TextWrap:   style.WrapTruncate,
 					FlexShrink: style.Off,
 					MaxWidth:   style.Pct(48),
+					Ornament:   style.On,
 				}),
 				rightEl,
 			))
 		}
 	}
 
-	// Fixed 1-cell scrollbar column ALWAYS reserved (zero width shift across filter/scroll!).
+	// Fixed 1-cell scrollbar column ALWAYS reserved; clicking snaps activeIdx inside the visible window.
 	barCells := make([]element.Node, 0, listRows)
 	scrollable := maxRowStart > 0
 	thumbH := listRows
@@ -849,14 +972,14 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			cellProps.OnClick = func(*event.MouseEvent) {
 				if listRows > 1 {
 					target := (rowPos * maxRowStart) / (listRows - 1)
-					setRowScroll(max(0, min(maxRowStart, target)))
+					scrollWindow(target - rowScroll)
 				}
 				if h := searchRef.Current; h != nil {
 					h.Focus()
 				}
 			}
 		}
-		barCells = append(barCells, component.Box(cellProps, component.Text(ch, style.Style{FG: fg, TextWrap: style.WrapNone})))
+		barCells = append(barCells, component.Box(cellProps, component.Text(ch, style.Style{FG: fg, TextWrap: style.WrapNone, Ornament: style.On})))
 	}
 
 	listViewport := component.Row(component.Props{
@@ -864,6 +987,7 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		Height:     style.Cells(listRows),
 		MinHeight:  style.Cells(listRows),
 		MaxHeight:  style.Cells(listRows),
+		Overflow:   style.OverflowHidden,
 		Gap:        0,
 		AlignItems: style.Stretch,
 		FlexShrink: style.Off,
@@ -883,16 +1007,17 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 		}, barCells...),
 	)
 
-	// Always-mounted 2-row Footer (never pops in/out at boundary, keeping palette height strictly constant!).
+	// Always-mounted 2-row Footer (shows match count + selected item detail or navigation hint).
 	footLeft := fmt.Sprintf("%d matches", len(filtered))
 	if len(filtered) > 0 && scrollable && firstShownItem > 0 {
 		footLeft = fmt.Sprintf("%d–%d of %d", firstShownItem, lastShownItem, len(filtered))
 	} else if len(filtered) == 1 {
 		footLeft = "1 match"
 	}
-	footHint := "↑↓ navigate · Enter open · Tab scope · Esc close"
-	if scope == "all" && qTrim == "" && slashCount > 0 {
-		footHint = fmt.Sprintf("Type to search %d views & %d /commands · Tab scope", len(PaletteEntries), slashCount)
+	escHint := cmp.Or(keys.Format(km.First(keys.CmdBack, "esc")), "Esc")
+	footHint := fmt.Sprintf("↑↓ move · Enter open · Tab scope · %s close", escHint)
+	if activeIdx >= 0 && activeIdx < len(filtered) && filtered[activeIdx].Description != "" && qTrim != "" {
+		footHint = filtered[activeIdx].Description
 	}
 	footerNode := component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off},
 		component.Divider(component.Props{
@@ -907,8 +1032,8 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 			Padding:        style.Edges{Left: 1, Right: 1},
 			FlexShrink:     style.Off,
 		},
-			component.Text(footLeft, style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off}),
-			component.Text(footHint, style.Style{FG: t.FGDisabled, TextWrap: style.WrapTruncate}),
+			component.Text(footLeft, style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off, Ornament: style.On}),
+			component.Text(footHint, style.Style{FG: t.FGDisabled, TextWrap: style.WrapTruncate, Ornament: style.On}),
 		),
 	)
 
@@ -950,43 +1075,17 @@ var commandPaletteBody = component.New(func(c *state.Ctx, args paletteBodyArgs) 
 	}, listViewport)
 })
 
-func formatPaletteShortcut(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	parts := strings.Split(raw, "+")
-	for i, part := range parts {
-		switch strings.ToLower(part) {
-		case "ctrl":
-			parts[i] = "Ctrl"
-		case "alt":
-			parts[i] = "Alt"
-		case "shift":
-			parts[i] = "Shift"
-		case "esc":
-			parts[i] = "Esc"
-		case "enter":
-			parts[i] = "Enter"
-		case "tab":
-			parts[i] = "Tab"
-		default:
-			if len(part) == 1 {
-				parts[i] = strings.ToUpper(part)
-			} else if len(part) > 1 {
-				parts[i] = strings.ToUpper(part[:1]) + part[1:]
-			}
-		}
-	}
-	return strings.Join(parts, "+")
-}
-
 func filterPaletteCmds(all []paletteCmd, rawQuery string) []paletteCmd {
 	q := strings.ToLower(strings.TrimSpace(rawQuery))
 	if q == "" {
 		return all
 	}
-	tokens := strings.Fields(q)
+	slashBoost := strings.HasPrefix(q, "/")
+	matchQ := q
+	if slashBoost && len(q) > 1 {
+		matchQ = strings.TrimPrefix(q, "/")
+	}
+	tokens := strings.Fields(matchQ)
 	type scored struct {
 		cmd   paletteCmd
 		score int
@@ -994,7 +1093,7 @@ func filterPaletteCmds(all []paletteCmd, rawQuery string) []paletteCmd {
 	}
 	var out []scored
 	for i, cmd := range all {
-		s := scorePaletteCmd(q, tokens, cmd)
+		s := scorePaletteCmd(matchQ, q, tokens, slashBoost, cmd)
 		if s > 0 {
 			out = append(out, scored{cmd: cmd, score: s, idx: i})
 		}
@@ -1013,8 +1112,7 @@ func filterPaletteCmds(all []paletteCmd, rawQuery string) []paletteCmd {
 	return res
 }
 
-func scorePaletteCmd(fullQ string, tokens []string, cmd paletteCmd) int {
-	// Fast path: full-query match on primary fields gets a strong boost.
+func scorePaletteCmd(matchQ, rawQ string, tokens []string, slashBoost bool, cmd paletteCmd) int {
 	scoreToken := func(tok string) int {
 		best := scorePaletteField(tok, cmd.Label, 140, true)
 		for _, kw := range cmd.Keywords {
@@ -1031,29 +1129,58 @@ func scorePaletteCmd(fullQ string, tokens []string, cmd paletteCmd) int {
 		return best
 	}
 
-	if len(tokens) <= 1 {
-		s := scoreToken(fullQ)
-		if s == 0 {
-			return 0
+	// Lone "/" lists all /Commands and Skills non-destructively while letting Backspace restore All immediately.
+	if rawQ == "/" {
+		if cmd.Scope == "commands" {
+			return 200 + cmd.Priority
 		}
-		return s + cmd.Priority
+		if cmd.Scope == "skills" {
+			return 120 + cmd.Priority
+		}
+		return 0
 	}
 
-	// Multi-token query: EVERY token must match at least one field.
-	total := 0
-	for _, tok := range tokens {
-		ts := scoreToken(tok)
-		if ts == 0 {
+	var base int
+	if len(tokens) <= 1 {
+		base = scoreToken(matchQ)
+		if slashBoost {
+			if sRaw := scoreToken(rawQ); sRaw > base {
+				base = sRaw
+			}
+		}
+		if base == 0 {
 			return 0
 		}
-		total += ts
+	} else {
+		total := 0
+		for _, tok := range tokens {
+			ts := scoreToken(tok)
+			if ts == 0 {
+				return 0
+			}
+			total += ts
+		}
+		base = total / len(tokens)
+		if full := scorePaletteField(matchQ, cmd.Label, 140, false); full > base {
+			base = full + 15
+		}
+		for _, kw := range cmd.Keywords {
+			if fullKW := scorePaletteField(matchQ, kw, 130, false); fullKW > base {
+				base = fullKW + 15
+			}
+		}
 	}
-	avg := total / len(tokens)
-	// Bonus if the full phrase matches continuously in Label or Description.
-	if full := scorePaletteField(fullQ, cmd.Label, 140, false); full > avg {
-		avg = full + 15
+
+	bonus := cmd.Priority
+	if slashBoost {
+		switch cmd.Scope {
+		case "commands":
+			bonus += 55
+		case "skills":
+			bonus += 30
+		}
 	}
-	return avg + cmd.Priority
+	return base + bonus
 }
 
 func scorePaletteField(q, field string, base int, allowSubseq bool) int {
@@ -1068,12 +1195,11 @@ func scorePaletteField(q, field string, base int, allowSubseq bool) int {
 		return base + 55
 	}
 	if idx := strings.Index(f, q); idx >= 0 {
-		if idx == 0 || f[idx-1] == ' ' || f[idx-1] == '-' || f[idx-1] == '/' || f[idx-1] == '(' {
+		if idx == 0 || f[idx-1] == ' ' || f[idx-1] == '-' || f[idx-1] == '/' || f[idx-1] == '(' || f[idx-1] == '.' {
 			return base + 40
 		}
 		return base + 25
 	}
-	// Tight subsequence match only on primary Label/Keywords when query has >= 2 chars.
 	if allowSubseq && len(q) >= 2 {
 		qi := 0
 		for i := 0; i < len(f) && qi < len(q); i++ {

@@ -48,6 +48,7 @@ type AutomationViewProps struct {
 	Argument   string
 	Target     string
 	NavSeq     uint64
+	Embedded   bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -61,10 +62,26 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 	muRef := state.UseRef(c, &sync.Mutex{})
 	data := state.Use(c, storeRef.Current)
 
-	initSec := "cron"
+	initSec := "schedules"
 	switch p.InitialSec {
-	case "inbox", "loops", "webhooks", "runs", "deliveries", "batch":
-		initSec = p.InitialSec
+	case "webhooks":
+		initSec = "webhooks"
+	case "loops":
+		if p.Embedded {
+			initSec = "loops"
+		} else {
+			initSec = "schedules"
+		}
+	case "batch":
+		if p.Embedded {
+			initSec = "batch"
+		} else {
+			initSec = "runs"
+		}
+	case "runs", "deliveries":
+		initSec = "runs"
+	default:
+		initSec = "schedules"
 	}
 	section, setSection := state.UseState(c, initSec)
 	inboxUnread, setInboxUnread := state.UseState[int32](c, 0)
@@ -179,7 +196,7 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 	}, state.On(p.Runtime, shellSnap.Profile))
 
 	// Section-scoped Loops follower to avoid unnecessary background streams.
-	loopsActive := section == "loops" || loopOpen != ""
+	loopsActive := section == "schedules" || section == "loops" || loopOpen != ""
 	state.UseEffect(c, func() state.Cleanup {
 		if !loopsActive {
 			return nil
@@ -264,8 +281,8 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 		if arg == "" || handledNavSeq.Current == p.NavSeq {
 			return nil
 		}
-		switch section {
-		case "cron":
+		switch p.InitialSec {
+		case "cron", "", "schedules":
 			if strings.EqualFold(arg, "new") {
 				handledNavSeq.Current = p.NavSeq
 				openNewCron()
@@ -346,29 +363,29 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 	if p.OnNavigate != nil {
 		openSession = func(id string) {
 			p.Runtime.OpenSession(id)
-			p.OnNavigate(nav.Route{View: nav.ViewChat})
+			p.OnNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 		}
 		openSettings = func(sec, target string) {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: sec, Target: target})
+			p.OnNavigate(nav.ResolveConfigRoute(target, sec))
 		}
 		openServices = func() {
-			p.OnNavigate(nav.Route{View: nav.ViewConsole, Section: "services", Target: "services"})
+			p.OnNavigate(nav.CanvasRoute(nav.ViewActivity, "overview", "services", "services", ""))
 		}
 		openTrajectories = func() {
-			p.OnNavigate(nav.Route{View: nav.ViewConsole, Section: "trajectory", Target: "trajectory"})
+			p.OnNavigate(nav.Route{View: nav.ViewSettings, Category: nav.SettingsData, Leaf: "storage", Tab: "trajectory", Target: "trajectory"})
 		}
 	}
 
 	openOrigin := func(source, origin string) {
 		switch source {
 		case "cron":
-			setSection("cron")
+			setSection("schedules")
 			setCronJobOpen(origin)
 		case "webhook":
 			setSection("webhooks")
 			setHookOpen(origin)
 		case "loop", "heartbeat":
-			setSection("loops")
+			setSection("schedules")
 			setLoopOpen(origin + "-" + source)
 		}
 	}
@@ -439,40 +456,30 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 	var sectionHeader element.Node
 	var customPane element.Node
 	var rows []element.Node
-	switch section {
-	case "loops":
+
+	appendLoopsBlock := func() {
 		var loops []*loopsv1.Loop
 		if data.Loops != nil {
 			loops = data.Loops.GetLoops()
 		}
 		var headActs []element.Node
 		if svcs != nil && svcs.Loops != nil {
-			headActs = append(headActs, kit.PrimaryBtn("loop-new-btn", "+ New loop", style.Primary, openNewLoop))
-			var beatOpts []kit.SplitOption
-			if openSettings != nil {
-				beatOpts = append(beatOpts, kit.SplitOption{ID: "loop-settings", Label: "Loop settings", Run: func() { openSettings("loops", "loops") }})
-			}
-			if len(beatOpts) > 0 {
-				headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
-					ID:        "beat-new-btn",
-					Label:     "+ New heartbeat",
-					OnDefault: openNewBeat,
-					Options:   beatOpts,
-				}))
-			} else {
-				headActs = append(headActs, kit.SecondaryBtn("beat-new-btn", "+ New heartbeat", style.ToneAuto, openNewBeat))
-			}
-		} else if openSettings != nil {
+			headActs = append(headActs,
+				kit.SecondaryBtn("loop-new-btn", "+ New loop", style.ToneAuto, openNewLoop),
+				kit.SecondaryBtn("beat-new-btn", "+ New heartbeat", style.ToneAuto, openNewBeat),
+			)
+		}
+		if openSettings != nil {
 			headActs = append(headActs, kit.SecondaryBtn("loop-settings", "Settings", style.ToneAuto, func() { openSettings("loops", "loops") }))
 		}
-		sectionHeader = autoSectionBar(t, compact, "Loops", kit.Plural(len(loops), "loop", "loops"), headActs...)
+		rows = append(rows, kit.SectionHead(t, "Loops", kit.Plural(len(loops), "loop", "loops"), headActs...))
 		if data.Loops != nil && data.Loops.GetProblem() != "" {
 			rows = append(rows, autoWarnPanel(t, data.Loops.GetProblem()))
 		}
 		if !data.LoopsLoaded {
 			rows = append(rows, kit.LoadingRow(t, "Loading loops..."))
 		} else if len(loops) == 0 {
-			rows = append(rows, kit.EmptyState(t, "No loops active", "Recurring session loops and heartbeats appear here.", nil))
+			rows = append(rows, kit.EmptyState(t, "No loops active", "Recurring session loops and idle heartbeats appear here.", nil))
 		} else {
 			var cardRows []element.Node
 			for _, lpItem := range loops {
@@ -628,7 +635,29 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				rows = append(rows, card)
 			}
 		}
+	}
 
+	switch section {
+	case "loops":
+		appendLoopsBlock()
+	case "batch":
+		sectionHeader = kit.SectionHead(t, "Batches", "Run prompts across JSONL rows in parallel",
+			kit.PrimaryBtn("batch-new-btn", "+ New batch", style.Primary, openNewBatch),
+		)
+		rows = append(rows,
+			engines.JobsPanel(engines.JobsPanelProps{
+				Runtime:       p.Runtime,
+				FilterOwner:   "batches",
+				HideWhenEmpty: false,
+				Title:         "Batch jobs",
+				EmptyTitle:    "No batches yet",
+				EmptyHint:     "Run prompts across JSONL rows in parallel with retry and progress tracking.",
+				OnOpen: func(j *runnerv1.Job) {
+					setBatchOpen(j.GetId())
+				},
+				OnNotice: p.OnNotice,
+			}),
+		)
 	case "webhooks":
 		var hooks []*webhooksv1.Hook
 		var listener *webhooksv1.Listener
@@ -873,12 +902,19 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 			recent = data.Runs.GetRecent()
 		}
 		var headActs []element.Node
+		if svcs != nil && svcs.Batch != nil {
+			headActs = append(headActs, kit.PrimaryBtn("batch-new-btn", "+ New batch", style.Primary, openNewBatch))
+		}
+		if openTrajectories != nil {
+			headActs = append(headActs, kit.SecondaryBtn("runs-trajectories", "Datasets", style.ToneAuto, openTrajectories))
+		}
 		if openSettings != nil || openServices != nil {
 			var opts []kit.SplitOption
 			if openServices != nil {
 				opts = append(opts, kit.SplitOption{ID: "runs-services", Label: "Background services", Run: openServices})
 			}
 			if openSettings != nil {
+				opts = append(opts, kit.SplitOption{ID: "batch-settings", Label: "Batch settings", Run: func() { openSettings("batch", "batch") }})
 				headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
 					ID:        "runs-settings",
 					Label:     "Settings",
@@ -903,7 +939,7 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				FlexShrink:     style.Off,
 			}, subTabs, component.Row(component.Props{Gap: 1, FlexWrap: style.On, AlignItems: style.Center, FlexShrink: style.Off}, headActs...))
 		} else {
-			sectionHeader = kit.SectionHead(t, "Unattended runs", fmt.Sprintf("%d live · %d recent", len(live), len(recent)), headActs...)
+			sectionHeader = kit.SectionHead(t, "Runs", fmt.Sprintf("%d live · %d recent", len(live), len(recent)), headActs...)
 			rows = append(rows, subTabs)
 		}
 
@@ -1099,75 +1135,47 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				}
 			}
 
-			// Surface global background jobs from every service (downloads, backups, plugins, etc.) whenever active.
-			rows = append(rows, engines.JobsPanel(engines.JobsPanelProps{
-				Runtime:       p.Runtime,
-				FilterOwner:   "",
-				HideWhenEmpty: true,
-				Title:         "Background jobs",
-				OnOpen: func(j *runnerv1.Job) {
-					if j.GetOwner() == "batches" {
+			// Batch jobs & background jobs inline on Runs & batches.
+			rows = append(rows,
+				engines.JobsPanel(engines.JobsPanelProps{
+					Runtime:       p.Runtime,
+					FilterOwner:   "batches",
+					HideWhenEmpty: false,
+					Title:         "Batch jobs",
+					EmptyTitle:    "No batch jobs",
+					EmptyHint:     "Run prompts in parallel over a JSONL dataset to track progress here.",
+					OnOpen: func(j *runnerv1.Job) {
 						setBatchOpen(j.GetId())
-					} else if j.GetOwner() == "trajectories" && openTrajectories != nil {
-						openTrajectories()
-					}
-				},
-				OnNotice: p.OnNotice,
-			}))
+					},
+					OnNotice: p.OnNotice,
+				}),
+				deliveriesPanel(deliveriesPanelProps{
+					Runtime:   p.Runtime,
+					Live:      data.Runs,
+					Compact:   compact,
+					Inline:    true,
+					Filter:    deliveriesFilter,
+					OnFilter:  setDeliveriesFilter,
+					OnOpenRun: setRunOpen,
+					OnNotice:  p.OnNotice,
+				}),
+				engines.JobsPanel(engines.JobsPanelProps{
+					Runtime:       p.Runtime,
+					FilterOwner:   "",
+					ExcludeOwner:  "batches",
+					HideWhenEmpty: true,
+					Title:         "Background jobs",
+					OnOpen: func(j *runnerv1.Job) {
+						if j.GetOwner() == "batches" {
+							setBatchOpen(j.GetId())
+						} else if j.GetOwner() == "trajectories" && openTrajectories != nil {
+							openTrajectories()
+						}
+					},
+					OnNotice: p.OnNotice,
+				}),
+			)
 		}
-
-	case "inbox":
-		customPane = cronInboxPanel(cronInboxPanelProps{
-			Runtime:       p.Runtime,
-			Live:          data.Cron,
-			Compact:       compact,
-			OnOpenRun:     setRunOpen,
-			OnOpenSession: openSession,
-			OnOpenJob: func(jobID string) {
-				setSection("cron")
-				setCronJobOpen(jobID)
-			},
-			OnUnread: setInboxUnread,
-			OnNotice: p.OnNotice,
-		})
-
-	case "deliveries":
-		var dlvSettings func()
-		if openSettings != nil {
-			dlvSettings = func() { openSettings("runner", "runner") }
-		}
-		customPane = deliveriesPanel(deliveriesPanelProps{
-			Runtime:        p.Runtime,
-			Live:           data.Runs,
-			Compact:        compact,
-			Filter:         deliveriesFilter,
-			OnFilter:       setDeliveriesFilter,
-			OnOpenRun:      setRunOpen,
-			OnOpenSettings: dlvSettings,
-			OnNotice:       p.OnNotice,
-		})
-
-	case "batch":
-		var headActs []element.Node
-		if svcs != nil && svcs.Batch != nil {
-			headActs = append(headActs, kit.PrimaryBtn("batch-new-btn", "+ New batch", style.Primary, openNewBatch))
-		}
-		if openSettings != nil {
-			headActs = append(headActs, kit.SecondaryBtn("batch-settings", "Settings", style.ToneAuto, func() { openSettings("batch", "batch") }))
-		}
-		sectionHeader = autoSectionBar(t, compact, "Batches", "Run prompts in parallel over JSONL datasets", headActs...)
-		rows = append(rows, engines.JobsPanel(engines.JobsPanelProps{
-			Runtime:       p.Runtime,
-			FilterOwner:   "batches",
-			HideWhenEmpty: false,
-			Title:         "Batch runs",
-			EmptyTitle:    "No batch jobs",
-			EmptyHint:     "Run prompts in parallel over a JSONL dataset to track progress here.",
-			OnOpen: func(j *runnerv1.Job) {
-				setBatchOpen(j.GetId())
-			},
-			OnNotice: p.OnNotice,
-		}))
 
 	default:
 		var jobs []*cronv1.Job
@@ -1181,11 +1189,18 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 		var headActs []element.Node
 		if svcs != nil && svcs.Cron != nil {
 			cronSvc := svcs.Cron
-			headActs = append(headActs, kit.PrimaryBtn("cron-new-btn", "+ New cron job", style.Primary, openNewCron))
-			tplOpts := []kit.SplitOption{
-				{
+			var newOpts []kit.SplitOption
+			if svcs.Loops != nil {
+				newOpts = append(newOpts,
+					kit.SplitOption{ID: "sched-new-loop", Label: "+ New loop", Run: openNewLoop},
+					kit.SplitOption{ID: "sched-new-beat", Label: "+ New heartbeat", Run: openNewBeat},
+				)
+			}
+			newOpts = append(newOpts,
+				kit.SplitOption{ID: "cron-tpl-opt", Label: "From template...", DividerBefore: len(newOpts) > 0, Run: func() { setCronTplOpen(true) }},
+				kit.SplitOption{
 					ID:    "cron-tick-btn",
-					Label: "Check due",
+					Label: "Check due now",
 					Run: func() {
 						reqID := rand.Text()
 						go func() {
@@ -1208,17 +1223,17 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 						}()
 					},
 				},
-			}
-			if openSettings != nil {
-				tplOpts = append(tplOpts, kit.SplitOption{ID: "cron-settings", Label: "Cron settings", DividerBefore: true, Run: func() { openSettings("cron", "cron") }})
-			}
+			)
 			headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
-				ID:        "cron-tpl-btn",
-				Label:     "Templates",
-				OnDefault: func() { setCronTplOpen(true) },
-				Options:   tplOpts,
+				ID:        "cron-new-btn",
+				Label:     "+ New schedule",
+				Primary:   true,
+				Tone:      style.Primary,
+				OnDefault: openNewCron,
+				Options:   newOpts,
 			}))
-		} else if openSettings != nil {
+		}
+		if openSettings != nil && !p.Embedded {
 			headActs = append(headActs, kit.SecondaryBtn("cron-settings", "Settings", style.ToneAuto, func() { openSettings("cron", "cron") }))
 		}
 		pausedCnt := 0
@@ -1227,11 +1242,26 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				pausedCnt++
 			}
 		}
-		cronMeta := kit.Plural(len(jobs), "job", "jobs")
+		cronMeta := kit.Plural(len(jobs), "schedule", "schedules")
+		if data.Loops != nil && len(data.Loops.GetLoops()) > 0 {
+			cronMeta = autoMeta(cronMeta, kit.Plural(len(data.Loops.GetLoops()), "loop", "loops"))
+		}
 		if pausedCnt > 0 {
 			cronMeta = autoMeta(cronMeta, fmt.Sprintf("%d paused", pausedCnt))
 		}
-		sectionHeader = autoSectionBar(t, compact, "Cron jobs", cronMeta, headActs...)
+		sectionHeader = autoSectionBar(t, compact, "Schedules", cronMeta, headActs...)
+
+		rows = append(rows, cronInboxPanel(cronInboxPanelProps{
+			Runtime:       p.Runtime,
+			Live:          data.Cron,
+			Compact:       compact,
+			Inline:        true,
+			OnOpenRun:     setRunOpen,
+			OnOpenSession: openSession,
+			OnOpenJob:     func(jobID string) { setCronJobOpen(jobID) },
+			OnUnread:      setInboxUnread,
+			OnNotice:      p.OnNotice,
+		}))
 
 		if data.Cron != nil && strings.TrimSpace(data.Cron.GetNotice()) != "" {
 			rows = append(rows, autoWarnPanel(t, data.Cron.GetNotice()))
@@ -1697,22 +1727,19 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 				rows = append(rows, card)
 			}
 		}
+		if !p.Embedded {
+			appendLoopsBlock()
+		}
 	}
 
-	inboxLbl := "Inbox"
+	schedLbl := "Schedules"
 	if inboxUnread > 0 {
-		inboxLbl = fmt.Sprintf("Inbox (%d)", inboxUnread)
+		schedLbl = fmt.Sprintf("Schedules (%d)", inboxUnread)
 	}
 	items := []kit.SegmentOption{
-		{ID: "auto-cron", Label: "Cron jobs", Value: "cron", Group: "Triggers"},
-		{ID: "auto-loops", Label: "Loops", Value: "loops", Group: "Triggers"},
-		{ID: "auto-webhooks", Label: "Inbound webhooks", Value: "webhooks", Group: "Triggers"},
-
-		{ID: "auto-inbox", Label: inboxLbl, Value: "inbox", Group: "Activity"},
-		{ID: "auto-runs", Label: "Unattended runs", Value: "runs", Group: "Activity"},
-		{ID: "auto-deliveries", Label: "Deliveries", Value: "deliveries", Group: "Activity"},
-
-		{ID: "auto-batch", Label: "Batches", Value: "batch", Group: "Datasets"},
+		{ID: "auto-schedules", Label: schedLbl, Value: "schedules"},
+		{ID: "auto-webhooks", Label: "Webhooks", Value: "webhooks"},
+		{ID: "auto-runs", Label: "Runs", Value: "runs"},
 	}
 
 	var overlays []element.Node
@@ -2162,8 +2189,21 @@ var AutomationView = component.New(func(c *state.Ctx, p AutomationViewProps) ele
 	if rightPane == nil {
 		rightPane = autoPinnedSection(sectionHeader, kit.KeyedScrollBody("auto-body-"+section, false, rows...))
 	}
-	wb := kit.SidebarWorkbench(t, "auto-split", p.Viewport, "Automate", items, section, setSection, nil, rightPane)
+	var wb element.Node
+	if p.Embedded {
+		wb = component.Box(component.Props{
+			Width:     style.Full,
+			Height:    style.Full,
+			FlexGrow:  1,
+			FlexBasis: style.Zero,
+			MinWidth:  style.Zero,
+			MinHeight: style.Zero,
+			Padding:   style.Edges{Left: 2, Right: 2, Top: 1},
+		}, rightPane)
+	} else {
+		wb = kit.SidebarWorkbench(t, "auto-split", p.Viewport, "Automate", items, section, setSection, nil, rightPane)
+	}
 	// Always the same root, so opening a dialog or resizing keeps section filters and scroll position.
 	children := append([]element.Node{wb}, overlays...)
-	return component.Box(component.Props{Width: style.Full, Height: style.Full}, children...)
+	return component.Box(component.Props{Width: style.Full, Height: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, MinHeight: style.Zero}, children...)
 })

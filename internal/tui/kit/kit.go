@@ -15,6 +15,7 @@ import (
 	"github.com/lotekrelay/matrix/style"
 	"github.com/lotekrelay/matrix/text"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/tui/theme"
 )
 
@@ -61,25 +62,6 @@ func StillPanel(t style.Theme, elev style.Elevation, padX int, gap int, children
 		Gap:        style.Cells(gap),
 		When:       theme.Still(t, surf),
 		FlexShrink: style.Off,
-	}, children...)
-}
-
-// StillPanelGrow is like StillPanel but fills remaining vertical/horizontal flex space.
-func StillPanelGrow(t style.Theme, elev style.Elevation, padX int, gap int, children ...element.Node) *element.Element {
-	surf := style.Surface{Material: style.Panel, Elevation: panelElevation(t, elev)}
-	return component.Col(component.Props{
-		Width:     style.Full,
-		Height:    style.Full,
-		FlexGrow:  1,
-		FlexBasis: style.Zero,
-		MinWidth:  style.Zero,
-		MinHeight: style.Zero,
-		Material:  surf.Material,
-		Elevation: surf.Elevation,
-		Border:    style.Border{Frame: style.FramePad},
-		Padding:   style.XY(padX, 0),
-		Gap:       style.Cells(gap),
-		When:      theme.Still(t, surf),
 	}, children...)
 }
 
@@ -668,9 +650,21 @@ func PlainBtn(id, label string, fg style.Color, zeroPad bool, onClick func()) *e
 			ID:         id,
 			Label:      label,
 			Role:       "button",
-			Focusable:  false,
+			Focusable:  true,
 			FlexShrink: style.Off,
 			MouseShape: style.MouseShapePointer,
+			When: style.When{
+				style.Hovered:      {Ink: style.Ink{Underline: style.UnderlineSingle}},
+				style.FocusVisible: {Ink: style.Ink{Attrs: style.Bold, Underline: style.UnderlineSingle}},
+			},
+			OnKeyDown: func(ev *event.KeyEvent) {
+				if ev.Mod == 0 && (ev.Key == event.KeyEnter || ev.Key == event.KeySpace) && !ev.Repeat {
+					ev.StopPropagation()
+					if onClick != nil {
+						onClick()
+					}
+				}
+			},
 			OnClick: func(*event.MouseEvent) {
 				if onClick != nil {
 					onClick()
@@ -726,46 +720,40 @@ type SegmentOption struct {
 	Badge string // Optional short trailing count or status badge in SidebarWorkbench.
 }
 
-// SegmentedBar renders a uniform row of native 3-row FramePad options:
-// active option uses soft primary Tint (3 rows via FramePad), inactive options use Plain at Height: 3
-// so hover/focus NEVER paints a 1-row 0-vertical-padding slab and every option matches adjacent 3-row buttons.
+// SegmentedBar renders a compact 1-row Matrix SegmentedControl with roving tabindex,
+// Left/Right/Home/End keyboard navigation, and trailing count badges.
 func SegmentedBar(idPrefix string, opts []SegmentOption, active string, onSelect func(string)) *element.Element {
-	nodes := make([]element.Node, 0, len(opts))
+	items := make([]component.Item, 0, len(opts))
+	idToVal := make(map[string]string, len(opts))
+	activeID := ""
 	for _, o := range opts {
-		opt := o
-		mat := style.Plain
-		tone := style.ToneAuto
-		if opt.Value == active {
-			mat = style.Tint
-			tone = style.Primary
-		}
-		id := opt.ID
+		id := o.ID
 		if id == "" {
-			id = idPrefix + "-" + opt.Value
+			id = idPrefix + "-" + o.Value
 		}
-		nodes = append(nodes, component.Button(component.ButtonProps{
-			Props: component.Props{
-				ID:         id,
-				Label:      opt.Label,
-				Material:   mat,
-				Tone:       tone,
-				Height:     style.Cells(3),
-				FlexShrink: style.Off,
-				OnClick: func(*event.MouseEvent) {
-					if onSelect != nil {
-						onSelect(opt.Value)
-					}
-				},
-			},
-		}))
+		idToVal[id] = o.Value
+		if o.Value == active {
+			activeID = id
+		}
+		items = append(items, component.Item{
+			ID:    id,
+			Label: o.Label,
+			Badge: o.Badge,
+		})
 	}
-	return MarkTall(component.Row(component.Props{
+	return component.Box(component.Props{
 		ID:         idPrefix + "-bar",
-		Gap:        1,
-		FlexWrap:   style.On,
-		AlignItems: style.Center,
 		FlexShrink: style.Off,
-	}, nodes...))
+	}, component.SegmentedControl(component.SegmentedControlProps{
+		Items: items,
+		Selected: state.Bind(activeID, func(id string) {
+			if onSelect != nil {
+				if val, ok := idToVal[id]; ok {
+					onSelect(val)
+				}
+			}
+		}),
+	}))
 }
 
 // NavItem renders a uniform full-width sidebar navigation item at constant 3-row FramePad height
@@ -857,8 +845,9 @@ func navItemStyled(t style.Theme, id, label, badge string, active, compact bool,
 	})
 }
 
-// SidebarWorkbench renders a uniform Archetype A Master-Detail view with a left NavItem sidebar on wide
-// viewports and an automatic native Select section switcher on narrow (<104 col) viewports so NO section is ever unreachable.
+// SidebarWorkbench renders a uniform Master-Detail view backed by Matrix's roving-TabIndex
+// component.NavRail on wide viewports and a native Select switcher on narrow (<104 col) viewports.
+// When items is empty, right is rendered full-width with no dead rail.
 func SidebarWorkbench(
 	t style.Theme,
 	id string,
@@ -870,20 +859,39 @@ func SidebarWorkbench(
 	extraLeft []element.Node,
 	right element.Node,
 ) *element.Element {
-	// Matrix Guide transparent rail on page ground, sized tightly to its longest label (ZERO wasted dead space).
-	longest := text.Width(title)
+	if len(items) == 0 && len(extraLeft) == 0 {
+		return component.Box(component.Props{
+			ID:        id,
+			Width:     style.Full,
+			Height:    style.Full,
+			FlexGrow:  1,
+			FlexBasis: style.Zero,
+			MinWidth:  style.Zero,
+			MinHeight: style.Zero,
+			Padding:   style.Edges{Top: 1},
+		}, right)
+	}
+	_ = title // HeaderBar already highlights the active workspace; never repeat its title above the rail.
+	longest := 0
 	for _, it := range items {
-		if w := text.Width(it.Label); w > longest {
+		w := text.Width(it.Label)
+		if it.Badge != "" {
+			w += 1 + text.Width(it.Badge)
+		}
+		if w > longest {
 			longest = w
 		}
+		if gw := text.Width(it.Group); gw > longest {
+			longest = gw
+		}
 	}
-	// NavItem pad (4) + breathing room (2) + ScrollView bar (1) + SplitPane clear (1) = longest + 8.
-	leftCols := longest + 8
-	if leftCols < 19 {
-		leftCols = 19
+	// NavRail pad (2) + breathing room (2) + Scrollbar (1) + SplitPane clear (1) = longest + 6.
+	leftCols := longest + 6
+	if leftCols < 18 {
+		leftCols = 18
 	}
-	if leftCols > 26 {
-		leftCols = 26
+	if leftCols > 25 {
+		leftCols = 25
 	}
 
 	var compactTop, leftPane element.Node
@@ -891,7 +899,7 @@ func SidebarWorkbench(
 		choices := make([]component.Choice[string], 0, len(items))
 		for _, it := range items {
 			choices = append(choices, component.Choice[string]{
-				Item:  component.Item{Label: it.Label, Group: it.Group},
+				Item:  component.Item{Label: it.Label, Group: it.Group, Badge: it.Badge},
 				Value: it.Value,
 			})
 		}
@@ -921,53 +929,52 @@ func SidebarWorkbench(
 		}
 		compactTop = component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, compactNodes...)
 	} else {
-		leftNodes := make([]element.Node, 0, len(items)+len(extraLeft)+4)
-		if title != "" {
-			leftNodes = append(leftNodes, component.Text(title, style.Style{
-				FG:         t.FGHighlight,
-				Attrs:      style.Bold,
-				Padding:    style.Edges{Left: 1, Bottom: 1},
-				FlexShrink: style.Off,
-			}))
-		}
-		compactNav := len(items) > 7 || vp.H < 30
-		if !compactNav {
-			for _, it := range items {
-				if it.Group != "" {
-					compactNav = true
-					break
-				}
-			}
-		}
-		lastGroup := ""
+		navItems := make([]component.Item, 0, len(items))
+		idToVal := make(map[string]string, len(items))
+		activeID := ""
 		for _, it := range items {
-			opt := it
-			if opt.Group != "" && opt.Group != lastGroup {
-				topPad := 0
-				if lastGroup != "" {
-					topPad = 1
-				}
-				leftNodes = append(leftNodes, component.Text(strings.ToUpper(opt.Group), style.Style{
-					FG:         t.FGDisabled,
-					Attrs:      style.Bold,
-					Padding:    style.Edges{Left: 1, Top: style.Cells(topPad)},
-					TextWrap:   style.WrapNone,
-					FlexShrink: style.Off,
-				}))
-				lastGroup = opt.Group
-			}
-			btnID := opt.ID
+			btnID := it.ID
 			if btnID == "" {
-				btnID = id + "-nav-" + opt.Value
+				btnID = id + "-nav-" + it.Value
 			}
-			leftNodes = append(leftNodes, navItemStyled(t, btnID, opt.Label, opt.Badge, active == opt.Value, compactNav, func() {
-				if onSelect != nil {
-					onSelect(opt.Value)
-				}
-			}))
+			idToVal[btnID] = it.Value
+			if it.Value == active {
+				activeID = btnID
+			}
+			navItems = append(navItems, component.Item{
+				ID:    btnID,
+				Label: it.Label,
+				Group: it.Group,
+				Badge: it.Badge,
+			})
 		}
-		leftNodes = append(leftNodes, extraLeft...)
-
+		rail := component.NavRail(component.NavRailProps{
+			Props: component.Props{
+				Width:     style.Full,
+				FlexGrow:  1,
+				FlexBasis: style.Zero,
+				MinHeight: style.Zero,
+				Padding:   style.Edges{Bottom: 1},
+			},
+			Items:   navItems,
+			Compact: true,
+			Selected: state.Bind(activeID, func(k string) {
+				if onSelect != nil {
+					if val, ok := idToVal[k]; ok {
+						onSelect(val)
+					}
+				}
+			}),
+		})
+		leftChildren := []element.Node{rail}
+		if len(extraLeft) > 0 {
+			leftChildren = append(leftChildren, component.Col(component.Props{
+				Width:      style.Full,
+				Padding:    style.Edges{Left: 1, Right: 1, Bottom: 1},
+				Gap:        1,
+				FlexShrink: style.Off,
+			}, extraLeft...))
+		}
 		leftPane = component.Col(component.Props{
 			Width:     style.Full,
 			Height:    style.Full,
@@ -976,11 +983,7 @@ func SidebarWorkbench(
 			MinWidth:  style.Zero,
 			MinHeight: style.Zero,
 			Padding:   style.Edges{Top: 1},
-		},
-			component.ScrollView(component.ScrollViewProps{Props: FlexFill},
-				component.Col(component.Props{Width: style.Full, Gap: 0, Padding: style.Edges{Bottom: 1}, FlexShrink: style.Off}, leftNodes...),
-			),
-		)
+		}, leftChildren...)
 	}
 	return ResponsiveWorkbench(id, vp, leftCols, compactTop, leftPane, right)
 }
@@ -998,22 +1001,10 @@ func GroupCard(t style.Theme, title, subtitle string, headerRight element.Node, 
 		return nil
 	}
 
-	spacer := func() *element.Element {
-		return component.Box(component.Props{Width: style.Full, Height: style.Cells(1), FlexShrink: style.Off})
-	}
-
 	var body []element.Node
 	for i, r := range valid {
 		if i > 0 {
-			_, prevEmptyBot := lookupRowPad(valid[i-1])
-			curEmptyTop, _ := lookupRowPad(r)
-			if prevEmptyBot == 0 {
-				body = append(body, spacer())
-			}
 			body = append(body, component.Divider(component.Props{FlexShrink: style.Off}))
-			if curEmptyTop == 0 {
-				body = append(body, spacer())
-			}
 		}
 		body = append(body, r)
 	}
@@ -1040,10 +1031,10 @@ func GroupCard(t style.Theme, title, subtitle string, headerRight element.Node, 
 	}
 
 	topPad := style.Cells(1)
-	if title == "" && subtitle == "" && headerRight == nil {
-		if firstTop, _ := lookupRowPad(valid[0]); firstTop > 0 {
-			topPad = 0
-		}
+	if title != "" || subtitle != "" || headerRight != nil {
+		topPad = 0
+	} else if firstTop, _ := lookupRowPad(valid[0]); firstTop > 0 {
+		topPad = 0
 	}
 	botPad := style.Cells(1)
 	if _, lastBot := lookupRowPad(valid[len(valid)-1]); lastBot > 0 {
@@ -1285,43 +1276,34 @@ func SectionHead(t style.Theme, title, meta string, actions ...element.Node) *el
 	)
 }
 
-// WorkspaceTab describes one top-level workspace rendered in HeaderBar.
-type WorkspaceTab struct {
-	ID          string
-	Label       string
-	Description string
-	Shortcut    string
-}
-
-// HeaderProps configures the persistent, dynamically adaptable top HeaderBar.
+// HeaderProps configures the minimal zero-tab top HeaderBar (TUI_SPEC.md Section 2).
 type HeaderProps struct {
-	ViewTitle         string         // Fallback breadcrumb label when Workspaces is empty.
-	SessionTitle      string         // Active session title (used when Workspaces is empty).
-	Workspaces        []WorkspaceTab // Persistent top-level workspaces (Chat, Work, Models, Tools, Automate, Connect, System).
-	ActiveWorkspace   string         // ID of the currently active workspace tab.
-	OnSelectWorkspace func(id string)
-	ActiveTasks       int // Count of active background agents/processes/jobs (shows ● N badge when > 0).
-	OnActivity        func()
-	ServerName        string // e.g. "local" or remote host
-	ProfileName       string // e.g. "default"
-	Paused            bool
-	VoiceEnabled      bool
-	VoiceActive       bool
-	VoiceWakeArmed    bool
-	VoiceWakePhrase   string
-	UpdateVersion     string
-	HasUnread         bool
-	NotifTooltip      string // optional tooltip override for bell (e.g. "Notifications (2 actions required)")
-	OnBackChat        func()
-	OnToggleVoice     func()
-	OnOpenVoice       func() // fallback when clicking Voice while not yet enabled
-	OnServer          func()
-	OnProfile         func()
-	OnPaused          func()
-	OnUpdate          func()
-	OnSearch          func()
-	OnNotifications   func()
-	OnShortcuts       func()
+	ContextLabel    string // Active breadcrumb: "New conversation", session title, "<Canvas>", "<Canvas> / <Sub-view>", or "Settings / <Category>"
+	ContextTooltip  string // Tooltip shown when hovering the context crumb
+	ContextMuted    bool   // True when ContextLabel is a quiet placeholder (e.g. "New conversation")
+	OnContext       func() // Invoked when clicking the context crumb (Session Details in active chat, Palette elsewhere)
+	ActiveTasks     int    // Live count of running agents/processes/jobs/degraded services (0 cells when idle)
+	OnActivity      func()
+	ServerName      string // e.g. "local" or remote host
+	ProfileName     string // e.g. "default"
+	Paused          bool   // Shows "❚❚ PAUSED" when true (0 cells when idle)
+	VoiceActive     bool   // Shows "● Voice" when true (0 cells when idle)
+	VoiceDictating  bool   // Shows "● Dictating" when true
+	VoiceWakeArmed  bool   // Shows "◎ Wake" when true and !VoiceActive && !VoiceDictating
+	VoiceWakePhrase string
+	UpdateVersion   string // Wide only: shows "↑ vX.Y" when non-empty
+	HasUnread       bool
+	BlockingPrompts int    // Shows unread/blocking badge on the bell when > 0
+	NotifTooltip    string // Optional tooltip override for notifications bell
+	OnBrand         func() // Brand click resets cleanly to Conversations
+	OnVoice         func()
+	OnServer        func()
+	OnProfile       func()
+	OnPaused        func()
+	OnUpdate        func()
+	OnSearch        func()
+	OnNotifications func()
+	OnShortcuts     func()
 }
 
 type headerBarArgs struct {
@@ -1330,8 +1312,7 @@ type headerBarArgs struct {
 	Props HeaderProps
 }
 
-// HeaderBar renders the single razor-minimal, dynamically adaptable top bar with persistent
-// workspace tabs (collapsing smoothly to a clickable workspace picker on narrow viewports).
+// HeaderBar renders the minimal zero-tab, pure-BMP top bar with dynamic KeyBindings hints.
 func HeaderBar(t style.Theme, vp style.Size, p HeaderProps) *element.Element {
 	return headerBarComp(headerBarArgs{Theme: t, VP: vp, Props: p})
 }
@@ -1340,14 +1321,17 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 	t := args.Theme
 	vp := args.VP
 	p := args.Props
-	wsMenuOpen, setWsMenuOpen := state.UseState(c, false)
+
+	palHint := keys.Hint(c, keys.CmdPalette)
+	palCompact := keys.CompactHint(c, keys.CmdPalette)
+	notifHint := keys.Hint(c, keys.CmdNotifications)
+	voiceHint := keys.Hint(c, keys.CmdVoice)
+	helpHint := keys.Hint(c, keys.CmdShortcuts)
 
 	roomy := vp.H >= RoomyFrom && vp.W >= WideFrom
-	showInlineTabs := len(p.Workspaces) > 0 && vp.W >= 88
-	showFullSearch := roomy && vp.W >= 134
-	showMidSearch := roomy && vp.W >= 112 && vp.W < 134
-	showServerAndProfile := roomy && vp.W >= 134
-	showProfileOnly := roomy && vp.W >= 118 && vp.W < 134
+	showWideSearch := roomy && vp.W >= WideFrom
+	showServerAndProfile := roomy && vp.W >= 122
+	showProfileOnly := roomy && vp.W >= 108 && vp.W < 122
 	red := theme.Crimson(t)
 
 	height := 1
@@ -1355,17 +1339,12 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 		height = 3
 	}
 
-	quiet := style.Style{FG: t.FGSecondary, TextWrap: style.WrapTruncate}
 	faint := style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off}
 
-	brandTip := "icebath"
-	if p.ActiveWorkspace != "" && p.ActiveWorkspace != "chat" {
-		brandTip = "Back to Chat"
-	}
 	brand := component.Box(component.Props{
-		ID:         "hdr-back-chat",
+		ID:         "hdr-brand",
 		Label:      "icebath",
-		Tooltip:    brandTip,
+		Tooltip:    "Return to Conversations",
 		Role:       "button",
 		Focusable:  false,
 		FlexShrink: style.Off,
@@ -1374,8 +1353,8 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 			style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
 		},
 		OnClick: func(*event.MouseEvent) {
-			if p.OnBackChat != nil {
-				p.OnBackChat()
+			if p.OnBrand != nil {
+				p.OnBrand()
 			}
 		},
 	}, component.RichText(component.Props{TextWrap: style.WrapNone, FlexShrink: style.Off},
@@ -1384,224 +1363,63 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 		text.Span{Text: "bath", Ink: style.Ink{FG: t.FGHighlight, Attrs: style.Bold}},
 	))
 
-	var leftItems []element.Node
-	leftItems = append(leftItems, brand)
-
-	if showInlineTabs {
-		tabGap := style.Cells(2)
-		if vp.W < 112 {
-			tabGap = style.Cells(1)
-		}
-		var tabNodes []element.Node
-		for _, ws := range p.Workspaces {
-			w := ws
-			active := w.ID == p.ActiveWorkspace
-			fg := t.FGSecondary
-			var attrs style.Attr
-			if active {
-				fg = t.Primary
-				attrs = style.Bold
-			}
-			tip := w.Description
-			if tip == "" {
-				tip = w.Label
-			}
-			if roomy {
-				accentLine := " "
-				if active {
-					accentLine = strings.Repeat("▁", text.Width(w.Label))
-				}
-				tabNodes = append(tabNodes, component.Col(component.Props{
-					ID:             "hdr-ws-" + w.ID,
-					Label:          w.Label,
-					Tooltip:        tip,
-					Shortcut:       w.Shortcut,
-					Role:           "tab",
-					Focusable:      false,
-					Height:         style.Cells(3),
-					AlignItems:     style.Center,
-					JustifyContent: style.Center,
-					Gap:            0,
-					FlexShrink:     style.Off,
-					MouseShape:     style.MouseShapePointer,
-					FG:             fg,
-					When: style.When{
-						style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
-					},
-					OnClick: func(*event.MouseEvent) {
-						if p.OnSelectWorkspace != nil {
-							p.OnSelectWorkspace(w.ID)
-						}
-					},
-				},
-					component.Text(" ", style.Style{Height: style.Cells(1), TextWrap: style.WrapNone}),
-					component.Text(w.Label, style.Style{Attrs: attrs, Height: style.Cells(1), TextWrap: style.WrapNone}),
-					component.Text(accentLine, style.Style{FG: t.Primary, Height: style.Cells(1), TextWrap: style.WrapNone}),
-				))
-			} else {
-				var under style.Underline
-				if active {
-					under = style.UnderlineSingle
-				}
-				tabNodes = append(tabNodes, component.Box(component.Props{
-					ID:         "hdr-ws-" + w.ID,
-					Label:      w.Label,
-					Tooltip:    tip,
-					Shortcut:   w.Shortcut,
-					Role:       "tab",
-					Focusable:  false,
-					FlexShrink: style.Off,
-					MouseShape: style.MouseShapePointer,
-					FG:         fg,
-					When: style.When{
-						style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
-					},
-					OnClick: func(*event.MouseEvent) {
-						if p.OnSelectWorkspace != nil {
-							p.OnSelectWorkspace(w.ID)
-						}
-					},
-				}, component.Text(w.Label, style.Style{Attrs: attrs, Underline: under, TextWrap: style.WrapNone})))
-			}
-		}
-		leftItems = append(leftItems, component.Row(component.Props{
-			Gap:        tabGap,
-			Padding:    style.Edges{Left: 2},
-			AlignItems: style.Center,
-			FlexShrink: style.Off,
-		}, tabNodes...))
-	} else if len(p.Workspaces) > 0 {
-		// Narrow viewport (<88 cols): collapse 7 tabs into one clean clickable workspace picker popover.
-		activeLabel := "Chat"
-		for _, ws := range p.Workspaces {
-			if ws.ID == p.ActiveWorkspace {
-				activeLabel = ws.Label
-				break
-			}
-		}
-		menuItems := make([]ActionMenuItem, 0, len(p.Workspaces)+2)
-		for _, ws := range p.Workspaces {
-			w := ws
-			lbl := w.Label
-			if w.Shortcut != "" {
-				lbl = fmt.Sprintf("%-10s %s", w.Label, w.Shortcut)
-			}
-			menuItems = append(menuItems, ActionMenuItem{
-				ID:      "ws-pick-" + w.ID,
-				Label:   lbl,
-				Tooltip: w.Description,
-				Run: func() {
-					if p.OnSelectWorkspace != nil {
-						p.OnSelectWorkspace(w.ID)
-					}
-				},
-			})
-		}
-		if p.OnServer != nil || p.OnProfile != nil {
-			if p.OnProfile != nil {
-				prof := cmp.Or(p.ProfileName, "default")
-				menuItems = append(menuItems, ActionMenuItem{
-					ID:            "ws-pick-profile",
-					Label:         "Profile @" + prof,
-					DividerBefore: true,
-					Run:           p.OnProfile,
-				})
-			}
-			if p.OnServer != nil {
-				srv := cmp.Or(p.ServerName, "local")
-				menuItems = append(menuItems, ActionMenuItem{
-					ID:    "ws-pick-server",
-					Label: "Server (" + srv + ")",
-					Run:   p.OnServer,
-				})
-			}
-		}
-		pickerTrigger := component.Row(component.Props{
-			ID:         "hdr-ws-picker",
-			Label:      activeLabel,
-			Tooltip:    "Switch workspace",
+	crumbLabel := strings.TrimSpace(p.ContextLabel)
+	if crumbLabel == "" {
+		crumbLabel = "New conversation"
+		p.ContextMuted = true
+	}
+	crumbFG := t.FGHighlight
+	var crumbAttrs style.Attr = style.Bold
+	if p.ContextMuted {
+		crumbFG = t.FGSecondary
+		crumbAttrs = 0
+	}
+	crumbTip := cmp.Or(strings.TrimSpace(p.ContextTooltip), crumbLabel)
+	var crumbNode element.Node
+	if p.OnContext != nil {
+		crumbNode = component.Box(component.Props{
+			ID:         "hdr-context",
+			Label:      crumbLabel,
+			Tooltip:    crumbTip,
 			Role:       "button",
 			Focusable:  false,
-			Gap:        1,
-			AlignItems: style.Center,
-			FlexShrink: style.Off,
+			FlexShrink: style.On,
+			MinWidth:   style.Zero,
 			MouseShape: style.MouseShapePointer,
-			FG:         t.FGHighlight,
+			FG:         crumbFG,
 			When: style.When{
 				style.Hovered: {Ink: style.Ink{FG: t.Primary}},
 			},
-		},
-			component.Text(activeLabel, style.Style{Attrs: style.Bold, TextWrap: style.WrapNone}),
-			component.Text("▾", style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone}),
-		)
-		leftItems = append(leftItems,
-			component.Text("/", faint),
-			component.Popover(component.PopoverProps{
-				Props: component.Props{
-					ID:        "hdr-ws-popover",
-					Label:     "Workspaces",
-					Material:  style.Panel,
-					Elevation: 2,
-					Border:    style.Border{Frame: style.FrameNone},
-					Padding:   style.All(0),
-					Width:     style.Cells(26),
-				},
-				Side: style.Bottom | style.Left,
-				Open: state.Bind(wsMenuOpen, setWsMenuOpen),
-				Content: ActionMenu(ActionMenuProps{
-					ID:          "hdr-ws-menu",
-					Label:       "Workspaces",
-					Items:       menuItems,
-					SelectFirst: true,
-					OnClose:     func() { setWsMenuOpen(false) },
-				}),
-			}, pickerTrigger),
-		)
+			OnClick: func(*event.MouseEvent) { p.OnContext() },
+		}, component.Text(crumbLabel, style.Style{Attrs: crumbAttrs, TextWrap: style.WrapTruncate}))
 	} else {
-		// Legacy fallback when Workspaces is empty (unit tests).
-		leftItems = append(leftItems, component.Text("/", faint))
-		if p.ViewTitle != "" {
-			leftItems = append(leftItems,
-				component.Text(p.ViewTitle, style.Style{FG: t.FGHighlight, Attrs: style.Bold, TextWrap: style.WrapTruncate}),
-			)
-		} else if p.SessionTitle != "" {
-			leftItems = append(leftItems,
-				component.Text(p.SessionTitle, style.Style{FG: t.FGHighlight, Attrs: style.Bold, TextWrap: style.WrapTruncate}),
-			)
-		} else {
-			leftItems = append(leftItems, component.Text("New chat", quiet))
-		}
+		crumbNode = component.Box(component.Props{
+			ID:         "hdr-context",
+			FlexShrink: style.On,
+			MinWidth:   style.Zero,
+		}, component.Text(crumbLabel, style.Style{
+			FG:       crumbFG,
+			Attrs:    crumbAttrs,
+			TextWrap: style.WrapTruncate,
+		}))
+	}
+
+	leftItems := []element.Node{
+		brand,
+		component.Text("/", faint),
+		crumbNode,
 	}
 
 	var rightItems []element.Node
 
-	// Quiet live Activity pill when background agents/processes/jobs are active.
-	if p.ActiveTasks > 0 && p.OnActivity != nil {
-		actLabel := fmt.Sprintf("● %d", p.ActiveTasks)
-		rightItems = append(rightItems, component.RichText(component.Props{
-			ID:         "hdr-activity",
-			Label:      "Active work",
-			Tooltip:    fmt.Sprintf("%s running", Plural(p.ActiveTasks, "task", "tasks")),
-			Role:       "button",
-			Focusable:  false,
-			TextWrap:   style.WrapNone,
-			FlexShrink: style.Off,
-			MouseShape: style.MouseShapePointer,
-			FG:         t.Primary,
-			Attrs:      style.Bold,
-			When: style.When{
-				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
-			},
-			OnClick: func(*event.MouseEvent) { p.OnActivity() },
-		}, text.Span{Text: actLabel}))
-	}
-
+	// Conditional live indicators: strictly 0 cells when idle.
 	if p.Paused {
 		if p.OnPaused != nil {
 			rightItems = append(rightItems, component.RichText(component.Props{
 				ID:         "hdr-paused",
 				Label:      "Paused",
 				Tooltip:    "Manage emergency stop",
+				Shortcut:   keys.Hint(c, keys.CmdEmergencyStop),
 				Role:       "button",
 				Focusable:  false,
 				TextWrap:   style.WrapNone,
@@ -1620,12 +1438,74 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 		}
 	}
 
+	if p.VoiceDictating || p.VoiceActive || p.VoiceWakeArmed {
+		vLabel := "◎ Wake"
+		vFG := t.FGSecondary
+		var vAttrs style.Attr
+		vTip := "Voice wake word active"
+		if phrase := strings.TrimSpace(p.VoiceWakePhrase); phrase != "" {
+			vTip = `Voice · say "` + phrase + `" or click to talk`
+		}
+		if p.VoiceDictating {
+			vLabel = "● Dictating"
+			vFG = t.Primary
+			vAttrs = style.Bold
+			vTip = "Finish dictation"
+		} else if p.VoiceActive {
+			vLabel = "● Voice"
+			vFG = t.Primary
+			vAttrs = style.Bold
+			vTip = "Voice active (click to stop)"
+		}
+		rightItems = append(rightItems, component.RichText(component.Props{
+			ID:         "hdr-voice",
+			Label:      vLabel,
+			Tooltip:    vTip,
+			Shortcut:   voiceHint,
+			Role:       "button",
+			Focusable:  false,
+			TextWrap:   style.WrapNone,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         vFG,
+			Attrs:      vAttrs,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				if p.OnVoice != nil {
+					p.OnVoice()
+				}
+			},
+		}, text.Span{Text: vLabel}))
+	}
+
+	if p.ActiveTasks > 0 && p.OnActivity != nil {
+		actLabel := fmt.Sprintf("● %d", p.ActiveTasks)
+		rightItems = append(rightItems, component.RichText(component.Props{
+			ID:         "hdr-activity",
+			Label:      "Activity",
+			Tooltip:    fmt.Sprintf("%s active — open Activity", Plural(p.ActiveTasks, "task", "tasks")),
+			Role:       "button",
+			Focusable:  false,
+			TextWrap:   style.WrapNone,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         t.Primary,
+			Attrs:      style.Bold,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+			},
+			OnClick: func(*event.MouseEvent) { p.OnActivity() },
+		}, text.Span{Text: actLabel}))
+	}
+
 	if p.UpdateVersion != "" && showServerAndProfile {
 		if p.OnUpdate != nil {
 			rightItems = append(rightItems, component.RichText(component.Props{
 				ID:         "hdr-update",
 				Label:      "Update " + p.UpdateVersion,
-				Tooltip:    "View available update",
+				Tooltip:    "Open Updates",
 				Role:       "button",
 				Focusable:  false,
 				TextWrap:   style.WrapNone,
@@ -1673,7 +1553,7 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 			AlignItems: style.Center,
 			FlexShrink: style.Off,
 		},
-			hdrLink("hdr-server", srv, "Server and remote connections", p.OnServer),
+			hdrLink("hdr-server", srv, "Server and remote settings", p.OnServer),
 			component.Text(" / ", faint),
 			hdrLink("hdr-profile", "@"+prof, "Switch profile", p.OnProfile),
 		))
@@ -1682,7 +1562,73 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 		rightItems = append(rightItems, hdrLink("hdr-profile", "@"+prof, "Switch profile", p.OnProfile))
 	}
 
-	// Tooltip- and hover-preserving compact icon trigger (fixes compact header stripping tooltips!).
+	// Always-legible Palette trigger (never collapses to a bare search icon).
+	searchFG := style.Mix(t.FGSecondary, t.FGDisabled, 0.45)
+	kbdFG := t.FGSecondary
+	if showWideSearch {
+		var kbdNode element.Node
+		if palHint != "" {
+			kbdNode = component.Text(palHint, style.Style{FG: kbdFG, TextWrap: style.WrapNone, FlexShrink: style.Off})
+		}
+		rightItems = append(rightItems, component.Button(component.ButtonProps{
+			Props: component.Props{
+				ID:             "hdr-search",
+				Label:          "Search",
+				Tooltip:        "Command palette",
+				Material:       style.Panel,
+				Elevation:      -1,
+				JustifyContent: style.Start,
+				FG:             searchFG,
+				Width:          style.Cells(21),
+				FlexShrink:     style.Off,
+				OnClick: func(*event.MouseEvent) {
+					if p.OnSearch != nil {
+						p.OnSearch()
+					}
+				},
+			},
+			Icon:    component.IconSearch,
+			NoFocus: true,
+		},
+			component.Spacer(),
+			kbdNode,
+		))
+	} else {
+		jumpText := component.IconSearch.Glyph() + " Jump"
+		if palCompact != "" {
+			jumpText += " · " + palCompact
+		}
+		rightItems = append(rightItems, component.Box(component.Props{
+			ID:         "hdr-search",
+			Label:      "Jump",
+			Tooltip:    "Command palette",
+			Shortcut:   palHint,
+			Role:       "button",
+			Material:   style.Panel,
+			Elevation:  -1,
+			Padding:    style.XY(1, 0),
+			Focusable:  false,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         t.FGSecondary,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				if p.OnSearch != nil {
+					p.OnSearch()
+				}
+			},
+		}, component.Text(jumpText, style.Style{TextWrap: style.WrapNone})))
+	}
+
+	// Pure BMP Unicode bell + literal BMP '?' (zero Nerd Font PUA glyphs).
+	const (
+		bellGlyph = "⍾"
+		helpGlyph = "?"
+	)
+	notifTip := cmp.Or(p.NotifTooltip, "Notifications")
+
 	compactIcon := func(id, glyph, label, tooltip, shortcut string, fg style.Color, fn func()) *element.Element {
 		return component.Box(component.Props{
 			ID:         id,
@@ -1705,95 +1651,8 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 		}, component.Text(glyph, style.Style{TextWrap: style.WrapNone}))
 	}
 
-	// Adaptive Search trigger: full pill (>=134), compact pill (112..133), icon (<112).
-	searchFG := style.Mix(t.FGSecondary, t.FGDisabled, 0.55)
-	kbdFG := style.Mix(t.FGDisabled, t.BGInset, 0.16)
-	switch {
-	case showFullSearch:
-		rightItems = append(rightItems, component.Button(component.ButtonProps{
-			Props: component.Props{
-				ID:             "hdr-search",
-				Label:          "Search",
-				Tooltip:        "Command palette",
-				Material:       style.Panel,
-				Elevation:      -1,
-				JustifyContent: style.Start,
-				FG:             searchFG,
-				Width:          style.Cells(22),
-				Focusable:      false,
-				TabIndex:       -1,
-				FlexShrink:     style.Off,
-				OnClick: func(*event.MouseEvent) {
-					if p.OnSearch != nil {
-						p.OnSearch()
-					}
-				},
-			},
-			Icon: component.IconSearch,
-		},
-			component.Spacer(),
-			component.Text("Ctrl+K", style.Style{FG: kbdFG, TextWrap: style.WrapNone, FlexShrink: style.Off}),
-		))
-	case showMidSearch:
-		rightItems = append(rightItems, component.Button(component.ButtonProps{
-			Props: component.Props{
-				ID:             "hdr-search",
-				Label:          "",
-				Tooltip:        "Command palette",
-				Material:       style.Panel,
-				Elevation:      -1,
-				JustifyContent: style.Center,
-				FG:             searchFG,
-				Width:          style.Cells(12),
-				Focusable:      false,
-				TabIndex:       -1,
-				FlexShrink:     style.Off,
-				OnClick: func(*event.MouseEvent) {
-					if p.OnSearch != nil {
-						p.OnSearch()
-					}
-				},
-			},
-			Icon: component.IconSearch,
-		},
-			component.Text("Ctrl+K", style.Style{FG: kbdFG, TextWrap: style.WrapNone, FlexShrink: style.Off}),
-		))
-	default:
-		rightItems = append(rightItems, compactIcon("hdr-search", component.IconSearch.Glyph(), "Search", "Command palette", "Ctrl+K", t.FGSecondary, p.OnSearch))
-	}
-
-	const (
-		micGlyph  = "\uf130"
-		bellGlyph = "\uf49a"
-		helpGlyph = "\uf420"
-	)
-	notifTip := cmp.Or(p.NotifTooltip, "Notifications")
-
-	// Always-visible Voice mic (dim when unconfigured, ready/lit when enabled/active).
-	micFG := t.FGDisabled
-	voiceTip := "Voice (set up hands-free speech)"
-	voiceClick := p.OnOpenVoice
-	if p.VoiceActive {
-		micFG = t.Primary
-		voiceTip = "Voice active (click to stop)"
-		voiceClick = p.OnToggleVoice
-	} else if p.VoiceEnabled {
-		micFG = t.FGSecondary
-		voiceTip = "Voice (click to talk)"
-		voiceClick = p.OnToggleVoice
-		if p.VoiceWakeArmed {
-			if phrase := strings.TrimSpace(p.VoiceWakePhrase); phrase != "" {
-				voiceTip = `Voice · say "` + phrase + `" or click to talk`
-			} else {
-				voiceTip = "Voice · wake word active"
-			}
-		}
-	}
-	if voiceClick == nil {
-		voiceClick = p.OnToggleVoice
-	}
-
 	roomyIcon := func(id, glyph, bottomGlyph, label, tooltip, shortcut string, fg, bottomFG style.Color, fn func()) *element.Element {
+		w := max(3, text.Width(glyph)+2)
 		return component.Col(component.Props{
 			ID:             id,
 			Label:          label,
@@ -1801,7 +1660,7 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 			Shortcut:       shortcut,
 			Role:           "button",
 			TabIndex:       -1,
-			Width:          style.Cells(3),
+			Width:          style.Cells(w),
 			Height:         style.Cells(3),
 			AlignItems:     style.Center,
 			JustifyContent: style.Center,
@@ -1824,39 +1683,37 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 		)
 	}
 
-	var voiceBtn, notifBtn, helpBtn *element.Element
+	bellText := bellGlyph
+	bellFG := t.FGSecondary
+	if p.BlockingPrompts > 0 {
+		bellText = fmt.Sprintf("%s %d", bellGlyph, p.BlockingPrompts)
+		bellFG = t.Warning
+	} else if p.HasUnread {
+		bellFG = t.Primary
+	}
+
+	var notifBtn, helpBtn *element.Element
 	if !roomy {
-		bellFG := t.FGSecondary
-		if p.HasUnread {
-			bellFG = t.Primary
-		}
-		if voiceClick != nil {
-			voiceBtn = compactIcon("hdr-voice", micGlyph, "Voice", voiceTip, "Alt+V", micFG, voiceClick)
-		}
-		notifBtn = compactIcon("hdr-notifications", bellGlyph, "Notifications", notifTip, "Alt+N", bellFG, p.OnNotifications)
-		helpBtn = compactIcon("hdr-help", helpGlyph, "Keyboard shortcuts", "Keyboard shortcuts", "?", t.FGSecondary, p.OnShortcuts)
+		notifBtn = compactIcon("hdr-notifications", bellText, "Notifications", notifTip, notifHint, bellFG, p.OnNotifications)
+		helpBtn = compactIcon("hdr-help", helpGlyph, "Keyboard shortcuts", "Keyboard shortcuts", helpHint, t.FGSecondary, p.OnShortcuts)
 	} else {
 		dotTxt := " "
-		if p.HasUnread {
-			dotTxt = "⠈"
+		dotFG := t.Primary
+		if p.BlockingPrompts > 0 {
+			dotTxt = "•"
+			dotFG = t.Warning
+		} else if p.HasUnread {
+			dotTxt = "•"
 		}
-		if voiceClick != nil {
-			voiceBtn = roomyIcon("hdr-voice", micGlyph, " ", "Voice", voiceTip, "Alt+V", micFG, t.FG, voiceClick)
-		}
-		notifBtn = roomyIcon("hdr-notifications", bellGlyph, dotTxt, "Notifications", notifTip, "Alt+N", t.FGSecondary, t.FG, p.OnNotifications)
-		helpBtn = roomyIcon("hdr-help", helpGlyph, " ", "Keyboard shortcuts", "Keyboard shortcuts", "?", t.FGSecondary, t.FG, p.OnShortcuts)
+		notifBtn = roomyIcon("hdr-notifications", bellText, dotTxt, "Notifications", notifTip, notifHint, bellFG, dotFG, p.OnNotifications)
+		helpBtn = roomyIcon("hdr-help", helpGlyph, " ", "Keyboard shortcuts", "Keyboard shortcuts", helpHint, t.FGSecondary, t.FG, p.OnShortcuts)
 	}
 
 	iconsGap := style.Cells(1)
 	if !roomy {
 		iconsGap = style.Cells(2)
 	}
-	var iconNodes []element.Node
-	if voiceBtn != nil {
-		iconNodes = append(iconNodes, voiceBtn)
-	}
-	iconNodes = append(iconNodes, notifBtn, helpBtn)
-	rightItems = append(rightItems, component.Row(component.Props{Gap: iconsGap, AlignItems: style.Center, FlexShrink: style.Off}, iconNodes...))
+	rightItems = append(rightItems, component.Row(component.Props{Gap: iconsGap, AlignItems: style.Center, FlexShrink: style.Off}, notifBtn, helpBtn))
 
 	hairColor := style.Mix(t.Border, t.BG, 0.25)
 	return component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off},
@@ -1881,12 +1738,6 @@ var headerBarComp = component.New(func(c *state.Ctx, args headerBarArgs) element
 // resizing across WideFrom never unmounts or remounts right or open dialogs.
 func ResponsiveWorkbench(id string, vp style.Size, leftCols int, compactTop, left, right element.Node) *element.Element {
 	return responsiveWorkbench(id, vp, leftCols, 1, false, compactTop, left, right, nil)
-}
-
-// ResponsiveWorkbenchFlushCollapsible renders a flush (zero divider margin, zero outer right padding)
-// Master-Detail SplitPane where dragging the divider past the collapse threshold invokes onCollapseLeft.
-func ResponsiveWorkbenchFlushCollapsible(id string, vp style.Size, leftCols int, compactTop, left, right element.Node, onCollapseLeft func()) *element.Element {
-	return responsiveWorkbench(id, vp, leftCols, 0, true, compactTop, left, right, onCollapseLeft)
 }
 
 // ResponsiveDualWorkbenchFlushCollapsible renders a flush three-pane Chat workbench with optional
@@ -2074,21 +1925,6 @@ func responsiveWorkbench(id string, vp style.Size, leftCols, rightTop int, flush
 	)
 }
 
-// WorkbenchCols renders Archetype A (Master-Detail SplitPane) with a snug content-fitted sidebar width in cells
-// matching Matrix cmd/guide's sidebar sizing so wide viewports never leave dead empty voids in the left rail.
-func WorkbenchCols(id string, vp style.Size, leftCols int, left, right element.Node) *element.Element {
-	return ResponsiveWorkbench(id, vp, leftCols, nil, left, right)
-}
-
-// Workbench renders Archetype A (Master-Detail SplitPane) following Matrix cmd/guide's borderless split pattern.
-func Workbench(id string, vp style.Size, ratio float64, left, right element.Node) *element.Element {
-	cols := int(float64(max(vp.W-4, 1)) * ratio)
-	if cols < 18 {
-		cols = 18
-	}
-	return WorkbenchCols(id, vp, cols, left, right)
-}
-
 // KeyedScrollBody wraps scrollable content with an explicit reconciliation key so switching sections
 // resets scroll offset cleanly without remounting on viewport resize.
 func KeyedScrollBody(key string, followEnd bool, children ...element.Node) *element.Element {
@@ -2097,6 +1933,7 @@ func KeyedScrollBody(key string, followEnd bool, children ...element.Node) *elem
 	return component.ScrollView(component.ScrollViewProps{
 		Props:     props,
 		FollowEnd: followEnd,
+		NoFocus:   true,
 	},
 		component.Col(component.Props{
 			Width:      style.Full,
@@ -2110,6 +1947,17 @@ func KeyedScrollBody(key string, followEnd bool, children ...element.Node) *elem
 // ScrollBody wraps scrollable content with symmetric right-edge alignment (ScrollView already reserves 1 cell for its scrollbar).
 func ScrollBody(followEnd bool, children ...element.Node) *element.Element {
 	return KeyedScrollBody("", followEnd, children...)
+}
+
+// InlineBody returns an intrinsic-height Column for embedding a view inside an outer ScrollView
+// (such as the unified Settings right pane), avoiding nested ScrollViews and FlexBasis: Zero collapse.
+func InlineBody(key string, children ...element.Node) *element.Element {
+	return component.Col(component.Props{
+		Key:        key,
+		Width:      style.Full,
+		Gap:        1,
+		FlexShrink: style.Off,
+	}, children...)
 }
 
 // LoadingRow renders a uniform native Matrix Spinner paired with a plain-English loading label.

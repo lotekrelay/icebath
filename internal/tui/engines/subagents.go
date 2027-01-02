@@ -55,6 +55,7 @@ func (s subagentRow) running() bool {
 type SubagentsDialogProps struct {
 	Runtime       *rt.Runtime
 	SessionID     string
+	Embedded      bool
 	OnClose       func()
 	OnNotice      func(string)
 	OnOpenSession func(id string)
@@ -341,6 +342,9 @@ var SubagentsDialog = component.New(func(c *state.Ctx, p SubagentsDialogProps) e
 		body = append(body, kit.EmptyState(t, "No subagents", "", nil))
 	}
 
+	if p.Embedded {
+		return kit.KeyedScrollBody("subagents-inline", false, body...)
+	}
 	var dlgHeight style.Dimension
 	var content element.Node = component.Col(component.Props{Width: style.Full, Gap: 1}, body...)
 	if vp.H < kit.RoomyFrom {

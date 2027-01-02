@@ -259,7 +259,7 @@ var autoBatchFormDialog = component.New(func(c *state.Ctx, p autoBatchFormDialog
 
 	formTabs := kit.SegmentedBar("batch-form-tab", []kit.SegmentOption{
 		{Label: "Dataset", Value: "dataset"},
-		{Label: "Model & Tools", Value: "model"},
+		{Label: "Model", Value: "model"},
 		{Label: "Execution", Value: "execution"},
 		{Label: "Output", Value: "output"},
 	}, tab, setTab)
@@ -764,7 +764,7 @@ var batchDetailDialog = component.New(func(c *state.Ctx, p batchDetailDialogProp
 			rows = append(rows, kit.ListRow(t, "Execution", strings.Join(execParts, " · "), ""))
 		}
 		if len(modelParts) > 0 {
-			rows = append(rows, kit.ListRow(t, "Model & tools", strings.Join(modelParts, " · "), ""))
+			rows = append(rows, kit.ListRow(t, "Model", strings.Join(modelParts, " · "), ""))
 		}
 		if o.GetPrefill() != "" || len(o.GetWritable()) > 0 {
 			var extra []string

@@ -1,0 +1,1014 @@
+1. Sessions
+  - Create Session: Chat
+  - List Sessions: Chat
+  - Get Session: Chat
+  - Resolve Session: Plumbing
+  - Pick Session To Continue: Plumbing
+  - Rename Session: Chat
+  - Delete Session: Chat
+  - Update Session Flags: Chat
+  - Branch Session: Chat
+  - Search Session Messages: Chat
+  - List Rewindable Prompts: Chat
+  - Get Message Page: Chat
+  - Expand Display Message: Chat
+  - List Prompt Timeline: Chat
+  - Jump To Timeline Prompt: Chat
+  - Poll Stored Messages: Plumbing
+  - Export Sessions: Chat
+  - Import Transcripts: Chat
+  - Save Or Upload Sessions: Chat
+  - List Upload Destinations: Plumbing
+  - Restore Session Export: Chat
+  - Upload Session Export: Chat
+  - Upload Session Export Part: Plumbing
+  - List External Importers: Settings
+  - List Importable Sessions: Settings
+  - Adopt External Session: Settings
+  - Preview External Session: Settings
+  - List Filter Conditions: Plumbing
+  - Parse Session Filter: Plumbing
+  - Prune Sessions: Settings
+  - Archive Sessions: Settings
+  - Get Store Stats: Settings
+  - Maintain Session Store: Settings
+  - Refresh System Prompts: Settings
+  - Repair System Prompts: Settings
+  - List Lost Turns: Chat
+  - Discard Lost Turns: Chat
+  - Watch Session Changes: Plumbing
+  - Get Store Notices: Plumbing
+  - Get Usage Insights: Settings
+  - Get Usage Analytics: Settings
+  - Recap Session Activity: Chat
+  - Get Session Inventory: Chat
+2. Turns
+  - Send Input: Chat
+  - Stop Reply: Chat
+  - Watch Session Stream: Plumbing
+  - Run Single Turn: Plumbing
+  - Close Client Window: Plumbing
+  - Preview Window Closure: Plumbing
+  - Summarize Session Visit: Plumbing
+  - Compare Spawn Trees: Activity
+  - List Live Sessions: Activity
+  - Unload Session: Plumbing
+  - End Session: Chat
+  - Renew Session: Chat
+  - Leave Session: Plumbing
+  - Edit User Message: Chat
+  - Approve Prompt: Chat Prompt
+  - Deny Prompt: Chat Prompt
+  - Confirm Destructive Command: Chat Prompt
+  - Answer Agent Question: Chat Prompt
+  - Dismiss Agent Questions: Chat Prompt
+  - List Subagents: Activity
+  - Interrupt Subagent: Activity
+  - Steer Active Reply: Chat
+  - Pause Subagent Spawning: Activity
+  - Tail Subagent Transcript: Activity
+  - List Spawn Trees: Activity
+  - Load Spawn Tree: Activity
+  - Pin Provider Account: Chat
+  - Handle Account Limit: Chat Prompt
+  - Finalize Sessions: Plumbing
+  - Get Session Overrides: Chat
+  - Set Session Model: Chat
+  - Set Reasoning Effort: Chat
+  - Set Busy Queue Mode: Chat
+  - Set Speed Tier: Chat
+  - Set Mixture Preset: Chat
+  - List Queued Messages: Chat
+  - Edit Queued Message: Chat
+  - Remove Queued Message: Chat
+  - Reorder Queued Message: Chat
+  - Promote Queued Message: Chat
+  - Release Held Queue: Chat
+  - Clear Message Queue: Chat
+  - Watch Live Sessions: Plumbing
+  - Run One-Shot Completion: Plumbing
+  - Get Context Usage: Chat
+  - Stage Attachment: Chat
+  - Remove Staged Attachment: Chat
+  - List Staged Attachments: Chat
+  - Detect Dropped Files: Plumbing
+  - React To Message: Chat
+  - Redirect Running Reply: Chat
+  - Resize Terminal View: Plumbing
+  - List Session Events: Plumbing
+  - Get Replay Buffer Stats: Plumbing
+  - Get Session Controls: Plumbing
+  - Apply Session Control: Plumbing
+  - Acknowledge Prompt Delivery: Plumbing
+  - List Active Work Roster: Activity
+  - Inject External Message: Plumbing
+  - Get Session Tasks: Chat
+  - Set File Edit Policy: Chat
+  - Ask Side Question: Chat
+  - Start Background Task: Chat
+3. Goals
+  - List Standing Goals: Chat
+  - Set Standing Goal: Chat
+  - Pause Standing Goal: Chat
+  - Resume Standing Goal: Chat
+  - Clear Standing Goal: Chat
+  - Wake Standing Goal: Chat
+  - Add Subgoal Criterion: Chat
+  - Remove Subgoal Criterion: Chat
+  - Clear Subgoal Criteria: Chat
+  - Add Verification Gate: Chat
+  - Remove Verification Gate: Chat
+  - Clear Verification Gates: Chat
+4. Commands
+  - Report Client Command: Plumbing
+  - Run Slash Command: Chat
+  - List Quick Commands: Settings
+  - Save Quick Command: Settings
+  - Remove Quick Command: Settings
+  - Collapse Long Paste: Plumbing
+  - Measure Prompt Size: Settings
+  - List Prompt Surfaces: Settings
+  - Complete Reference Token: Plumbing
+  - List Reference Prefixes: Plumbing
+  - Format Path Reference: Plumbing
+  - Preview Link: Chat
+  - List Link Previewers: Plumbing
+  - Preview GitHub Pull Request: Chat
+  - Preview Linear Issue: Chat
+  - List Slash Commands: Plumbing
+  - Complete Slash Command: Plumbing
+  - Resolve Named Commands: Plumbing
+  - Suggest Command Continuation: Plumbing
+5. Projects
+  - List Projects: Projects
+  - Create Project: Projects
+  - Update Project Details: Projects
+  - Add Project Folder: Projects
+  - Remove Project Folder: Projects
+  - Set Main Folder: Projects
+  - Label Project Folder: Projects
+  - Archive Project: Projects
+  - Delete Project: Projects
+  - Set Default Project: Projects
+  - Enter Project Folder: Projects
+  - Bind Task Board: Projects
+  - Get Project Tree: Projects
+  - List Project Sessions: Projects
+  - Locate Folder Project: Plumbing
+  - Detect Folder Facts: Plumbing
+  - List Repositories: Projects
+  - Record Client Repositories: Plumbing
+  - Run Project Verification: Projects
+  - Get Verification Status: Projects
+6. Workspace
+  - List Session Worktrees: Workspace
+  - Repair Working Directory: Workspace
+  - List Checkpoints: Workspace
+  - Diff Checkpoint: Workspace
+  - Restore Checkpoint: Workspace
+  - Get Store Status: Settings
+  - Prune Checkpoints: Settings
+  - Clear Checkpoints: Settings
+  - Get Language Server Status: Settings
+  - Install Language Servers: Settings
+  - Locate Server Binary: Settings
+  - Stop Language Servers: Settings
+  - Add Language Server: Settings
+  - Toggle Language Server: Settings
+  - Remove Language Server: Settings
+  - Trust Workspace Directories: Settings
+  - Get Workspace Info: Plumbing
+  - List Directory Entries: Workspace
+  - Read File: Workspace
+  - Stream File: Plumbing
+  - Stat File: Plumbing
+  - Write File: Workspace
+  - Rename Path: Workspace
+  - Get Git Repository: Plumbing
+  - Get Repository Root: Plumbing
+  - List Worktrees: Workspace
+  - Audit Worktrees: Settings
+  - Prune Stale Worktrees: Settings
+  - Restore Archived Worktree: Workspace
+  - Create Worktree: Workspace
+  - Open Session Worktree: Workspace
+  - Enter Worktree: Workspace
+  - Check Worktree Cleanliness: Plumbing
+  - List Owned Worktrees: Workspace
+  - Settle Worktree: Workspace
+  - Finish Session Worktrees: Workspace
+  - Recreate Removed Worktree: Workspace
+7. Boards
+  - List Boards: Boards
+  - Watch Boards: Plumbing
+  - Save Board: Boards
+  - Set Active Board: Boards
+  - Remove Board: Boards
+  - Get Board Details: Boards
+  - Export Board: Boards
+  - Import Board: Boards
+  - Initialize Board: Plumbing
+  - List Board Tasks: Boards
+  - Get Task Details: Boards
+  - Save Task: Boards
+  - Move Task: Boards
+  - Add Task Comment: Boards
+  - Assign Task: Boards
+  - Remove Task: Boards
+  - Reclaim Running Task: Boards
+  - Set Task Model: Boards
+  - Set Task Workspace: Boards
+  - Claim Task Manually: Boards
+  - Renew Task Heartbeat: Plumbing
+  - Attach Task File: Boards
+  - Remove Task Attachment: Boards
+  - Download Task Attachment: Boards
+  - Link Task Dependency: Boards
+  - Unlink Task Dependency: Boards
+  - Specify Triage Task: Boards
+  - Decompose Triage Task: Boards
+  - Apply Bulk Task Change: Boards
+  - Create Task Swarm: Boards
+  - Read Swarm Blackboard: Boards
+  - Post Blackboard Entry: Boards
+  - Estimate Task Size: Boards
+  - Get Worker Context: Boards
+  - Read Worker Log: Boards
+  - List Task Attempts: Boards
+  - Get Task Attempt: Boards
+  - List Active Workers: Boards
+  - Inspect Worker Status: Boards
+  - Terminate Worker Attempt: Boards
+  - Get Board Stats: Boards
+  - List Board Assignees: Boards
+  - List Task Diagnostics: Boards
+  - Get Board Workflow: Plumbing
+  - Configure Board Orchestration: Settings
+  - Subscribe To Task: Boards
+  - List Task Subscriptions: Boards
+  - Unsubscribe From Task: Boards
+  - List Home Channels: Boards
+  - Subscribe Home Channel: Boards
+  - Unsubscribe Home Channel: Boards
+  - Run Board Dispatch: Boards
+  - Garbage Collect Board: Settings
+  - Repair Board Database: Settings
+  - List Board Events: Boards
+  - Watch Board Events: Plumbing
+  - List Event Kinds: Plumbing
+8. Memory
+  - Get Memory State: Settings
+  - Add Memory Entry: Settings
+  - Edit Memory Entry: Settings
+  - Remove Memory Entry: Settings
+  - Approve Memory Write: Chat Prompt
+  - Reject Memory Write: Chat Prompt
+  - List Learning Journey: Settings
+  - Get Journey Node: Settings
+  - Edit Journey Node: Settings
+  - Delete Journey Node: Settings
+  - Reset Memory Notes: Settings
+  - Configure External Memory: Settings
+9. Models
+  - Check Fallback Models: Settings
+  - List Model Aliases: Settings
+  - Save Model Alias: Settings
+  - Remove Model Alias: Settings
+  - Get Codex Status: Settings
+  - Switch Provider Backend: Settings
+  - List Codex Extras: Settings
+  - Get Local Models Overview: Settings
+  - Watch Local Models Overview: Plumbing
+  - List Model Catalog: Settings
+  - Watch Model Catalog: Plumbing
+  - Refresh Model Catalog: Settings
+  - Search Hugging Face: Settings
+  - List Repository Builds: Settings
+  - Get Repository License: Settings
+  - Discover Local Servers: Settings
+  - Install Inference Engine: Settings
+  - Download Local Model: Settings
+  - Activate Local Model: Settings
+  - Select Downloaded Model: Settings
+  - Verify Model Checksums: Settings
+  - Delete Local Model: Settings
+  - Clear Engine Failure: Settings
+  - List Configured Providers: Settings
+  - List Provider Templates: Settings
+  - List Provider Models: Settings
+  - Evaluate Model Guards: Chat Prompt
+  - Allow Guarded Model: Chat Prompt
+  - Set Primary Model: Settings
+  - Add Provider: Settings
+  - Remove Provider: Settings
+  - Rename Provider: Settings
+  - Set Provider URL: Settings
+  - Connect Provider Credentials: Settings
+  - Remove Provider Account: Settings
+  - Select Active Account: Settings
+  - Toggle Account Rotation: Settings
+  - Toggle External Credentials: Settings
+  - Toggle Model Visibility: Settings
+  - Toggle Provider Enabled: Settings
+  - List Limit Overrides: Settings
+  - Save Limit Override: Settings
+  - Remove Limit Override: Settings
+  - Get Account Usage: Settings
+  - Renew Account Token: Settings
+  - Reset Rate Limits: Settings
+  - Reorder Account Priority: Settings
+  - Rename Provider Account: Settings
+  - Get Auth Status: Settings
+  - Import Environment Key: Settings
+  - Sign Out Provider: Settings
+  - List Retired Models: Settings
+  - Replace Retired Model: Settings
+  - Set Default Model: Settings
+  - Set Allowed Models: Settings
+  - Set Exhausted Behavior: Settings
+  - Set Model Timeouts: Settings
+  - Remove Model Timeouts: Settings
+  - Load Provider Model: Settings
+  - Unload Provider Model: Settings
+10. Relays
+  - Get Relay Status: Settings
+  - Create Relay Client: Settings
+  - Rotate Client Key: Settings
+  - Update Relay Client: Settings
+  - Remove Relay Client: Settings
+  - List Exposed Models: Settings
+  - Watch Relay Status: Plumbing
+  - Get Sign-In Proxy Status: Settings
+11. Media
+  - List Media Services: Settings
+  - List Service Models: Settings
+  - Choose Media Service: Settings
+  - Set Generation Model: Settings
+  - Toggle Video Generation: Settings
+  - Generate Image: Chat
+  - Preview Media Image: Chat
+  - Get Playback State: Widget
+  - List Spotify Devices: Widget
+  - Control Playback: Widget
+12. Peers
+  - List Peers: Settings
+  - Save Peer: Settings
+  - Remove Peer: Settings
+  - Check Peer Connection: Settings
+  - Start Peer Run: Automate
+  - Get Peer Run Status: Activity
+  - Stop Peer Run: Activity
+  - List Peer Runs: Activity
+  - Watch Peer Runs: Plumbing
+  - Forget Peer Run: Activity
+13. Tools
+  - List Search Backends: Settings
+  - Choose Search Backend: Settings
+  - List Tools: Settings
+  - Toggle Tools: Settings
+  - Search Tools: Plumbing
+  - Configure Toolset Placement: Settings
+  - Stream Saved Tool Output: Chat
+  - Get Client Environment Rules: Plumbing
+14. MCP
+  - List MCP Servers: Settings
+  - Browse MCP Catalog: Settings
+  - Save MCP Server: Settings
+  - Validate MCP Settings: Plumbing
+  - Remove MCP Server: Settings
+  - Toggle MCP Server: Settings
+  - Get MCP Server: Settings
+  - Probe MCP Server: Settings
+  - Set Tool Filter: Settings
+  - Toggle Server Tools: Settings
+  - Change Server Transport: Settings
+  - Save Secret Value: Settings
+  - Check Secret Value: Plumbing
+  - Save Bearer Token: Plumbing
+  - Save Server API Key: Settings
+  - Preview Catalog Config: Plumbing
+  - Clone Catalog Server: Settings
+  - Add MCP Server: Settings
+  - Reload MCP Servers: Settings
+  - Watch Connection Prompts: Plumbing
+  - Answer Connection Prompt: Chat Prompt
+  - Recheck Connection Prompt: Chat Prompt
+  - Retry Failed Connections: Chat Prompt
+  - Get Connection Prompt: Plumbing
+  - Call Served Agent Tool: Plumbing
+  - List Served MCP Tools: Plumbing
+  - Call Served Chat Tool: Plumbing
+  - Relay MCP Stream: Plumbing
+  - Get MCP Endpoint: Settings
+  - List Event Subscriptions: Settings
+  - Manage Event Subscription: Settings
+15. Browser
+  - Get Browser Status: Settings
+  - Connect Browser: Settings
+  - Disconnect Browser: Settings
+  - Close Local Browser: Settings
+  - List Browser Providers: Settings
+  - List Installed Browsers: Settings
+  - Stream One-Time Code Requests: Plumbing
+  - Submit One-Time Code: Chat Prompt
+  - List Vault Items: Settings
+  - Add Vault Item: Settings
+  - Get Vault Item: Settings
+  - Edit Vault Item: Settings
+  - Remove Vault Item: Settings
+  - Toggle Password Manager: Settings
+  - Move Encryption Key: Settings
+  - Unlock Password Manager: Settings
+  - Lock Password Manager: Settings
+16. Desktop
+  - Get Desktop Status: Desktop View
+  - Start Desktop: Desktop View
+  - Stop Desktop: Desktop View
+  - Capture Thumbnail: Desktop View
+  - Take Control: Desktop View
+  - Release Control: Desktop View
+  - Install Desktop Packages: Settings
+  - Submit Install Password: Chat Prompt
+  - Switch Sandbox Image: Settings
+  - Watch Desktop Status: Plumbing
+  - Stream Desktop Display: Desktop View
+  - Issue Viewer Ticket: Plumbing
+  - Get Driver Status: Settings
+  - Check Driver Health: Settings
+  - List Driver Permissions: Settings
+  - Request Driver Permission: Settings
+  - List Available Drivers: Settings
+17. Skills
+  - Get Curator State: Settings
+  - Run Curator Pass: Settings
+  - Stop Curator Run: Settings
+  - Pause Curator Schedule: Settings
+  - Pin Skill: Settings
+  - Lock Skill: Settings
+  - Adopt Skill: Settings
+  - Archive Skill: Settings
+  - Restore Archived Skill: Settings
+  - Undo Curator Run: Settings
+  - Prune Unused Skills: Settings
+  - Purge Archived Skills: Settings
+  - List Skill Changes: Settings
+  - Revert Skill Change: Settings
+  - List Skill Snapshots: Settings
+  - Diff Skill Snapshot: Settings
+  - Restore Skill Snapshot: Settings
+  - Delete Skill Snapshot: Settings
+  - Take Skill Snapshot: Settings
+  - Get Design Pack Status: Settings
+  - List Skills: Settings
+  - Get Skill Details: Settings
+  - Toggle Skill: Settings
+  - Reset Built-In Skill: Settings
+  - List Modified Skills: Settings
+  - Diff Built-In Skill: Settings
+  - Toggle Skill Seeding: Settings
+  - Repair Official Skills: Settings
+  - Reload Skills: Settings
+  - List Skill Bundles: Settings
+  - Save Skill Bundle: Settings
+  - Delete Skill Bundle: Settings
+  - Search Skill Hub: Settings
+  - Browse Skill Registry: Settings
+  - Inspect Hub Skill: Settings
+  - Stage Hub Skill: Settings
+  - Commit Staged Skill: Settings
+  - Discard Staged Skill: Settings
+  - Check Skill Updates: Settings
+  - Update Hub Skills: Settings
+  - Audit Installed Skills: Settings
+  - Uninstall Hub Skill: Settings
+  - List Publish Registries: Settings
+  - Publish Local Skill: Settings
+  - Export Installed Skills: Settings
+  - List Skill Taps: Settings
+  - Manage Skill Tap: Settings
+  - Trust Project Skills: Settings
+  - List Pending Skill Writes: Chat Prompt
+  - Decide Skill Write: Chat Prompt
+  - Revise Skill Write: Chat Prompt
+  - Import Skill Snapshot: Settings
+  - Watch Secret Prompts: Plumbing
+  - Answer Secret Prompt: Chat Prompt
+18. Extensions
+  - List Extensions: Settings
+  - Browse Extension Catalog: Settings
+  - Inspect Extension Source: Settings
+  - Review Extension Update: Settings
+  - Install Extension: Settings
+  - Cancel Extension Review: Settings
+  - Toggle Extension: Settings
+  - Remove Extension: Settings
+  - Verify Extension Checksums: Settings
+  - Check Extension Updates: Settings
+  - Restart Extension: Settings
+  - Watch Extensions: Plumbing
+  - Preview Extension Pack: Settings
+  - Install Extension Pack: Settings
+  - Cancel Pack Review: Settings
+  - Export Extension Pack: Settings
+  - List Installed Packs: Settings
+  - Remove Extension Pack: Settings
+  - Validate Extension Source: Settings
+  - List Project Extensions: Settings
+  - Decide Project Extension Approval: Settings
+  - Toggle Project Extension: Settings
+  - Forget Project Approval: Settings
+  - Set Project Extension Setting: Settings
+  - Update All Extensions: Settings
+  - List Idle Tasks: Settings
+  - Toggle Idle Task Pause: Settings
+  - Stream Extension Events: Plumbing
+  - Check Host Programs: Plumbing
+  - List Onboarding Extensions: Onboarding
+  - List Widgets: Widget
+  - Watch Widgets: Plumbing
+  - Open Widget: Widget
+  - Send Widget Key: Widget
+  - Tick Widget: Widget
+  - Render Widget: Widget
+  - List Extension Methods: Plumbing
+  - Call Extension Method: Plumbing
+  - Get NeMo Relay Status: Settings
+  - Watch NeMo Relay Status: Plumbing
+  - Toggle NeMo Relay: Settings
+  - Read Plugins Config: Settings
+  - Save Plugins Config: Settings
+19. Schedules
+  - List Scheduled Jobs: Automate
+  - Watch Scheduled Jobs: Plumbing
+  - Save Scheduled Job: Automate
+  - Pause Scheduled Job: Automate
+  - Resume Scheduled Job: Automate
+  - Remove Scheduled Job: Automate
+  - Run Job Now: Automate
+  - Cancel Job Run: Automate
+  - List Run Outputs: Automate
+  - Read Run Output: Automate
+  - List Job Notes: Automate
+  - Update Job Note: Automate
+  - List Job Blueprints: Automate
+  - Create Job From Blueprint: Automate
+  - List Job Suggestions: Automate
+  - Accept Job Suggestion: Automate
+  - Dismiss Job Suggestion: Automate
+  - Preview Schedule Expression: Plumbing
+  - List Job Incidents: Automate
+  - Acknowledge Job Incident: Automate
+  - Lift Rate Limit Hold: Automate
+  - List Job Inbox: Automate
+  - Mark Inbox Item: Automate
+  - Trigger Scheduler Tick: Plumbing
+  - Get Scheduler Status: Automate
+  - Seed Starter Suggestions: Automate
+  - Clear Accepted Suggestions: Automate
+  - List Session Loops: Automate
+  - Watch Session Loops: Plumbing
+  - Get Loop Status: Automate
+  - Configure Session Loop: Automate
+  - Configure Idle Heartbeat: Automate
+  - Set Loop Writable Folders: Automate
+  - Pause Session Loop: Automate
+  - Resume Session Loop: Automate
+  - Stop Session Loop: Automate
+  - Remove Session Loop: Automate
+20. Hooks
+  - List Event Hooks: Settings
+  - Watch Event Hooks: Plumbing
+  - Add Shell Hook: Settings
+  - Edit Shell Hook: Settings
+  - Remove Shell Hook: Settings
+  - Approve Shell Hook: Settings
+  - Revoke Shell Hook: Settings
+  - Test Shell Hook: Settings
+  - Validate Hooks: Settings
+  - Approve All Hooks: Settings
+  - Test Tool Matcher: Plumbing
+  - Add Outbound Webhook: Settings
+  - Edit Outbound Webhook: Settings
+  - Remove Outbound Webhook: Settings
+  - Test Outbound Webhook: Settings
+  - Approve Hook Folder: Settings
+  - Revoke Hook Folder: Settings
+  - Toggle Hook Folder: Settings
+  - Test Hook Folder: Settings
+21. Webhooks
+  - List Webhooks: Settings
+  - Watch Webhooks: Plumbing
+  - Watch Webhook Deliveries: Plumbing
+  - Save Webhook: Settings
+  - Remove Webhook: Settings
+  - Rotate Webhook Secret: Settings
+  - Test Webhook: Settings
+  - List Webhook Deliveries: Settings
+  - Renew External Subscriptions: Settings
+22. Datasets
+  - Get Batch Options: Automate
+  - Get Batch Details: Automate
+  - List Batch Rows: Automate
+  - Start Batch Run: Automate
+  - List Trajectory Files: Automate
+  - Toggle Trajectory Saving: Automate
+  - Upload Trajectory File: Automate
+  - Compress Trajectory: Automate
+  - Get Compression Job: Automate
+23. Channels
+  - List Access Rules: Settings
+  - Approve Pairing Request: Settings
+  - Deny Pairing Request: Settings
+  - Add Allowed User: Settings
+  - Revoke User Access: Settings
+  - Block User: Settings
+  - Unblock User: Settings
+  - Clear Pairing Codes: Settings
+  - List Chat Apps: Settings
+  - Watch Chat Apps: Plumbing
+  - Reconnect Chat App: Settings
+  - Toggle Chat App: Settings
+  - Repair Chat App: Settings
+  - List Known Chats: Settings
+  - Queue Session Handoff: Chat
+  - Get Handoff Status: Plumbing
+  - Cancel Pending Handoff: Chat
+  - Mute Chat: Settings
+  - Pause Reconnect Retries: Settings
+  - Get Connector Status: Settings
+  - Request Link Code: Settings
+  - Get Link Code Status: Settings
+  - Send Chat Message: Plumbing
+  - List Message Targets: Plumbing
+  - React To Chat Message: Plumbing
+  - List Setup Status: Settings
+  - Install Catalog Chat App: Settings
+  - Get Vendor Setup Material: Settings
+  - Watch Setup Status: Plumbing
+24. Rooms
+  - Get Room Capabilities: Plumbing
+  - List Rooms: Rooms
+  - Get Room State: Rooms
+  - Read Room Log: Rooms
+  - Create Room: Rooms
+  - Rename Room: Rooms
+  - Disband Room: Rooms
+  - Send Room Message: Rooms
+  - Upload Room File: Rooms
+  - Withdraw Pending Upload: Rooms
+  - Download Room File: Rooms
+  - List Room Files: Rooms
+  - Stop Room Replies: Rooms
+  - Continue Room Discussion: Rooms
+  - Retry Deferred Reply: Rooms
+  - Discard Deferred Reply: Rooms
+  - Approve Member Prompt: Chat Prompt
+  - List Shareable Peers: Rooms
+  - Share Room With Peer: Rooms
+  - Unshare Room From Peer: Rooms
+  - Get Replica Sync State: Rooms
+  - Promote Room Replica: Rooms
+  - Get Room Hosting History: Rooms
+  - Get Room Settings: Rooms
+  - Update Room Settings: Rooms
+  - Replace Room Members: Rooms
+  - Demote Room Host: Rooms
+  - Watch Room List: Plumbing
+  - Follow Room Stream: Plumbing
+25. Bots
+  - List Bot Roster: Rooms
+  - Get Bot Details: Rooms
+  - Register Bot: Rooms
+  - Unregister Bot: Rooms
+  - Open Bot Session: Rooms
+  - Archive Bot Session: Rooms
+  - Send Bot Message: Rooms
+  - List Bot Messages: Rooms
+  - Get Bot Message: Rooms
+  - Stop Bot Message: Rooms
+  - Resend Bot Message: Rooms
+  - Lift Bot Loop Pause: Rooms
+  - List Teammate Deliveries: Rooms
+  - Sync Relayed Bots: Plumbing
+  - Claim Relayed Messages: Plumbing
+  - Watch Relay Outbox: Plumbing
+  - Submit Relayed Reply: Plumbing
+  - Deliver Relayed Message: Plumbing
+  - Watch Bot Roster: Plumbing
+26. Meetings
+  - Get Call Status: Settings
+  - Join Meeting: Rooms
+  - Leave Meeting: Rooms
+  - Speak In Meeting: Rooms
+  - Get Call Transcript: Rooms
+  - List Recorded Calls: Rooms
+  - Get Pipeline Status: Settings
+  - List Meeting Jobs: Activity
+  - Get Meeting Summary: Activity
+  - Retry Meeting Job: Activity
+  - Watch Meeting Pipeline: Plumbing
+27. Voice
+  - Get Speech Status: Settings
+  - Synthesize Speech: Plumbing
+  - Transcribe Audio: Plumbing
+  - Start Live Dictation: Chat
+  - Feed Dictation Audio: Plumbing
+  - Manage Warm-Up Lease: Plumbing
+  - Arm Wake-Word Listener: Plumbing
+  - Disarm Wake-Word Listener: Plumbing
+  - Pause Wake Microphone: Plumbing
+  - Resume Wake Microphone: Plumbing
+  - Feed Wake Audio: Plumbing
+  - Get Wake-Word Status: Settings
+  - Get Direct Speech Routes: Plumbing
+  - Get Live Voice Status: Settings
+  - Start WebRTC Voice Session: Plumbing
+  - List Speech Services: Settings
+  - Add Speech Program: Settings
+  - Edit Speech Program: Settings
+  - Remove Speech Program: Settings
+  - List Microphones: Settings
+  - List Speakers: Settings
+  - Check Audio Environment: Settings
+  - Install Wake Engine: Settings
+  - List Setting Choices: Plumbing
+  - Choose Speech Service: Settings
+  - Configure Wake Word: Settings
+  - Run Duplex Voice Stream: Plumbing
+  - Open Voice Stream: Plumbing
+  - Push Voice Input: Plumbing
+  - List Active Conversations: Activity
+  - Watch Voice Conversation: Plumbing
+  - Check Stop Phrase: Plumbing
+  - Start Local Voice Mode: Header
+  - Stop Local Voice Mode: Header
+  - Get Local Voice Status: Header
+28. Security
+  - Test Command Rules: Settings
+  - Suggest Allowlist Rules: Settings
+  - List Approval Rules: Settings
+  - Allow Command: Settings
+  - Disallow Command: Settings
+  - Edit Allowlist Rule: Settings
+  - Set Profile Approval Mode: Settings
+  - Set Session Approval Mode: Chat
+  - Get Firewall Status: Settings
+  - Toggle Egress Firewall: Settings
+  - Reload Proxy Rules: Settings
+  - Get Scanner Status: Settings
+  - Watch Scanner Status: Plumbing
+  - Scan Code Patterns: Settings
+  - Run Security Audit: Settings
+  - Get Latest Report: Settings
+  - Repair Security Findings: Settings
+  - Dismiss Security Finding: Settings
+29. Credentials
+  - List Secret Stores: Settings
+  - Reload Secret Stores: Settings
+  - Toggle Secret Store: Settings
+  - Bind Secret Variable: Settings
+  - Unbind Secret Variable: Settings
+  - Rename Bound Variable: Settings
+  - Reorder Secret Stores: Settings
+  - Forget Store Token: Settings
+  - Test Secret Store: Settings
+  - Save Store Token: Settings
+  - Get Store Setup Fields: Settings
+  - Configure Secret Store: Settings
+  - Preview Store Variables: Settings
+  - List Sign-In Subjects: Settings
+  - Start Sign-In Flow: Chat Prompt
+  - Answer Sign-In Prompt: Chat Prompt
+  - Cancel Sign-In Flow: Chat Prompt
+  - Renew Sign-In Session: Settings
+  - Sign Out Account: Settings
+30. Profiles
+  - List Personalities: Settings
+  - Save Personality: Settings
+  - Remove Personality: Settings
+  - List Profiles: Header
+  - Get Profile Details: Settings
+  - Create Profile: Settings
+  - Delete Profile: Settings
+  - Rename Profile: Settings
+  - Export Profile Archive: Settings
+  - Upload Profile Archive: Settings
+  - Import Profile Archive: Settings
+  - Plan Distribution Install: Settings
+  - Install Profile Distribution: Settings
+  - Update Profile Distribution: Settings
+  - Get Distribution Manifest: Settings
+  - Toggle Bundled Skills: Settings
+  - Toggle Import Sync: Settings
+  - Watch Profile Lifecycle: Plumbing
+  - Validate Profile Switch: Header
+  - Set Startup Profile: Settings
+  - Manage Profile Description: Settings
+  - Manage Profile Launcher: Settings
+  - List Profile Launchers: Settings
+  - Settle Profile Cleanup: Settings
+  - Mark Profile Remote: Settings
+  - Manage Profile Persona: Settings
+31. Onboarding
+  - List Migration Sources: Onboarding
+  - Plan Migration: Onboarding
+  - Edit Migration Plan: Onboarding
+  - Apply Migration: Onboarding
+  - Resync Migration: Onboarding
+  - Undo Migration: Onboarding
+  - Archive Source Config: Onboarding
+  - List Completed Imports: Onboarding
+  - Watch Migrations: Plumbing
+  - Get Setup Plan: Onboarding
+  - Record Step Action: Onboarding
+  - Verify Setup Step: Onboarding
+  - Reset Setup Plan: Onboarding
+  - Preview Minimal Mode: Onboarding
+  - Apply Minimal Mode: Onboarding
+  - Get Setup State: Plumbing
+  - Start Setup Run: Onboarding
+  - Skip Setup Run: Onboarding
+  - Watch Setup State: Plumbing
+32. Settings
+  - List Settings: Settings
+  - Get Setting: Settings
+  - Set Setting Value: Settings
+  - Set Multiple Settings: Settings
+  - Rename Table Entry: Settings
+  - Validate Setting: Plumbing
+  - Search Settings: Settings
+  - List Setting Options: Plumbing
+  - Resolve Setting Value: Settings
+  - Save Typed Setting: Settings
+  - Unset Setting: Settings
+  - List Config Files: Settings
+  - Check Config Health: Settings
+  - Show Profile Summary: Settings
+  - Read Raw File: Settings
+  - Write Raw File: Settings
+  - Seed Default File: Settings
+  - Watch Settings: Plumbing
+  - List Languages: Settings
+  - Get Translation Catalog: Plumbing
+  - Resolve Language: Plumbing
+  - Pick Window Language: Settings
+  - Register Client Translations: Plumbing
+  - Export Untranslated Strings: Settings
+  - Reload Environment File: Settings
+33. Backups
+  - List Archives: Settings
+  - Create Archive: Settings
+  - Verify Backup: Settings
+  - Restore Backup: Settings
+  - Delete Archive: Settings
+  - Prune Archives: Settings
+  - List Snapshots: Settings
+  - Create Snapshot: Settings
+  - Delete Snapshot: Settings
+  - Prune Snapshots: Settings
+  - Preview Backup Contents: Settings
+  - Check Databases: Settings
+  - Download Archive: Settings
+  - Upload Archive: Settings
+  - Upload Archive Part: Plumbing
+  - Get Cleanup Status: Settings
+  - Watch Cleanup Status: Plumbing
+  - Run Cleanup Pass: Settings
+  - Track Temporary Path: Settings
+  - Untrack Path: Settings
+  - Delete Tracked Path: Settings
+34. Terminal
+  - Bridge Client Device: Plumbing
+  - Run Shell Command: Chat
+  - List Shell Commands: Chat
+  - List Processes: Activity
+  - Kill Process: Activity
+  - Stop Session Processes: Activity
+  - Send Process Input: Activity
+  - Follow Process Output: Plumbing
+  - Watch Processes: Plumbing
+  - List Execution Backends: Settings
+  - Prepare Execution Backend: Settings
+  - Select Execution Backend: Settings
+  - Stream Sudo Prompts: Plumbing
+  - Submit Sudo Password: Chat Prompt
+35. Runner
+  - List Unattended Runs: Activity
+  - Watch Unattended Runs: Plumbing
+  - Cancel Unattended Run: Activity
+  - List Delivery Target Kinds: Plumbing
+  - Validate Delivery Addresses: Plumbing
+  - List Background Services: Activity
+  - Watch Background Services: Plumbing
+  - Control Background Service: Activity
+  - Wait For Services: Plumbing
+  - List Background Jobs: Activity
+  - Watch Background Jobs: Plumbing
+  - Follow Background Job: Plumbing
+  - Stop Background Job: Activity
+  - Resume Background Job: Activity
+  - Remove Background Job: Activity
+  - List Run Attempts: Activity
+  - Get Session Run Attempt: Plumbing
+  - List Origin Runs: Activity
+  - List Queued Deliveries: Activity
+  - Resend Delivery: Activity
+  - Drop Pending Delivery: Activity
+  - List Dead Targets: Activity
+  - Revive Dead Target: Activity
+36. Installation
+  - List Packages: Settings
+  - Install Packages: Settings
+  - Remove Packages: Settings
+  - Repair Packages: Settings
+  - Check Package Updates: Settings
+  - Update Packages: Settings
+  - Pin Package Version: Settings
+  - Clean Package Cache: Settings
+  - Get Package Environment: Plumbing
+  - List Run History: Settings
+  - Read Step Log: Settings
+  - Verify Package Integrity: Settings
+  - Prepare Python Environment: Plumbing
+  - Resolve Command Path: Settings
+  - Audit Shell PATH: Settings
+  - Repair Shell PATH: Settings
+  - Plan Removal: Settings
+  - Run Removal: Settings
+  - Get Update Status: Settings
+  - Check For Updates: Settings
+  - Plan Update: Settings
+  - Apply Update: Settings
+  - Set Release Channel: Settings
+  - List Release Channels: Settings
+  - List Update History: Settings
+  - Get Update Receipt: Settings
+  - Watch Update Events: Plumbing
+  - Settle Follow-Up Steps: Settings
+  - List Running Fleet: Settings
+  - Restart Outdated Servers: Settings
+  - Restart Current Server: Settings
+37. Diagnostics
+  - Collect Debug Report: Settings
+  - Share Debug Report: Settings
+  - Delete Shared Paste: Settings
+  - List Pending Pastes: Settings
+  - Capture Heap Dump: Settings
+  - List Memory Dumps: Settings
+  - Capture CPU Profile: Settings
+  - List Health Checks: Settings
+  - Run Health Checks: Settings
+  - Dismiss Health Finding: Settings
+  - Stream Client Check Requests: Plumbing
+  - Submit Client Check Results: Plumbing
+  - Get Host Facts: Settings
+  - Get Host Battery: Settings
+  - Build Status Report: Settings
+  - Dump Diagnostic Text: Settings
+  - Get Live Process Health: Settings
+  - Stream Client Status Requests: Plumbing
+  - Submit Client Status Sections: Plumbing
+38. Telemetry
+  - List Log Files: Activity
+  - Read Log Entries: Activity
+  - Follow Log Stream: Plumbing
+  - Get Telemetry Overview: Settings
+  - Watch Telemetry Overview: Plumbing
+  - Get Process Metrics: Settings
+  - List Telemetry Events: Settings
+  - Test Telemetry Export: Settings
+  - Flush Telemetry Queues: Settings
+  - Get Metrics Token: Settings
+39. Server
+  - Get Daemon Status: Settings
+  - Install Daemon: Settings
+  - Remove Daemon: Settings
+  - Start Daemon: Settings
+  - Stop Daemon: Settings
+  - Restart Daemon: Settings
+  - List Ticket Purposes: Plumbing
+  - Mint Auth Ticket: Plumbing
+  - Get Pause Status: Header
+  - Activate Emergency Stop: Header
+  - Lift Emergency Stop: Header
+  - Watch Pause Status: Plumbing
+  - Watch Change Signals: Plumbing
+  - Get Remote Target: Settings
+  - Watch Remote Target: Plumbing
+  - Set Remote Target: Settings
+  - Test Remote Connection: Settings
+  - Check Server Health: Plumbing
+  - Ping Server: Plumbing
+  - Get Server Capabilities: Plumbing
+  - Declare Client Capabilities: Plumbing
+  - Connect Client Session: Plumbing
+  - Report User Activity: Plumbing
+  - List Session Viewers: Header
+  - Get Active Workload: Header
+  - Watch Host Ownership: Plumbing
+  - Build Remote Link: Settings
+  - Get Web Client Status: Settings
+  - Watch Web Client Status: Plumbing
+  - Toggle Web Client: Settings
+  - Mint Browser Sign-In Link: Settings
+  - Sign Out Browsers: Settings

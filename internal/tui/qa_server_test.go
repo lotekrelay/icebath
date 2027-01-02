@@ -287,7 +287,7 @@ func (q *serverQA) click(id string) {
 	q.wait(id, func() bool { return q.id(id) })
 	el := q.h.Get(utility.Query{ID: id})
 	q.h.Act(func() { el.ScrollIntoView(style.Center) })
-	q.h.Advance(60 * time.Millisecond)
+	q.h.Advance(600 * time.Millisecond)
 	clickID(q.t, q.h, id)
 }
 func (q *serverQA) shot(name string) {
@@ -307,8 +307,8 @@ func (q *serverQA) open(section, ready string) {
 func TestQAServerLive(t *testing.T) {
 	q := newServerQA(t)
 	q.open("Server", "server-saved-btn")
-	q.wait("live reports", func() bool {
-		return q.text("Idle") && q.text("Server process") && !q.text("Loading service status...") && (q.text("OK") || q.text("issue"))
+	q.wait("live server status", func() bool {
+		return q.text("Idle") && q.id("server-addr-input")
 	})
 	q.shot("server_01_top_dark.png")
 	q.h.Resize(style.Size{W: 144, H: 120})
@@ -322,24 +322,6 @@ func TestQAServerLive(t *testing.T) {
 	q.wait("connection test", func() bool { return q.text("cannot reach the server") })
 	savePNG(t, q.h, q.dir, "server_07_test_dark.png")
 	q.h.Advance(5 * time.Second)
-
-	q.click("server-path-btn")
-	q.wait("shell PATH report", func() bool { return q.id("server-path-dialog") && !q.text("Loading shell PATH report...") })
-	q.shot("server_03_path_live_dark.png")
-	q.h.Press("esc")
-
-	q.click("server-uninstall-btn")
-	q.wait("uninstall plan", func() bool { return q.id("server-uninstall-dialog") && !q.text("Loading uninstall plan...") })
-	q.click("uninstall-mode-everything")
-	q.wait("full uninstall plan", func() bool { return q.id("uninstall-confirm-input") && !q.text("Loading uninstall plan...") })
-	q.shot("server_04_uninstall_live_dark.png")
-	// The button does nothing until the confirmation text matches.
-	q.click("uninstall-run")
-	if q.id("uninstall-confirm") {
-		t.Fatalf("uninstall asked to confirm without the typed text")
-	}
-	q.h.Press("esc")
-	q.wait("uninstall dialog to close", func() bool { return !q.id("server-uninstall-dialog") })
 
 	q.click("server-saved-btn")
 	q.wait("saved server dialog", func() bool { return q.id("saved-addr") && q.text("No saved server") })
@@ -360,6 +342,32 @@ func TestQAServerLive(t *testing.T) {
 	q.wait("no saved server", func() bool { return q.text("No saved server") })
 	q.h.Press("esc")
 
+	// Host maintenance lives in System -> Server, Packages (Shell PATH), and Updates (Uninstall).
+	q.open("Server", "svc-install")
+	q.wait("host maintenance reports", func() bool {
+		return q.text("Server process") && !q.text("Loading service status...")
+	})
+
+	q.open("Packages", "packages-open-path")
+	q.click("packages-open-path")
+	q.wait("shell PATH report", func() bool { return q.id("server-path-dialog") && !q.text("Loading shell PATH report...") })
+	q.shot("server_03_path_live_dark.png")
+	q.h.Press("esc")
+
+	q.open("Updates", "updates-open-uninstall")
+	q.click("updates-open-uninstall")
+	q.wait("uninstall plan", func() bool { return q.id("server-uninstall-dialog") && !q.text("Loading uninstall plan...") })
+	q.click("uninstall-mode-everything")
+	q.wait("full uninstall plan", func() bool { return q.id("uninstall-confirm-input") && !q.text("Loading uninstall plan...") })
+	q.shot("server_04_uninstall_live_dark.png")
+	// The button does nothing until the confirmation text matches.
+	q.click("uninstall-run")
+	if q.id("uninstall-confirm") {
+		t.Fatalf("uninstall asked to confirm without the typed text")
+	}
+	q.h.Press("esc")
+	q.wait("uninstall dialog to close", func() bool { return !q.id("server-uninstall-dialog") })
+
 	q.h.Resize(style.Size{W: 144, H: 44})
 	q.open("Setup", "setup-mode-full")
 	q.shot("setup_01_dark.png")
@@ -369,7 +377,7 @@ func TestQAServerLive(t *testing.T) {
 	q.h.Advance(350 * time.Millisecond)
 	q.wait("notifications tooltip", func() bool {
 		scr := q.h.Screen().String()
-		return strings.Contains(scr, "Notifications") && strings.Contains(scr, "Alt N")
+		return strings.Contains(scr, "Notifications") && (strings.Contains(scr, "Alt+N") || strings.Contains(scr, "Alt N"))
 	})
 	savePNGKeepCursor(t, q.h, q.dir, "setup_01_tooltip_dark.png")
 	q.h.MoveMouse(style.Point{X: 2, Y: 2})
@@ -391,6 +399,9 @@ func TestQAServerLive(t *testing.T) {
 	q.wait("command palette closed", func() bool { return !q.id("command-palette") })
 
 	q.click("setup-mode-full")
+	if q.id("setup-preset-confirm-confirm") {
+		q.click("setup-preset-confirm-confirm")
+	}
 	q.wait("full setup run", func() bool { return q.text("In progress") && q.id("setup-reset-more") })
 	// Open consolidated Reset menu -> Restart checklist.
 	q.click("setup-reset-more")
@@ -406,16 +417,13 @@ func TestQAServerLive(t *testing.T) {
 	q.click("setup-reset-confirm-confirm")
 	q.wait("reset toast", func() bool { return q.text("Profile settings reset to defaults") })
 	q.shot("setup_03_done_dark.png")
-	// Verify Settings -> Connections -> General shows provider timeout/retry settings (NOT Codex app!).
+	// Verify Settings tree filter finds Request timeout in General -> Preferences cleanly.
 	q.h.Resize(style.Size{W: 144, H: 44})
-	q.click("hdr-search")
-	q.h.Type("Settings")
-	q.h.Press("enter")
-	q.wait("settings selector", func() bool { return q.id("settings-compact-sec") })
-	q.click("settings-compact-sec")
-	q.h.Type("Connections")
-	q.h.Press("enter")
-	q.wait("connections general", func() bool { return q.text("Request timeout") && !q.text("File access for Codex commands") })
+	q.open("Preferences", "settings-tree-filter")
+	q.click("settings-tree-filter")
+	q.h.Type("Request timeout")
+	q.h.Advance(300 * time.Millisecond)
+	q.wait("request timeout match", func() bool { return q.text("Request timeout") && !q.text("File access for Codex commands") })
 	q.shot("settings_connections_dark.png")
 
 	q.h.Resize(style.Size{W: 80, H: 24})
@@ -452,7 +460,7 @@ func TestQAServerChanges(t *testing.T) {
 	}
 
 	q.h.Resize(style.Size{W: 144, H: 120})
-	q.open("Server", "svc-install")
+	q.open("Server", "web-toggle")
 	q.wait("running work", func() bool { return q.text("1 working") })
 	q.click("server-clients-btn")
 	q.wait("open clients", func() bool { return seeded() && q.text("refactor-device-bridge") && q.text("browser") })
@@ -460,7 +468,33 @@ func TestQAServerChanges(t *testing.T) {
 	q.h.Press("esc")
 	q.wait("clients dialog to close", func() bool { return !q.id("server-clients-dialog") })
 
-	// Background service: install at boot, stop, start, restart, remove.
+	// Web interface: first-class Connect -> Browser & sharing page (on, open, sign out one and all, off).
+	q.wait("web interface", func() bool { return q.id("web-toggle") })
+	q.click("web-toggle")
+	q.wait("web confirm", func() bool { return q.id("web-on-confirm-confirm") })
+	savePNG(t, q.h, q.dir, "server_14a_web_confirm_dark.png")
+	q.click("web-on-confirm-confirm")
+	q.wait("signed-in browsers", func() bool { return q.text("Firefox on Linux") && q.text("Safari on iPhone") })
+	q.click("web-open")
+	q.wait("launch link", func() bool { return host.has("launch") && q.text("ticket=FAKE") })
+	q.shot("server_14_web_on_dark.png")
+	q.click("web-signout-1")
+	q.wait("sign-out confirm", func() bool { return q.id("web-signout-confirm-confirm") })
+	q.shot("server_15_signout_dark.png")
+	q.click("web-signout-confirm-confirm")
+	q.wait("one browser", func() bool { return !q.text("Safari on iPhone") })
+	q.h.Advance(31 * time.Second)
+	q.wait("activity refresh", func() bool { return host.has("web-get") })
+	host.setWeb(func(w *webappv1.GetResponse) { w.Browsers = fakeBrowsers() })
+	q.click("web-signout-all")
+	q.click("web-signout-all-confirm-confirm")
+	q.wait("no browsers", func() bool { return !q.text("Firefox on Linux") })
+	q.click("web-toggle")
+	q.wait("web client off", func() bool { return host.webNow().GetState() == webappv1.State_STATE_OFF && !q.text("Remote address") })
+
+	// Background service lives inline on System -> Server alongside Web client.
+	q.h.Advance(6 * time.Second)
+	q.wait("background service", func() bool { return q.id("svc-install") })
 	q.click("svc-install")
 	q.click("svc-install-mode")
 	q.wait("install dialog", func() bool { return q.id("svc-install-dialog") })
@@ -487,35 +521,9 @@ func TestQAServerChanges(t *testing.T) {
 	q.click("svc-remove-confirm-confirm")
 	q.wait("removed service", func() bool { return host.has("remove") && q.id("svc-install") })
 
-	// Web interface: first-class Connect -> Web interface page (on, open, sign out one and all, off).
-	q.click("ws-conn-webapp")
-	q.wait("web interface", func() bool { return q.id("web-toggle") })
-	q.click("web-toggle")
-	q.wait("web confirm", func() bool { return q.id("web-on-confirm-confirm") })
-	savePNG(t, q.h, q.dir, "server_14a_web_confirm_dark.png")
-	q.click("web-on-confirm-confirm")
-	q.wait("signed-in browsers", func() bool { return q.text("Firefox on Linux") && q.text("Safari on iPhone") })
-	q.click("web-open")
-	q.wait("launch link", func() bool { return host.has("launch") && q.text("ticket=FAKE") })
-	q.shot("server_14_web_on_dark.png")
-	q.click("web-signout-1")
-	q.wait("sign-out confirm", func() bool { return q.id("web-signout-confirm-confirm") })
-	q.shot("server_15_signout_dark.png")
-	q.click("web-signout-confirm-confirm")
-	q.wait("one browser", func() bool { return !q.text("Safari on iPhone") })
-	q.h.Advance(31 * time.Second)
-	q.wait("activity refresh", func() bool { return host.has("web-get") })
-	host.setWeb(func(w *webappv1.GetResponse) { w.Browsers = fakeBrowsers() })
-	q.click("web-signout-all")
-	q.click("web-signout-all-confirm-confirm")
-	q.wait("no browsers", func() bool { return !q.text("Firefox on Linux") })
-	q.click("web-toggle")
-	q.wait("web client off", func() bool { return host.webNow().GetState() == webappv1.State_STATE_OFF && !q.text("Remote address") })
-
-	// Shell PATH repair (back on Servers & remote).
-	q.click("ws-conn-server")
-	q.wait("server page", func() bool { return q.id("server-path-btn") })
-	q.click("server-path-btn")
+	// Shell PATH repair (lives in System / Packages).
+	q.open("Packages", "packages-open-path")
+	q.click("packages-open-path")
 	q.click("path-repair-shell:zsh")
 	q.wait("repair confirm", func() bool { return q.id("path-repair-confirm-confirm") && q.text("/home/u/.zshrc") })
 	q.shot("server_16_path_confirm_dark.png")
@@ -525,8 +533,9 @@ func TestQAServerChanges(t *testing.T) {
 	q.h.Press("esc")
 	q.wait("path dialog to close", func() bool { return !q.id("server-path-dialog") })
 
-	// Uninstall with one profile chosen, then the program only.
-	q.click("server-uninstall-btn")
+	// Uninstall with one profile chosen, then the program only (lives in System / Updates).
+	q.open("Updates", "updates-open-uninstall")
+	q.click("updates-open-uninstall")
 	q.click("uninstall-mode-data")
 	q.click("uninstall-every")
 	q.click("uninstall-prof-work")
@@ -546,6 +555,7 @@ func TestQAServerChanges(t *testing.T) {
 
 	host.change("install", "running")
 	host.setWeb(func(w *webappv1.GetResponse) { w.State, w.Browsers = webappv1.State_STATE_ON, fakeBrowsers() })
+	q.open("Server", "svc-restart")
 	q.h.Advance(21 * time.Second)
 	q.wait("service", func() bool { return q.id("svc-restart") })
 	q.h.Resize(style.Size{W: 80, H: 24})

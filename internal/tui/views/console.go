@@ -87,6 +87,7 @@ type ConsoleViewProps struct {
 	Target     string
 	NavSeq     uint64
 	Embedded   bool
+	InlineFlow bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -105,7 +106,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 		switch sec {
 		case "warn":
 			return "logs", "warn"
-		case "processes", "services", "status", "insights", "storage", "rollback", "cleanup", "monitoring", "trajectory", "debug":
+		case "processes", "services", "status", "insights", "storage", "storage_all", "rollback", "cleanup", "monitoring", "trajectory", "debug":
 			return sec, "all"
 		default:
 			return "logs", "all"
@@ -281,7 +282,8 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 					insErr = noteErr(err)
 				}()
 			}
-			if svcs.Sessions != nil && tab == "storage" {
+			isStorage := tab == "storage" || tab == "storage_all"
+			if svcs.Sessions != nil && isStorage {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -290,7 +292,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 					statsErr = noteErr(err)
 				}()
 			}
-			if svcs.Prompt != nil && tab == "storage" {
+			if svcs.Prompt != nil && isStorage {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -308,7 +310,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 					cpsErr = noteErr(err)
 				}()
 			}
-			if svcs.Trajectories != nil && tab == "trajectory" {
+			if svcs.Trajectories != nil && (tab == "trajectory" || isStorage) {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -352,11 +354,13 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 					d.InsightsErr = insErr
 					d.Analytics = usage
 					d.AnalyticsErr = usageErr
-				case "storage":
+				case "storage", "storage_all":
 					d.Stats = stats
 					d.StatsErr = statsErr
 					d.PromptSize = psize
 					d.PromptSizeErr = psizeErr
+					d.Trajectories = traj
+					d.TrajectoriesErr = trajErr
 				case "rollback":
 					d.Checkpoints = cps
 					d.CheckpointsErr = cpsErr
@@ -528,9 +532,10 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 		return func() { mf.Stop() }
 	}, state.On(p.Runtime, shellSnap.Profile, tab == "monitoring"))
 
-	// Disk cleanup live follower (active only on Cleanup tab).
+	// Disk cleanup live follower (active on Cleanup and unified Storage tabs so Disk usage breakdown populates).
+	wantCleanup := tab == "cleanup" || tab == "storage" || tab == "storage_all"
 	state.UseEffect(c, func() state.Cleanup {
-		if tab != "cleanup" {
+		if !wantCleanup {
 			return nil
 		}
 		cli := p.Runtime.Client()
@@ -541,7 +546,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			updateData(func(d *consoleData) { d.Cleanup = resp })
 		}, icebath.FollowOptions{})
 		return func() { cf.Stop() }
-	}, state.On(p.Runtime, shellSnap.Profile, tab == "cleanup"))
+	}, state.On(p.Runtime, shellSnap.Profile, wantCleanup))
 
 	state.UseEffect(c, func() state.Cleanup {
 		nextTab, nextLvl := resolveTab(p.InitialSec)
@@ -567,14 +572,20 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			label = "Settings"
 		}
 		return kit.SecondaryBtn(id, label, style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: area, Target: area})
+			p.OnNavigate(nav.ResolveConfigRoute(area, area))
 		})
 	}
 
+	wrapBody := func(key string, children ...element.Node) element.Node {
+		if p.InlineFlow {
+			return kit.InlineBody(key, children...)
+		}
+		return kit.KeyedScrollBody(key, false, children...)
+	}
 	var rightPane element.Node
 	switch tab {
 	case "processes":
-		rightPane = kit.KeyedScrollBody("con-tab-processes", false, engines.ProcessesPanel(engines.ProcessesPanelProps{
+		rightPane = wrapBody("con-tab-processes", engines.ProcessesPanel(engines.ProcessesPanelProps{
 			Runtime:  p.Runtime,
 			OnNotice: p.OnNotice,
 		}))
@@ -840,10 +851,15 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				rows = append(rows, card)
 			}
 		}
-		rightPane = kit.KeyedScrollBody("con-tab-services", false, rows...)
+		rightPane = wrapBody("con-tab-services", rows...)
 
 	case "status":
 		var statusActs []element.Node
+		if p.Embedded && p.OnNavigate != nil {
+			statusActs = append(statusActs, kit.SecondaryBtn("status-back-health", "← Health", style.ToneAuto, func() {
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsSystem, "diagnostics", "doctor", ""))
+			}))
+		}
 		if data.Status != nil && len(data.Status.GetSections()) > 0 {
 			statusActs = append(statusActs, kit.SecondaryBtn("status-copy", "Copy report", style.ToneAuto, func() {
 				var sb strings.Builder
@@ -939,11 +955,11 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				}
 			}
 		}
-		rightPane = kit.KeyedScrollBody("con-tab-status", false, rows...)
+		rightPane = wrapBody("con-tab-status", rows...)
 
 	case "insights":
 		rows := []element.Node{
-			kit.SectionHead(t, "Insights", "Session activity and token breakdown",
+			kit.SectionHead(t, "Usage", "Session activity, token totals, and model spend",
 				kit.SegmentedBar("ins-days", []kit.SegmentOption{
 					{ID: "ins-7d", Label: "7d", Value: "7"},
 					{ID: "ins-14d", Label: "14d", Value: "14"},
@@ -957,9 +973,9 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				component.Text(data.InsightsErr, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
 			))
 		} else if !data.Loaded {
-			rows = append(rows, kit.LoadingRow(t, "Loading usage insights..."))
-		} else if data.Insights == nil {
-			rows = append(rows, kit.EmptyState(t, "No usage data yet", "Session usage, token totals, and model costs appear here.", nil))
+			rows = append(rows, kit.LoadingRow(t, "Loading usage data..."))
+		} else if data.Insights == nil || (data.Insights.GetSessions() == 0 && data.Insights.GetMessages() == 0 && len(data.Insights.GetModels()) == 0) {
+			rows = append(rows, kit.EmptyState(t, "No usage recorded yet", "Send a message in Chat to track token usage and estimated model costs.", nil))
 		} else {
 			in := data.Insights
 			rows = append(rows, kit.GroupCard(t, "Last "+kit.Plural(int(in.GetDays()), "day", "days"), fmt.Sprintf("$%.2f estimated", in.GetCost()), nil,
@@ -984,15 +1000,28 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			}
 		}
 		rows = append(rows, sessionInfoPanel(sessionInfoPanelProps{Runtime: p.Runtime, Insights: data.Insights, OnNotice: p.OnNotice}))
-		rightPane = kit.KeyedScrollBody("con-tab-insights", false, rows...)
+		rightPane = wrapBody("con-tab-insights", rows...)
 
-	case "storage":
-		storActs := []element.Node{kit.SecondaryBtn("stor-refresh", "Refresh", style.ToneAuto, refreshAll)}
+	case "storage", "storage_all":
+		isUnifiedStorage := tab == "storage_all"
+		var storActs []element.Node
+		if !isUnifiedStorage {
+			storActs = append(storActs, kit.SecondaryBtn("stor-refresh", "Refresh", style.ToneAuto, refreshAll))
+		}
 		if btn := openSettingsBtn("stor-settings", "Settings", "sessions"); btn != nil {
 			storActs = append(storActs, btn)
 		}
+		storSub := "Session database and system prompt footprint"
+		if isUnifiedStorage {
+			storSub = "Sessions database, disk cleanup, backups, and import"
+		}
 		rows := []element.Node{
-			kit.SectionHead(t, "Storage", "Session database and system prompt footprint", storActs...),
+			kit.SectionHead(t, "Storage", storSub, storActs...),
+		}
+		if svcs == nil {
+			rows = append(rows, kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to inspect storage, disk cleanup, and backups.", nil))
+			rightPane = wrapBody("con-tab-"+tab, rows...)
+			break
 		}
 		if !data.Loaded {
 			rows = append(rows, kit.LoadingRow(t, "Inspecting storage and prompt size..."))
@@ -1110,11 +1139,92 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				rows = append(rows, kit.EmptyState(t, "Storage statistics unavailable", "", nil))
 			}
 			rows = append(rows, storedPromptsPanel(storedPromptsPanelProps{Runtime: p.Runtime, OnNotice: p.OnNotice}))
+
+			if isUnifiedStorage {
+				// Inline Disk cleanup section (live via FollowDiskCleanup).
+				if cl := data.Cleanup; cl != nil {
+					if !cl.GetEnabled() {
+						var turnOn element.Node
+						if svcs != nil && svcs.Config != nil {
+							turnOn = kit.PrimaryBtn("cleanup-enable-btn", "Turn on", style.Primary, func() {
+								go func() {
+									bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+									defer cancel()
+									if _, err := svcs.Config.Set(bg, &configv1.SetRequest{Key: "disk_cleanup.enabled", Value: "true", Consented: true}); err != nil {
+										if p.OnNotice != nil {
+											p.OnNotice(rt.DescribeError(err).Message)
+										}
+										return
+									}
+									if p.OnNotice != nil {
+										p.OnNotice("Enabled automatic disk cleanup")
+									}
+								}()
+							})
+						}
+						rows = append(rows, kit.TintPanel(t, style.Warning, 2, 0,
+							kit.ListRow(t, "Automatic disk cleanup is off", "", "Turn on disk cleanup to track and remove temporary tool files automatically.", turnOn),
+						))
+					}
+					cleanDisabled := cl.GetAutoCount() == 0 || cl.GetRunning() || svcs == nil || svcs.DiskCleanup == nil
+					cleanLbl := "Clean now"
+					if cl.GetRunning() {
+						cleanLbl = "Cleaning..."
+					}
+					dueDesc := "No tracked files are due for automatic deletion right now."
+					if cl.GetAutoCount() > 0 {
+						dueDesc = fmt.Sprintf("%s ready to delete now.", kit.Plural(int(cl.GetAutoCount()), "path", "paths"))
+					}
+					var schedBits []string
+					if cl.GetDueNow() {
+						schedBits = append(schedBits, "scheduled run due now")
+					} else if cl.GetNext() != nil {
+						schedBits = append(schedBits, "next run "+cl.GetNext().AsTime().Local().Format("Jan 2, 15:04"))
+					}
+					if cl.GetDeleted() > 0 || cl.GetFreed() > 0 {
+						schedBits = append(schedBits, fmt.Sprintf("lifetime: %s freed (%s)", kit.FormatBytes(cl.GetFreed()), kit.Plural(int(cl.GetDeleted()), "path", "paths")))
+					}
+					summaryRows := []element.Node{
+						kit.ListRow(t, "Tracked files", kit.FormatBytes(cl.GetSize()), cmp.Or(strings.Join(schedBits, " · "), "Temporary files tracked by disk cleanup.")),
+						kit.ListRow(t, "Due for cleanup", kit.FormatBytes(cl.GetAutoSize()), dueDesc,
+							kit.MarkTall(component.Button(component.ButtonProps{
+								Props: component.Props{
+									ID:         "cleanup-run",
+									Label:      cleanLbl,
+									Material:   style.Solid,
+									Tone:       style.Primary,
+									Disabled:   cleanDisabled,
+									FlexShrink: style.Off,
+									OnClick: func(*event.MouseEvent) {
+										if cleanDisabled {
+											return
+										}
+										setConfirmCleanupRun(true)
+									},
+								},
+							})),
+						),
+					}
+					if cl.GetAskCount() > 0 {
+						summaryRows = append(summaryRows, kit.ListRow(t, "Needs review", kit.FormatBytes(cl.GetAskSize()),
+							fmt.Sprintf("%s waiting for manual review below.", kit.Plural(int(cl.GetAskCount()), "path", "paths"))))
+					}
+					rows = append(rows,
+						kit.GroupCard(t, "Disk cleanup", "", openSettingsBtn("cleanup-settings", "Settings", "disk_cleanup"), summaryRows...),
+						trackedPathsPanel(trackedPathsPanelProps{Runtime: p.Runtime, Status: cl, OnNavigate: p.OnNavigate, OnNotice: p.OnNotice}),
+					)
+				}
+				// Inline Backups & snapshots + Import from other agents on the same Storage page.
+				rows = append(rows,
+					engines.BackupsPanel(engines.BackupsPanelProps{Runtime: p.Runtime, Compact: true, OnNotice: p.OnNotice}),
+					engines.MigratePanel(engines.MigratePanelProps{Runtime: p.Runtime, Compact: true, OnNotice: p.OnNotice}),
+				)
+			}
 		}
-		rightPane = kit.KeyedScrollBody("con-tab-storage", false, rows...)
+		rightPane = wrapBody("con-tab-"+tab, rows...)
 
 	case "rollback":
-		cpActs := []element.Node{kit.SecondaryBtn("cp-refresh", "Refresh", style.ToneAuto, refreshAll)}
+		cpActs := []element.Node{kit.SecondaryBtn("cp-sec-refresh", "Refresh", style.ToneAuto, refreshAll)}
 		if btn := openSettingsBtn("cp-settings", "Settings", "tools.checkpoints"); btn != nil {
 			cpActs = append(cpActs, btn)
 		}
@@ -1262,7 +1372,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			}
 		}
 		rows = append(rows, checkpointStorePanel(checkpointStorePanelProps{Runtime: p.Runtime, Listed: data.Checkpoints, OnChanged: refreshAll, OnNotice: p.OnNotice}))
-		rightPane = kit.KeyedScrollBody("con-tab-rollback", false, rows...)
+		rightPane = wrapBody("con-tab-rollback", rows...)
 
 	case "cleanup":
 		var cleanHeadActs []element.Node
@@ -1355,7 +1465,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			rows = append(rows, kit.GroupCard(t, "", "", nil, summaryRows...))
 			rows = append(rows, trackedPathsPanel(trackedPathsPanelProps{Runtime: p.Runtime, Status: cl, OnNavigate: p.OnNavigate, OnNotice: p.OnNotice}))
 		}
-		rightPane = kit.KeyedScrollBody("con-tab-cleanup", false, rows...)
+		rightPane = wrapBody("con-tab-cleanup", rows...)
 
 	case "monitoring":
 		monActs := []element.Node{
@@ -1522,7 +1632,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 					qBits = append(qBits, fmt.Sprintf("%d dropped", exp.GetDropped()))
 				}
 				if len(qBits) > 0 {
-					expRows = append(expRows, kit.ListRow(t, "Queue & spool", "", strings.Join(qBits, " · ")))
+					expRows = append(expRows, kit.ListRow(t, "Spool queue", "", strings.Join(qBits, " · ")))
 				}
 				for _, fc := range exp.GetFacts() {
 					expRows = append(expRows, kit.ListRow(t, fc.GetName(), fc.GetValue(), ""))
@@ -1563,10 +1673,10 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				resRows = append(resRows, kit.StatusRow(t.Warning, t.FGSecondary, "Not exported: "+u))
 			}
 			if len(resRows) > 0 {
-				rows = append(rows, kit.GroupCard(t, "Resource & IDs", data.Monitoring.GetKind(), nil, resRows...))
+				rows = append(rows, kit.GroupCard(t, "Resources", data.Monitoring.GetKind(), nil, resRows...))
 			}
 		}
-		rightPane = kit.KeyedScrollBody("con-tab-monitoring", false, rows...)
+		rightPane = wrapBody("con-tab-monitoring", rows...)
 
 	case "trajectory":
 		var trajActs []element.Node
@@ -1661,7 +1771,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				rows = append(rows, card)
 			}
 		}
-		rightPane = kit.KeyedScrollBody("con-tab-trajectory", false, rows...)
+		rightPane = wrapBody("con-tab-trajectory", rows...)
 
 	case "debug":
 		collectBtnLbl := "Collect bundle"
@@ -1673,6 +1783,11 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			bundleDesc = "Full report: masked settings, checks, and recent log lines."
 		}
 		var dbgHeadActs []element.Node
+		if p.Embedded && p.OnNavigate != nil {
+			dbgHeadActs = append(dbgHeadActs, kit.SecondaryBtn("debug-back-health", "← Health", style.ToneAuto, func() {
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsSystem, "diagnostics", "doctor", ""))
+			}))
+		}
 		if btn := openSettingsBtn("debug-settings", "Settings", "debug"); btn != nil {
 			dbgHeadActs = append(dbgHeadActs, btn)
 		}
@@ -1808,7 +1923,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			profilingPanel(profilingPanelProps{Runtime: p.Runtime, OnNotice: p.OnNotice}),
 			eventBuffersCard(eventBuffersCardProps{Runtime: p.Runtime}),
 		)
-		rightPane = kit.KeyedScrollBody("con-tab-debug", false, rows...)
+		rightPane = wrapBody("con-tab-debug", rows...)
 
 	default:
 		// Live structured logs stream with server-side + client-side filtering, rotated logs, export, and record inspection.
@@ -2130,7 +2245,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 	}
 
 	var wb element.Node
-	if p.Embedded {
+	if p.Embedded || p.InlineFlow {
 		wb = rightPane
 	} else {
 		wb = kit.SidebarWorkbench(t, "console-split", p.Viewport, "Diagnostics", items, tab, setTab, nil, rightPane)
@@ -2158,6 +2273,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 					allEdits := confirmCPAll
 					setConfirmCP(nil)
 					setConfirmCPFile("")
+					setDiffCP(nil)
 					if svcs == nil || svcs.Checkpoints == nil {
 						return
 					}
@@ -2375,7 +2491,7 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 				openBtn = append(openBtn, kit.SecondaryBtn("log-rec-open-sess", "Open conversation", style.ToneAuto, func() {
 					setLogRecordOpen(nil)
 					p.Runtime.OpenSession(sid)
-					p.OnNavigate(nav.Route{View: nav.ViewChat})
+					p.OnNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 				}))
 			}
 			body = append(body, kit.ListRow(t, "Session", sid, "", openBtn...))
@@ -2413,13 +2529,23 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 			SessionID:  sessSnap.SessionID,
 			Checkpoint: chk,
 			OnRestore: func() {
-				setDiffCP(nil)
+				if sessSnap.Busy {
+					if p.OnNotice != nil {
+						p.OnNotice("Wait for the current response to finish before restoring a checkpoint.")
+					}
+					return
+				}
 				setConfirmCPFile("")
 				setConfirmCPAll(false)
 				setConfirmCP(chk)
 			},
 			OnRestoreFile: func(file string) {
-				setDiffCP(nil)
+				if sessSnap.Busy {
+					if p.OnNotice != nil {
+						p.OnNotice("Wait for the current response to finish before restoring a file.")
+					}
+					return
+				}
 				setConfirmCPFile(file)
 				setConfirmCPAll(false)
 				setConfirmCP(chk)
@@ -2456,6 +2582,9 @@ var ConsoleView = component.New(func(c *state.Ctx, p ConsoleViewProps) element.N
 	}
 
 	children := append([]element.Node{wb}, overlays...)
+	if p.InlineFlow {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, children...)
+	}
 	return component.Col(component.Props{
 		Width:     style.Full,
 		Height:    style.Full,

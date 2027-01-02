@@ -185,8 +185,14 @@ var boardActivity = component.New(func(c *state.Ctx, p boardSectionProps) elemen
 		boardSelect("kb-activity-kind", kind, setKind, choices, style.Cells(22)),
 		boardSelect("kb-activity-assignee", assignee, setAssignee, whoChoices, style.Cells(22)),
 	)
-	rows := []element.Node{
-		kit.SectionHead(t, "Activity", about, filters),
+	var rows []element.Node
+	if p.HideHead {
+		rows = append(rows, component.Row(component.Props{Width: style.Full, JustifyContent: style.SpaceBetween, AlignItems: style.Center, FlexWrap: style.On, Gap: 1, FlexShrink: style.Off},
+			component.Text(about, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+			filters,
+		))
+	} else {
+		rows = append(rows, kit.SectionHead(t, "Activity", about, filters))
 	}
 	if n := boardErr(t, data.Err); n != nil {
 		rows = append(rows, n)
@@ -484,7 +490,7 @@ var boardWorkers = component.New(func(c *state.Ctx, p boardSectionProps) element
 			if p.OnCloseDialog != nil {
 				p.OnCloseDialog()
 			}
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "kanban_dispatch"})
+			p.OnNavigate(nav.ResolveConfigRoute("kanban.dispatch", "kanban"))
 		})
 	}
 	acts := component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
@@ -734,11 +740,20 @@ var boardDiagnostics = component.New(func(c *state.Ctx, p boardSectionProps) ele
 	if n := int(data.Report.GetCount()); n > 0 {
 		sub = boardCount(n, "warning")
 	}
-	rows := []element.Node{kit.SectionHead(t, "Diagnostics", sub, boardSelect("kb-diag-severity", severity, setSeverity, []component.Choice[string]{
+	sevSel := boardSelect("kb-diag-severity", severity, setSeverity, []component.Choice[string]{
 		{Item: component.Item{ID: "all", Label: "All severities"}, Value: ""},
 		{Item: component.Item{ID: "error", Label: "Errors"}, Value: "error"},
 		{Item: component.Item{ID: "critical", Label: "Critical"}, Value: "critical"},
-	}, style.Cells(22)))}
+	}, style.Cells(22))
+	var rows []element.Node
+	if p.HideHead {
+		rows = append(rows, component.Row(component.Props{Width: style.Full, JustifyContent: style.SpaceBetween, AlignItems: style.Center, FlexWrap: style.On, Gap: 1, FlexShrink: style.Off},
+			component.Text(sub, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+			sevSel,
+		))
+	} else {
+		rows = append(rows, kit.SectionHead(t, "Diagnostics", sub, sevSel))
+	}
 	if n := boardErr(t, data.Err); n != nil {
 		rows = append(rows, n)
 	}

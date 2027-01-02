@@ -36,6 +36,35 @@ type boardVerifyData struct {
 	Steps      []string
 }
 
+// boardVerifyHandle hoists Verify.Run state and cancellation above tab mounts so running verification survives tab switches.
+type boardVerifyHandle struct {
+	Store   *state.Store[boardVerifyData]
+	Mu      *sync.Mutex
+	Cancel  context.CancelFunc
+	Folder  string
+	Profile string
+}
+
+func newBoardVerifyHandle() *boardVerifyHandle {
+	return &boardVerifyHandle{
+		Store: state.NewStore(boardVerifyData{}),
+		Mu:    &sync.Mutex{},
+	}
+}
+
+func (h *boardVerifyHandle) Stop() {
+	if h == nil {
+		return
+	}
+	h.Mu.Lock()
+	cf := h.Cancel
+	h.Cancel = nil
+	h.Mu.Unlock()
+	if cf != nil {
+		cf()
+	}
+}
+
 type boardVerifyProps struct {
 	Runtime       *rt.Runtime
 	Viewport      style.Size
@@ -44,6 +73,8 @@ type boardVerifyProps struct {
 	Status        *verifyv1.StatusResponse
 	StatusErr     string
 	Loaded        bool
+	Inline        bool
+	Handle        *boardVerifyHandle
 	OnFolder      func(string)
 	OnReload      func()
 	OnNavigate    func(nav.Route)
@@ -55,11 +86,13 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 	t := state.Use(c, app.Theme)
 	shellSnap := state.Use(c, p.Runtime.ShellStore)
 	sess := state.Use(c, p.Runtime.SessionStore)
-	storeRef := state.UseRef(c, state.NewStore(boardVerifyData{}))
-	muRef := state.UseRef(c, &sync.Mutex{})
-	cancelRef := state.UseRef[context.CancelFunc](c, nil)
+	localHandleRef := state.UseRef(c, newBoardVerifyHandle())
+	handle := p.Handle
+	if handle == nil {
+		handle = localHandleRef.Current
+	}
 	detectCancelRef := state.UseRef[context.CancelFunc](c, nil)
-	data := state.Use(c, storeRef.Current)
+	data := state.Use(c, handle.Store)
 
 	useBootstrap, setUseBootstrap := state.UseState(c, true)
 	useBuild, setUseBuild := state.UseState(c, true)
@@ -73,19 +106,16 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 	showChanged, setShowChanged := state.UseState(c, false)
 
 	updateData := func(fn func(*boardVerifyData)) {
-		muRef.Current.Lock()
-		defer muRef.Current.Unlock()
-		cur := storeRef.Current.Get()
+		handle.Mu.Lock()
+		defer handle.Mu.Unlock()
+		cur := handle.Store.Get()
 		fn(&cur)
 		cur.Rev++
-		storeRef.Current.Set(cur)
+		handle.Store.Set(cur)
 	}
 
 	stopRun := func() {
-		if cancelRef.Current != nil {
-			cancelRef.Current()
-			cancelRef.Current = nil
-		}
+		handle.Stop()
 	}
 	stopDetect := func() {
 		if detectCancelRef.Current != nil {
@@ -158,25 +188,40 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 	}
 
 	state.UseEffect(c, func() state.Cleanup {
-		stopRun()
-		stopDetect()
-		updateData(func(d *boardVerifyData) {
-			d.DetectBusy = false
-			d.Recipe = nil
-			d.RecipeRoot = ""
-			d.DetectErr = ""
-			d.RunBusy = false
-			d.RunLive = ""
-			d.RunErr = ""
-			d.Report = nil
-			d.Steps = nil
-		})
-		if strings.TrimSpace(p.Folder) != "" {
+		folderNow := strings.TrimSpace(p.Folder)
+		handle.Mu.Lock()
+		sameTarget := handle.Profile == shellSnap.Profile && handle.Folder == folderNow
+		prevHadData := handle.Store.Get().Recipe != nil || handle.Store.Get().RunBusy || handle.Store.Get().Report != nil
+		handle.Profile = shellSnap.Profile
+		handle.Folder = folderNow
+		handle.Mu.Unlock()
+
+		if !sameTarget {
+			stopRun()
+			stopDetect()
+			updateData(func(d *boardVerifyData) {
+				d.DetectBusy = false
+				d.Recipe = nil
+				d.RecipeRoot = ""
+				d.DetectErr = ""
+				d.RunBusy = false
+				d.RunLive = ""
+				d.RunErr = ""
+				d.Report = nil
+				d.Steps = nil
+			})
+			if folderNow != "" {
+				detect(false)
+			}
+		} else if !prevHadData && folderNow != "" {
 			detect(false)
 		}
 		return func() {
-			stopRun()
 			stopDetect()
+			// Only cancel Verify.Run on unmount when not hoisted to a parent handle.
+			if p.Handle == nil {
+				stopRun()
+			}
 		}
 	}, state.On(p.Runtime, shellSnap.Profile, p.Folder))
 
@@ -249,7 +294,9 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 
 		stopRun()
 		bg, cancel := context.WithCancel(p.Runtime.Ctx())
-		cancelRef.Current = cancel
+		handle.Mu.Lock()
+		handle.Cancel = cancel
+		handle.Mu.Unlock()
 		updateData(func(d *boardVerifyData) {
 			d.RunBusy = true
 			d.RunLive = "Running verification..."
@@ -352,14 +399,18 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 			kit.SecondaryBtn("verify-stop", "Stop", style.Danger, stopRun),
 		)
 	} else {
+		runBtn := kit.PrimaryBtn("verify-run", "Run verify", style.Primary, runVerify)
+		if p.Inline {
+			runBtn = kit.SecondaryBtn("verify-run", "Run verify", style.Primary, runVerify)
+		}
 		acts = append(acts,
 			kit.SecondaryBtn("verify-detect", "Detect", style.ToneAuto, func() { detect(false) }),
-			kit.PrimaryBtn("verify-run", "Run verify", style.Primary, runVerify),
+			runBtn,
 		)
 	}
 	if p.OnNavigate != nil {
 		acts = append(acts, kit.SecondaryBtn("verify-settings", "Settings", style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "tools.verify"})
+			p.OnNavigate(nav.ResolveConfigRoute("tools.verify", "tools.verify"))
 		}))
 	}
 
@@ -453,7 +504,7 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 			if rec.GetPort() > 0 {
 				startDesc += fmt.Sprintf(" (port %d%s)", rec.GetPort(), rec.GetReadinessPath())
 			}
-			recRows = append(recRows, phaseCheck("verify-phase-start", "Start & readiness check", useStart, setUseStart, []string{startDesc}))
+			recRows = append(recRows, phaseCheck("verify-phase-start", "Startup readiness", useStart, setUseStart, []string{startDesc}))
 		}
 		if len(rec.GetEvidence()) > 0 {
 			recRows = append(recRows, boardFacts(t, [2]string{"Detected from", strings.Join(rec.GetEvidence(), ", ")}))
@@ -565,5 +616,8 @@ var boardVerifySection = component.New(func(c *state.Ctx, p boardVerifyProps) el
 		rows = append(rows, kit.EmptyState(t, "No verification run yet", "Checks build, tests, and startup readiness for the selected folder.", nil))
 	}
 
+	if p.Inline {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, rows...)
+	}
 	return kit.ScrollBody(false, rows...)
 })

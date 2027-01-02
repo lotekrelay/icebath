@@ -73,6 +73,7 @@ type BoardViewProps struct {
 	Argument   string
 	Target     string
 	NavSeq     uint64
+	Embedded   bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -91,20 +92,25 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		switch sec {
 		case "swarms", "workers", "activity", "diagnostics":
 			return "swarms"
-		case "projects":
+		case "worktrees":
+			if p.Embedded {
+				return "worktrees"
+			}
 			return "projects"
 		case "goals":
-			return "goals"
-		case "worktrees":
-			return "worktrees"
-		case "verify":
-			return "verify"
+			if p.Embedded {
+				return "goals"
+			}
+			return "projects"
+		case "projects", "verify":
+			return "projects"
 		default:
 			return "kanban"
 		}
 	}
 	initMode := resolveMode(p.InitialSec)
 	mode, setMode := state.UseState(c, initMode)
+	railCollapsed, setRailCollapsed := state.UseState(c, false)
 	initSwarmTab := "swarms"
 	if p.InitialSec == "workers" || p.InitialSec == "activity" || p.InitialSec == "diagnostics" {
 		initSwarmTab = p.InitialSec
@@ -126,9 +132,15 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 	boardMenuSection, setBoardMenuSection := state.UseState(c, "")
 	goalInitialSession, setGoalInitialSession := state.UseState(c, "")
 	newProjName, setNewProjName := state.UseState(c, "")
-	targetFolder, setTargetFolder := state.UseState(c, "")
+	wtFolderInput, setWtFolderInput := state.UseState(c, "")
+	verifyFolderInput, setVerifyFolderInput := state.UseState(c, "")
 	auditDays, setAuditDays := state.UseState(c, "")
 	inspectOnly, setInspectOnly := state.UseState(c, false)
+	verifyHandleRef := state.UseRef(c, newBoardVerifyHandle())
+
+	state.UseEffect(c, func() state.Cleanup {
+		return func() { verifyHandleRef.Current.Stop() }
+	}, state.OnMount)
 
 	selectedBoardRef := state.UseRef(c, selectedBoard)
 	selectedBoardRef.Current = selectedBoard
@@ -144,7 +156,8 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		storeRef.Current.Set(cur)
 	}
 
-	resolvedFolder := boardResolveFolder(targetFolder, data.SessionFolder, data.Projects, p.Runtime.CWD())
+	resolvedWtFolder := boardResolveFolder(wtFolderInput, data.SessionFolder, data.Projects, p.Runtime.CWD())
+	resolvedVerifyFolder := boardResolveFolder(verifyFolderInput, data.SessionFolder, data.Projects, p.Runtime.CWD())
 
 	reloadTasks := func(boardSlug string, f boardTaskFilter) {
 		svcs := p.Runtime.Services()
@@ -185,9 +198,9 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		}()
 	}
 
-	reloadFolderData := func(folder, sid, olderTxt string) {
+	reloadFolderData := func(wtFolder, verFolder, sid, olderTxt string) {
 		svcs := p.Runtime.Services()
-		if svcs == nil || folder == "" {
+		if svcs == nil || (wtFolder == "" && verFolder == "") {
 			return
 		}
 		seq := 0
@@ -211,11 +224,11 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			var ver *verifyv1.StatusResponse
 			var verErr string
 
-			if svcs.Worktrees != nil {
+			if svcs.Worktrees != nil && wtFolder != "" {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					wtDir := boardWorktreeRepoRoot(folder)
+					wtDir := boardWorktreeRepoRoot(wtFolder)
 					var err1, err2 error
 					wts, err1 = svcs.Worktrees.List(bg, &worktreesv1.ListRequest{Directory: wtDir})
 					auditDir := wtDir
@@ -232,12 +245,12 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 					}
 				}()
 			}
-			if svcs.Verify != nil {
+			if svcs.Verify != nil && verFolder != "" {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
 					var err error
-					ver, err = svcs.Verify.Status(bg, &verifyv1.StatusRequest{Cwd: folder, SessionId: sid})
+					ver, err = svcs.Verify.Status(bg, &verifyv1.StatusRequest{Cwd: verFolder, SessionId: sid})
 					if err != nil {
 						verErr = rt.DescribeError(err).Message
 					}
@@ -265,7 +278,8 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		}
 		cwd := p.Runtime.CWD()
 		sid := p.Runtime.ActiveSessionID()
-		pickedFolder := targetFolder
+		pickedWtFolder := wtFolderInput
+		pickedVerifyFolder := verifyFolderInput
 		olderTxt := auditDays
 		seq := 0
 		updateData(func(d *boardData) {
@@ -343,7 +357,8 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			}
 			wg.Wait()
 
-			folder := boardResolveFolder(pickedFolder, sessFolder, projs, cwd)
+			wtFld := boardResolveFolder(pickedWtFolder, sessFolder, projs, cwd)
+			verFld := boardResolveFolder(pickedVerifyFolder, sessFolder, projs, cwd)
 			var wts *worktreesv1.ListResponse
 			var wtAud *worktreesv1.AuditResponse
 			var wtErr string
@@ -355,13 +370,13 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 					older = &v
 				}
 			}
-			if folder != "" {
+			if wtFld != "" || verFld != "" {
 				var wg2 sync.WaitGroup
-				if svcs.Worktrees != nil {
+				if svcs.Worktrees != nil && wtFld != "" {
 					wg2.Add(1)
 					go func() {
 						defer wg2.Done()
-						wtDir := boardWorktreeRepoRoot(folder)
+						wtDir := boardWorktreeRepoRoot(wtFld)
 						var err1, err2 error
 						wts, err1 = svcs.Worktrees.List(bg, &worktreesv1.ListRequest{Directory: wtDir})
 						auditDir := wtDir
@@ -378,12 +393,12 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 						}
 					}()
 				}
-				if svcs.Verify != nil {
+				if svcs.Verify != nil && verFld != "" {
 					wg2.Add(1)
 					go func() {
 						defer wg2.Done()
 						var err error
-						ver, err = svcs.Verify.Status(bg, &verifyv1.StatusRequest{Cwd: folder, SessionId: sid})
+						ver, err = svcs.Verify.Status(bg, &verifyv1.StatusRequest{Cwd: verFld, SessionId: sid})
 						if err != nil {
 							verErr = rt.DescribeError(err).Message
 						}
@@ -439,9 +454,11 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			setPlanOpen(false)
 			setFilter(boardTaskFilter{})
 			setBoardMenuSection("")
-			setTargetFolder("")
+			setWtFolderInput("")
+			setVerifyFolderInput("")
 			setAuditDays("")
 			setInspectOnly(false)
+			verifyHandleRef.Current.Stop()
 			updateData(func(d *boardData) {
 				nextLoad := d.LoadSeq + 1
 				nextTasks := d.TasksSeq + 1
@@ -489,13 +506,13 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		return nil
 	}, state.On(filterServerKey))
 
-	// Reload Worktrees & Verify whenever target folder, active session, or audit idle-days changes.
+	// Reload Worktrees & Verify whenever their independent target folders, active session, or audit idle-days change.
 	state.UseEffect(c, func() state.Cleanup {
-		if data.Loaded && resolvedFolder != "" {
-			reloadFolderData(resolvedFolder, sess.SessionID, auditDays)
+		if data.Loaded && (resolvedWtFolder != "" || resolvedVerifyFolder != "") {
+			reloadFolderData(resolvedWtFolder, resolvedVerifyFolder, sess.SessionID, auditDays)
 		}
 		return nil
-	}, state.On(p.Runtime, resolvedFolder, sess.SessionID, auditDays))
+	}, state.On(p.Runtime, resolvedWtFolder, resolvedVerifyFolder, sess.SessionID, auditDays))
 
 	// Compute active board slug and resolved selected task ID (applying local query filter).
 	activeBoardSlug := selectedBoard
@@ -580,11 +597,14 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		if arg == "" {
 			return nil
 		}
-		switch nextMode {
-		case "kanban":
+		switch p.InitialSec {
+		case "", "kanban", "boards":
 			switch strings.ToLower(arg) {
-			case "boards", "overview", "activity", "workers", "diagnostics", "swarms", "subscriptions":
+			case "boards", "overview", "subscriptions":
 				setBoardMenuSection(strings.ToLower(arg))
+			case "activity", "workers", "diagnostics", "swarms":
+				setMode("swarms")
+				setSwarmTab(strings.ToLower(arg))
 			case "plan":
 				setPlanOpen(true)
 			default:
@@ -609,9 +629,13 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 					break
 				}
 			}
-		case "worktrees", "verify":
+		case "worktrees":
 			if strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "~") {
-				setTargetFolder(boardLocalPath(arg))
+				setWtFolderInput(boardLocalPath(arg))
+			}
+		case "verify":
+			if strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, "~") {
+				setVerifyFolderInput(boardLocalPath(arg))
 			}
 		case "goals":
 			setGoalInitialSession(arg)
@@ -654,28 +678,12 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		setColPage(-1)
 	}
 
-	modes := []kit.SegmentOption{
-		{Label: "Boards", Value: "kanban"},
-		{Label: "Swarms", Value: "swarms"},
-		{Label: "Projects", Value: "projects"},
-		{Label: "Goals", Value: "goals"},
-		{Label: "Worktrees", Value: "worktrees"},
-		{Label: "Verify", Value: "verify"},
+	workItems := []kit.SegmentOption{
+		{ID: "work-nav-boards", Label: "Boards", Value: "kanban"},
+		{ID: "work-nav-swarms", Label: "Swarms", Value: "swarms"},
+		{ID: "work-nav-projects", Label: "Projects", Value: "projects"},
 	}
-	var modeBar element.Node = kit.SegmentedBar("board-mode", modes, mode, setMode)
-	if p.Viewport.W < kit.WideFrom {
-		choices := make([]component.Choice[string], 0, len(modes))
-		for _, m := range modes {
-			choices = append(choices, component.Choice[string]{Item: component.Item{Label: m.Label}, Value: m.Value})
-		}
-		modeBar = component.Select(component.SelectProps[string]{
-			Field: component.Field[string]{
-				Props: component.Props{ID: "board-mode-compact", Width: style.Cells(22)},
-				Value: state.Bind(mode, setMode),
-			},
-			Choices: component.Choices[string]{Options: choices},
-		})
-	}
+
 	var inspectToggle element.Node
 	if mode == "kanban" && p.Viewport.W < kit.WideFrom && resolvedTaskID != "" {
 		inspLbl := "Inspect"
@@ -684,15 +692,37 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		}
 		inspectToggle = kit.SecondaryBtn("kanban-inspect-btn", inspLbl, style.ToneAuto, func() { setInspectOnly(!inspectOnly) })
 	}
-	toolbar := component.Row(component.Props{
+
+	var railToggle element.Node
+	if !p.Embedded && mode == "kanban" && p.Viewport.W >= kit.WideFrom {
+		lbl := "◂ Rail"
+		if railCollapsed {
+			lbl = "▸ Work"
+		}
+		railToggle = kit.SecondaryBtn("work-rail-toggle", lbl, style.ToneAuto, func() { setRailCollapsed(!railCollapsed) })
+	}
+
+	var boardKindSwitch element.Node
+	if p.Embedded && (mode == "kanban" || mode == "swarms") {
+		boardKindSwitch = kit.SegmentedBar("boards-kind", []kit.SegmentOption{
+			{ID: "boards-kind-kanban", Label: "Kanban", Value: "kanban"},
+			{ID: "boards-kind-swarms", Label: "Swarms", Value: "swarms"},
+		}, mode, setMode)
+	}
+
+	kanbanHeaderBar := component.Row(component.Props{
 		Width:          style.Full,
 		JustifyContent: style.SpaceBetween,
 		AlignItems:     style.Center,
-		Padding:        style.Edges{Right: 1},
-		Gap:            2,
+		Padding:        style.Edges{Left: 2, Right: 2, Top: 1},
+		Gap:            1,
 		FlexShrink:     style.Off,
 	},
-		modeBar,
+		component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
+			railToggle,
+			component.Text("Boards", style.Style{FG: t.FGHighlight, Attrs: style.Bold}),
+			boardKindSwitch,
+		),
 		component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
 			inspectToggle,
 			BoardMenu(BoardMenuProps{
@@ -715,20 +745,18 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 				OnNavigate:         p.OnNavigate,
 				OnNotice:           p.OnNotice,
 			}),
-			kit.SecondaryBtn("board-refresh", "Refresh", style.ToneAuto, func() { reloadAll(selectedBoard, filter) }),
 		),
 	)
 
-	folderChoices := boardFolderChoices(data.Projects, data.SessionFolder, p.Runtime.CWD(), resolvedFolder)
-	verifyFolder := func(folder string) {
-		setTargetFolder(folder)
-		setMode("verify")
+	verifyFolderChoices := boardFolderChoices(data.Projects, data.SessionFolder, p.Runtime.CWD(), resolvedVerifyFolder)
+	verifyFolderFn := func(folder string) {
+		setVerifyFolderInput(folder)
+		setMode("projects")
 	}
 
 	var content element.Node
 	switch mode {
 	case "swarms":
-		// First-class top-level Swarms & Workers workspace (promoted out of the 7-tab Board mega-modal).
 		sp := boardSectionProps{
 			Runtime:          p.Runtime,
 			Viewport:         p.Viewport,
@@ -747,10 +775,11 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			OnOpenPlan:       func() { setPlanOpen(true) },
 			OnSection:        setSwarmTab,
 			OnNotice:         p.OnNotice,
+			HideHead:         true,
 		}
 		subBar := kit.SegmentedBar("work-swarms-tab", []kit.SegmentOption{
 			{Label: "Swarms", Value: "swarms"},
-			{Label: "Workers & dispatch", Value: "workers"},
+			{Label: "Workers", Value: "workers"},
 			{Label: "Activity", Value: "activity"},
 			{Label: "Diagnostics", Value: "diagnostics"},
 		}, swarmTab, setSwarmTab)
@@ -766,11 +795,101 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			swBody = boardSwarms(sp)
 		}
 		content = kit.KeyedScrollBody("work-swarms-"+swarmTab, false,
-			kit.SectionHead(t, "Swarms & workers", "Run parallel agents, inspect workers, and dispatch board tasks", subBar),
-			swBody,
+			component.Col(component.Props{Width: style.Full, Gap: 1, Padding: style.Edges{Left: 2, Right: 2, Top: 1}},
+				boardKindSwitch,
+				kit.SectionHead(t, "Swarms", "Run parallel agents, inspect workers, and dispatch board tasks", subBar),
+				swBody,
+			),
+		)
+	case "goals":
+		content = kit.KeyedScrollBody("board-goals", false,
+			component.Col(component.Props{Width: style.Full, Gap: 1, Padding: style.Edges{Left: 2, Right: 2, Top: 1}},
+				goalsPanel(goalsPanelProps{
+					Runtime:        p.Runtime,
+					Viewport:       p.Viewport,
+					RefreshRev:     data.GoalsRev,
+					InitialSession: goalInitialSession,
+					Inline:         true,
+					OnClearInitial: func() { setGoalInitialSession("") },
+					OnNavigate:     p.OnNavigate,
+					OnNotice:       p.OnNotice,
+				}),
+			),
+		)
+	case "worktrees":
+		var wtRows []element.Node
+		var wtHeadActs []element.Node
+		if svcs != nil && svcs.Worktrees != nil && data.Worktrees != nil && len(data.Worktrees.GetLines()) > 0 {
+			wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-prune", "Prune", style.Danger, func() {
+				updateData(func(d *boardData) { d.PruneOpen = true; d.PruneScope = "both" })
+			}))
+		}
+		if svcs != nil && svcs.Worktrees != nil {
+			wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-new", "+ New worktree", style.ToneAuto, func() {
+				updateData(func(d *boardData) { d.NewTree = true })
+			}))
+		}
+		wtFolder := boardWorktreeRepoRoot(resolvedWtFolder)
+		if data.Worktrees != nil {
+			if mainPath := boardMainWorktreePath(data.Worktrees.GetLines()); mainPath != "" {
+				wtFolder = mainPath
+			}
+		}
+		wtFolderChoices := boardFolderChoices(data.Projects, boardWorktreeRepoRoot(data.SessionFolder), p.Runtime.CWD(), wtFolder)
+		wtRows = append(wtRows,
+			kit.SectionHead(t, "Files", projectPath(wtFolder), wtHeadActs...),
+			boardFolderPicker(boardFolderPickerProps{
+				ID:       "wt-folder",
+				Value:    wtFolder,
+				Choices:  wtFolderChoices,
+				Viewport: p.Viewport,
+				OnChange: setWtFolderInput,
+			}),
+		)
+		if data.WorktreesErr != "" {
+			wtRows = append(wtRows, boardErr(t, data.WorktreesErr))
+		}
+		if !data.Loaded {
+			wtRows = append(wtRows, kit.LoadingRow(t, "Loading worktrees..."))
+		} else if data.Worktrees == nil || len(data.Worktrees.GetLines()) == 0 {
+			if data.WorktreesErr == "" {
+				wtRows = append(wtRows, kit.EmptyState(t, "No active worktrees", "Git worktrees created for isolated tasks appear here.", nil))
+			}
+		} else {
+			lineNodes := worktreeLines(t, data.Worktrees.GetRepo(), data.Worktrees.GetLines(), data.WorktreeAudit, func(tree *worktreesv1.Tree) {
+				updateData(func(d *boardData) { d.OpenTree = tree })
+			})
+			repoTitle := projectPath(data.Worktrees.GetRepo())
+			if repoTitle == "" {
+				repoTitle = "Repository"
+			}
+			wtRows = append(wtRows, kit.GroupCard(t, repoTitle, kit.Plural(len(data.Worktrees.GetLines()), "worktree", "worktrees"), nil, lineNodes...))
+		}
+		wtRows = append(wtRows, component.Col(component.Props{Key: "worktrees-panel", Width: style.Full, FlexShrink: style.Off}, worktreesPanel(worktreesPanelProps{
+			Runtime:    p.Runtime,
+			Viewport:   p.Viewport,
+			Folder:     wtFolder,
+			OnNavigate: p.OnNavigate,
+			Audit:      data.WorktreeAudit,
+			OpenTree:   data.OpenTree,
+			NewTree:    data.NewTree,
+			PruneOpen:  data.PruneOpen,
+			PruneScope: data.PruneScope,
+			OnOpen:     func(tree *worktreesv1.Tree) { updateData(func(d *boardData) { d.OpenTree = tree }) },
+			OnNew:      func(open bool) { updateData(func(d *boardData) { d.NewTree = open }) },
+			OnPrune: func(open bool, scope string) {
+				updateData(func(d *boardData) { d.PruneOpen = open; d.PruneScope = scope })
+			},
+			OnFolder: setWtFolderInput,
+			OnReload: func() { reloadFolderData(wtFolder, resolvedVerifyFolder, sess.SessionID, auditDays) },
+			OnNotice: p.OnNotice,
+		})))
+		content = kit.KeyedScrollBody("board-worktrees", false,
+			component.Col(component.Props{Width: style.Full, Gap: 1, Padding: style.Edges{Left: 2, Right: 2, Top: 1}}, wtRows...),
 		)
 	case "projects":
 		var rows []element.Node
+		rows = append(rows, kit.SectionHead(t, "Projects", "Projects, standing goals, git worktrees, and verification"))
 		createProj := func() {
 			name := strings.TrimSpace(newProjName)
 			if name == "" {
@@ -835,7 +954,7 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			}
 			if p.OnNavigate != nil {
 				projBar = append(projBar, kit.SecondaryBtn("proj-settings-btn", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "projects.roots"})
+					p.OnNavigate(nav.ResolveConfigRoute("projects.roots", "projects"))
 				}))
 			}
 			rows = append(rows, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center, FlexWrap: style.On, FlexShrink: style.Off}, projBar...))
@@ -953,154 +1072,174 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 			},
 			OnList:         func(list *projectsv1.ListResponse) { updateData(func(d *boardData) { d.Projects = list }) },
 			OnReload:       func() { reloadAll(selectedBoard, filter) },
-			OnVerifyFolder: verifyFolder,
+			OnVerifyFolder: verifyFolderFn,
 			OnNotice:       p.OnNotice,
 		})))
-		content = kit.KeyedScrollBody("board-projects", false, rows...)
 
-	case "goals":
-		content = goalsPanel(goalsPanelProps{
-			Runtime:        p.Runtime,
-			Viewport:       p.Viewport,
-			RefreshRev:     data.GoalsRev,
-			InitialSession: goalInitialSession,
-			OnClearInitial: func() { setGoalInitialSession("") },
-			OnNavigate:     p.OnNavigate,
-			OnNotice:       p.OnNotice,
-		})
+		// Inline Goals + Worktrees (shown in standalone BoardView; Work canvas gives them dedicated tabs).
+		if !p.Embedded {
+			rows = append(rows, goalsPanel(goalsPanelProps{
+				Runtime:        p.Runtime,
+				Viewport:       p.Viewport,
+				RefreshRev:     data.GoalsRev,
+				InitialSession: goalInitialSession,
+				Inline:         true,
+				OnClearInitial: func() { setGoalInitialSession("") },
+				OnNavigate:     p.OnNavigate,
+				OnNotice:       p.OnNotice,
+			}))
 
-	case "worktrees":
-		var rows []element.Node
-		var wtHeadActs []element.Node
-		if svcs != nil && svcs.Worktrees != nil && data.Worktrees != nil && len(data.Worktrees.GetLines()) > 0 {
-			wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-prune", "Prune", style.Danger, func() {
-				updateData(func(d *boardData) { d.PruneOpen = true; d.PruneScope = "both" })
-			}))
-		}
-		if svcs != nil && svcs.Worktrees != nil {
-			wtHeadActs = append(wtHeadActs, kit.PrimaryBtn("wt-new", "+ New worktree", style.Primary, func() {
-				updateData(func(d *boardData) { d.NewTree = true })
-			}))
-		}
-		if p.OnNavigate != nil {
-			wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-settings", "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "tools.worktrees"})
-			}))
-		}
-		wtFolder := boardWorktreeRepoRoot(resolvedFolder)
-		if data.Worktrees != nil {
-			if mainPath := boardMainWorktreePath(data.Worktrees.GetLines()); mainPath != "" {
-				wtFolder = mainPath
+			// Inline Worktrees (with independent wtFolderInput)
+			var wtHeadActs []element.Node
+			if svcs != nil && svcs.Worktrees != nil && data.Worktrees != nil && len(data.Worktrees.GetLines()) > 0 {
+				wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-prune", "Prune", style.Danger, func() {
+					updateData(func(d *boardData) { d.PruneOpen = true; d.PruneScope = "both" })
+				}))
 			}
-		}
-		wtFolderChoices := boardFolderChoices(data.Projects, boardWorktreeRepoRoot(data.SessionFolder), p.Runtime.CWD(), wtFolder)
-		rows = append(rows,
-			kit.SectionHead(t, "Worktrees", projectPath(wtFolder), wtHeadActs...),
-			boardFolderPicker(boardFolderPickerProps{
-				ID:       "wt-folder",
-				Value:    wtFolder,
-				Choices:  wtFolderChoices,
-				Viewport: p.Viewport,
-				OnChange: setTargetFolder,
-			}),
-		)
-		if data.WorktreesErr != "" {
-			rows = append(rows, boardErr(t, data.WorktreesErr))
-		}
-		if !data.Loaded {
-			rows = append(rows, kit.LoadingRow(t, "Loading worktrees..."))
-		} else if data.Worktrees == nil || len(data.Worktrees.GetLines()) == 0 {
-			if data.WorktreesErr == "" {
-				rows = append(rows, kit.EmptyState(t, "No active worktrees", "Git worktrees created for isolated tasks appear here.", nil))
+			if svcs != nil && svcs.Worktrees != nil {
+				wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-new", "+ New worktree", style.ToneAuto, func() {
+					updateData(func(d *boardData) { d.NewTree = true })
+				}))
 			}
-		} else {
-			lineNodes := worktreeLines(t, data.Worktrees.GetRepo(), data.Worktrees.GetLines(), data.WorktreeAudit, func(tree *worktreesv1.Tree) {
-				updateData(func(d *boardData) { d.OpenTree = tree })
-			})
-			repoTitle := projectPath(data.Worktrees.GetRepo())
-			if repoTitle == "" {
-				repoTitle = "Repository"
+			if p.OnNavigate != nil {
+				wtHeadActs = append(wtHeadActs, kit.SecondaryBtn("wt-settings", "Settings", style.ToneAuto, func() {
+					p.OnNavigate(nav.ResolveConfigRoute("tools.worktrees", "tools.worktrees"))
+				}))
 			}
-			rows = append(rows, kit.GroupCard(t, repoTitle, kit.Plural(len(data.Worktrees.GetLines()), "worktree", "worktrees"), nil, lineNodes...))
-			if aud := data.WorktreeAudit; aud != nil && (len(aud.GetTrees()) > 0 || len(aud.GetBranches()) > 0 || len(aud.GetArchives()) > 0) {
-				summary := fmt.Sprintf("%s · %s · %d archived",
-					kit.Plural(len(aud.GetTrees()), "tracked worktree", "tracked worktrees"),
-					kit.Plural(len(aud.GetBranches()), "local branch", "local branches"),
-					len(aud.GetArchives()))
-				daysCtrl := component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
-					component.Text("Idle days", style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone}),
-					component.Input(component.InputProps{
-						TextField: component.TextField{
-							Field: component.Field[string]{
-								Props: component.Props{ID: "wt-audit-days", Width: style.Cells(8), Material: style.Panel, Elevation: style.Flat},
-								Value: state.Bind(auditDays, setAuditDays),
+			wtFolder := boardWorktreeRepoRoot(resolvedWtFolder)
+			if data.Worktrees != nil {
+				if mainPath := boardMainWorktreePath(data.Worktrees.GetLines()); mainPath != "" {
+					wtFolder = mainPath
+				}
+			}
+			wtFolderChoices := boardFolderChoices(data.Projects, boardWorktreeRepoRoot(data.SessionFolder), p.Runtime.CWD(), wtFolder)
+			rows = append(rows,
+				kit.SectionHead(t, "Worktrees", projectPath(wtFolder), wtHeadActs...),
+				boardFolderPicker(boardFolderPickerProps{
+					ID:       "wt-folder",
+					Value:    wtFolder,
+					Choices:  wtFolderChoices,
+					Viewport: p.Viewport,
+					OnChange: setWtFolderInput,
+				}),
+			)
+			if data.WorktreesErr != "" {
+				rows = append(rows, boardErr(t, data.WorktreesErr))
+			}
+			if !data.Loaded {
+				rows = append(rows, kit.LoadingRow(t, "Loading worktrees..."))
+			} else if data.Worktrees == nil || len(data.Worktrees.GetLines()) == 0 {
+				if data.WorktreesErr == "" {
+					rows = append(rows, kit.EmptyState(t, "No active worktrees", "Git worktrees created for isolated tasks appear here.", nil))
+				}
+			} else {
+				lineNodes := worktreeLines(t, data.Worktrees.GetRepo(), data.Worktrees.GetLines(), data.WorktreeAudit, func(tree *worktreesv1.Tree) {
+					updateData(func(d *boardData) { d.OpenTree = tree })
+				})
+				repoTitle := projectPath(data.Worktrees.GetRepo())
+				if repoTitle == "" {
+					repoTitle = "Repository"
+				}
+				rows = append(rows, kit.GroupCard(t, repoTitle, kit.Plural(len(data.Worktrees.GetLines()), "worktree", "worktrees"), nil, lineNodes...))
+				if aud := data.WorktreeAudit; aud != nil && (len(aud.GetTrees()) > 0 || len(aud.GetBranches()) > 0 || len(aud.GetArchives()) > 0) {
+					summary := fmt.Sprintf("%s · %s · %d archived",
+						kit.Plural(len(aud.GetTrees()), "tracked worktree", "tracked worktrees"),
+						kit.Plural(len(aud.GetBranches()), "local branch", "local branches"),
+						len(aud.GetArchives()))
+					daysCtrl := component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
+						component.Text("Idle days", style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone}),
+						component.Input(component.InputProps{
+							TextField: component.TextField{
+								Field: component.Field[string]{
+									Props: component.Props{ID: "wt-audit-days", Width: style.Cells(8), Material: style.Panel, Elevation: style.Flat},
+									Value: state.Bind(auditDays, setAuditDays),
+								},
+								Placeholder: "Auto",
 							},
-							Placeholder: "Auto",
-						},
-					}),
-				)
-				rows = append(rows, kit.GroupCard(t, "Audit summary", "", daysCtrl,
-					component.Text(summary, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
-				))
+						}),
+					)
+					rows = append(rows, kit.GroupCard(t, "Audit summary", "", daysCtrl,
+						component.Text(summary, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+					))
+				}
 			}
+			rows = append(rows, component.Col(component.Props{Key: "worktrees-panel", Width: style.Full, FlexShrink: style.Off}, worktreesPanel(worktreesPanelProps{
+				Runtime:    p.Runtime,
+				Viewport:   p.Viewport,
+				Folder:     wtFolder,
+				OnNavigate: p.OnNavigate,
+				Audit:      data.WorktreeAudit,
+				OpenTree:   data.OpenTree,
+				NewTree:    data.NewTree,
+				PruneOpen:  data.PruneOpen,
+				PruneScope: data.PruneScope,
+				OnOpen:     func(tree *worktreesv1.Tree) { updateData(func(d *boardData) { d.OpenTree = tree }) },
+				OnNew:      func(open bool) { updateData(func(d *boardData) { d.NewTree = open }) },
+				OnPrune: func(open bool, scope string) {
+					updateData(func(d *boardData) { d.PruneOpen = open; d.PruneScope = scope })
+				},
+				OnFolder: setWtFolderInput,
+				OnReload: func() { reloadFolderData(wtFolder, resolvedVerifyFolder, sess.SessionID, auditDays) },
+				OnNotice: p.OnNotice,
+			})))
 		}
-		rows = append(rows, component.Col(component.Props{Key: "worktrees-panel", Width: style.Full, FlexShrink: style.Off}, worktreesPanel(worktreesPanelProps{
-			Runtime:    p.Runtime,
-			Viewport:   p.Viewport,
-			Folder:     wtFolder,
-			OnNavigate: p.OnNavigate,
-			Audit:      data.WorktreeAudit,
-			OpenTree:   data.OpenTree,
-			NewTree:    data.NewTree,
-			PruneOpen:  data.PruneOpen,
-			PruneScope: data.PruneScope,
-			OnOpen:     func(tree *worktreesv1.Tree) { updateData(func(d *boardData) { d.OpenTree = tree }) },
-			OnNew:      func(open bool) { updateData(func(d *boardData) { d.NewTree = open }) },
-			OnPrune: func(open bool, scope string) {
-				updateData(func(d *boardData) { d.PruneOpen = open; d.PruneScope = scope })
-			},
-			OnFolder: setTargetFolder,
-			OnReload: func() { reloadFolderData(wtFolder, sess.SessionID, auditDays) },
-			OnNotice: p.OnNotice,
-		})))
-		content = kit.KeyedScrollBody("board-worktrees", false, rows...)
 
-	case "verify":
-		content = boardVerifySection(boardVerifyProps{
+		// Inline Verification (with hoisted Verify.Run handle & independent verifyFolderInput)
+		rows = append(rows, boardVerifySection(boardVerifyProps{
 			Runtime:       p.Runtime,
 			Viewport:      p.Viewport,
-			Folder:        resolvedFolder,
-			FolderChoices: folderChoices,
+			Folder:        resolvedVerifyFolder,
+			FolderChoices: verifyFolderChoices,
 			Status:        data.Verify,
 			StatusErr:     data.VerifyErr,
 			Loaded:        data.Loaded,
-			OnFolder:      setTargetFolder,
-			OnReload:      func() { reloadFolderData(resolvedFolder, sess.SessionID, auditDays) },
+			Inline:        true,
+			Handle:        verifyHandleRef.Current,
+			OnFolder:      setVerifyFolderInput,
+			OnReload:      func() { reloadFolderData(resolvedWtFolder, resolvedVerifyFolder, sess.SessionID, auditDays) },
 			OnNavigate:    p.OnNavigate,
 			OnNotice:      p.OnNotice,
-		})
+		}))
+
+		content = kit.KeyedScrollBody("board-projects", false, rows...)
 
 	default:
-		content = renderKanbanCanvas(
-			t, p, data, filteredTasks, selectedBoard, selectBoard, selectedTask, setSelectedTask,
-			newTitle, setNewTitle, commentInput, setCommentInput, unblockInput, setUnblockInput,
-			colPage, setColPage, filter, setFilter, setFilterOpen, setNewTaskOpen, setPlanOpen,
-			inspectOnly, setInspectOnly, setBoardMenuSection,
-			setMoveModal, setRemoveTaskConfirm, setTaskDialog,
-			func(root *kanbanv1.Row) { updateData(func(d *boardData) { d.BlackboardRoot = root }) },
-			func(resp *kanbanv1.TaskResponse) {
-				if resp != nil && resp.GetTask() != nil {
-					updateData(func(d *boardData) {
-						if resolvedTaskRef.Current == resp.GetTask().GetId() {
-							d.TaskDetail = resp
-						}
-						d.EventsRev++
-					})
-				}
-				reloadTasks(activeBoardSlug, filterRef.Current)
-			},
-			bumpTasksAndDetail,
-			openMoveByVerb,
+		content = component.Col(component.Props{
+			Width:     style.Full,
+			FlexGrow:  1,
+			FlexBasis: style.Zero,
+			MinHeight: style.Zero,
+			Gap:       1,
+		},
+			kanbanHeaderBar,
+			renderKanbanCanvas(
+				t, p, data, filteredTasks, selectedBoard, selectBoard, selectedTask, setSelectedTask,
+				newTitle, setNewTitle, commentInput, setCommentInput, unblockInput, setUnblockInput,
+				colPage, setColPage, filter, setFilter, setFilterOpen, setNewTaskOpen, setPlanOpen,
+				inspectOnly, setInspectOnly, func(sec string) {
+					if sec == "workers" || sec == "swarms" || sec == "activity" || sec == "diagnostics" {
+						setMode("swarms")
+						setSwarmTab(sec)
+						return
+					}
+					setBoardMenuSection(sec)
+				},
+				setMoveModal, setRemoveTaskConfirm, setTaskDialog,
+				func(root *kanbanv1.Row) { updateData(func(d *boardData) { d.BlackboardRoot = root }) },
+				func(resp *kanbanv1.TaskResponse) {
+					if resp != nil && resp.GetTask() != nil {
+						updateData(func(d *boardData) {
+							if resolvedTaskRef.Current == resp.GetTask().GetId() {
+								d.TaskDetail = resp
+							}
+							d.EventsRev++
+						})
+					}
+					reloadTasks(activeBoardSlug, filterRef.Current)
+				},
+				bumpTasksAndDetail,
+				openMoveByVerb,
+			),
 		)
 	}
 
@@ -1291,14 +1430,20 @@ var BoardView = component.New(func(c *state.Ctx, p BoardViewProps) element.Node 
 		}
 	}
 
+	var wb element.Node
+	if p.Embedded || (mode == "kanban" && railCollapsed && p.Viewport.W >= kit.WideFrom) {
+		wb = content
+	} else {
+		wb = kit.SidebarWorkbench(t, "work-split", p.Viewport, "Work", workItems, mode, setMode, nil, content)
+	}
+
 	return component.Col(component.Props{
 		Width:     style.Full,
+		Height:    style.Full,
 		FlexGrow:  1,
 		FlexBasis: style.Zero,
 		MinHeight: style.Zero,
-		Padding:   style.Edges{Top: 1},
-		Gap:       1,
-	}, toolbar, content, element.Fragment(overlays...))
+	}, wb, element.Fragment(overlays...))
 })
 
 func boardFilterTasks(tasks []*kanbanv1.Row, query string) []*kanbanv1.Row {
@@ -1458,6 +1603,10 @@ func renderKanbanCanvas(
 		availW = (availW * 3) / 4
 	}
 	maxCols := availW / 24
+	if p.Viewport.W < kit.WideFrom {
+		// Narrow viewports (e.g. 80x24) use single-column segmented Kanban to prevent cramped card clipping (TUI_SPEC.md Section 4).
+		maxCols = 1
+	}
 	if maxCols < 1 {
 		maxCols = 1
 	}
@@ -1489,7 +1638,25 @@ func renderKanbanCanvas(
 	visibleCols := cols[startCol : startCol+maxCols]
 
 	var pager element.Node
-	if len(cols) > maxCols {
+	if len(cols) > maxCols && p.Viewport.W < kit.WideFrom {
+		segOpts := make([]kit.SegmentOption, 0, len(cols))
+		for i, col := range cols {
+			lbl := col.GetLabel()
+			if lbl == "" {
+				lbl = col.GetKey()
+			}
+			segOpts = append(segOpts, kit.SegmentOption{
+				ID:    fmt.Sprintf("kanban-col-seg-%d", i),
+				Label: lbl,
+				Value: strconv.Itoa(i),
+			})
+		}
+		pager = kit.SegmentedBar("kanban-col-tabs", segOpts, strconv.Itoa(startCol), func(v string) {
+			if idx, err := strconv.Atoi(v); err == nil {
+				setColPage(idx)
+			}
+		})
+	} else if len(cols) > maxCols {
 		visSet := make(map[string]bool, len(visibleCols))
 		for _, vc := range visibleCols {
 			visSet[strings.ToLower(vc.GetKey())] = true
@@ -1647,7 +1814,7 @@ func renderKanbanCanvas(
 			}))
 			if p.OnNavigate != nil {
 				warnActs = append(warnActs, kit.SecondaryBtn("kanban-waits-settings", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "kanban"})
+					p.OnNavigate(nav.ResolveConfigRoute("kanban", "kanban"))
 				}))
 			}
 			banners = append(banners, kit.TintBar(t, style.Warning, 1,
@@ -1948,7 +2115,7 @@ func renderKanbanCanvas(
 				btnLbl := "Unblock"
 				ph := "What changed..."
 				if asksInput {
-					btnLbl = "Answer & unblock"
+					btnLbl = "Answer"
 					ph = "Write your answer..."
 				}
 				blkNodes = append(blkNodes, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.End, FlexShrink: style.Off},

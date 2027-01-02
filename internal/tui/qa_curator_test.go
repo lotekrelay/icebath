@@ -142,7 +142,9 @@ func TestQACuratorSkills(t *testing.T) {
 	}
 
 	q.wait("server to list the new skills", func() bool { return skill("qa-alpha") != nil && skill("qa-beta") != nil })
-	q.open("Skill curator", "cur-tab-skills")
+	q.open("Skills", "skills-tabs-curator")
+	q.click("skills-tabs-curator")
+	q.wait("curator tabs", func() bool { return q.has("cur-tab-skills") })
 	q.shot("curator_01_runs_dark.png")
 	q.click("cur-tab-skills")
 	q.fill("cur-skills-filter", "qa-")

@@ -98,7 +98,7 @@ func useChatModels(
 
 			var initial []chat.ProviderGroup
 			for _, pr := range listResp.GetProviders() {
-				if pr == nil || pr.GetDisabled() || strings.TrimSpace(pr.GetName()) == "" {
+				if pr == nil || pr.GetDisabled() || strings.TrimSpace(pr.GetName()) == "" || strings.EqualFold(pr.GetApiMode(), "acp") {
 					continue
 				}
 				initial = append(initial, chat.ProviderGroup{

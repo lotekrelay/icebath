@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	icebath "github.com/lotekrelay/icebath-server/v2"
 	configv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1"
 	languagesv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/languages/v1"
 	profilev1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/profile/v1"
@@ -20,60 +19,6 @@ import (
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 	"github.com/lotekrelay/icebath/v3/internal/tui/theme"
 )
-
-func TestSettingsSecretRawEditableValue(t *testing.T) {
-	t.Parallel()
-	// Set secret carrying masked placeholder must return empty string so typing doesn't append to "••••••••".
-	masked := &configv1.Setting{Secret: true, Value: `"••••••••"`, Shown: "••••••••"}
-	if got := rawEditableValue(masked); got != "" {
-		t.Fatalf("masked secret rawEditableValue = %q, want empty", got)
-	}
-	// Unset secret returns empty string.
-	unset := &configv1.Setting{Secret: true, Value: "", Shown: "Not set"}
-	if got := rawEditableValue(unset); got != "" {
-		t.Fatalf("unset secret rawEditableValue = %q, want empty", got)
-	}
-	// Env-var reference secret must stay editable.
-	envRef := &configv1.Setting{Secret: true, Value: `"${OPENAI_API_KEY}"`, Shown: "${OPENAI_API_KEY}"}
-	if got := rawEditableValue(envRef); got != "${OPENAI_API_KEY}" {
-		t.Fatalf("env-ref secret rawEditableValue = %q, want ${OPENAI_API_KEY}", got)
-	}
-	// Non-secret decodes normally.
-	plain := &configv1.Setting{Secret: false, Value: `"hello"`, Shown: "hello"}
-	if got := rawEditableValue(plain); got != "hello" {
-		t.Fatalf("plain rawEditableValue = %q, want hello", got)
-	}
-}
-
-func TestSettingsIsTableSetting(t *testing.T) {
-	t.Parallel()
-	table := &configv1.Setting{Kind: configv1.Kind_KIND_TABLE}
-	if !isTableSetting(table) {
-		t.Fatal("KIND_TABLE should be a table setting")
-	}
-	listRecords := &configv1.Setting{
-		Kind:  configv1.Kind_KIND_LIST,
-		Entry: &configv1.Entry{Fields: []*configv1.Setting{{Key: "name"}}},
-	}
-	if !isTableSetting(listRecords) {
-		t.Fatal("KIND_LIST with Entry.Fields should be a table setting")
-	}
-	plainList := &configv1.Setting{Kind: configv1.Kind_KIND_LIST}
-	if isTableSetting(plainList) {
-		t.Fatal("plain KIND_LIST should not be a table setting")
-	}
-}
-
-func TestSettingsBesideResetMap(t *testing.T) {
-	t.Parallel()
-	if got := setBesideResetMap(nil); got != nil {
-		t.Fatalf("nil beside = %v, want nil", got)
-	}
-	got := setBesideResetMap([]string{"cron.provider", "  "})
-	if len(got) != 1 || got["cron.provider"] != icebath.ResetValue {
-		t.Fatalf("setBesideResetMap = %v, want cron.provider -> %q", got, icebath.ResetValue)
-	}
-}
 
 func TestSettingsMaskInviteLink(t *testing.T) {
 	t.Parallel()
@@ -123,28 +68,6 @@ func TestSettingsLooksSecretVar(t *testing.T) {
 
 func TestSettingsVoiceRoutingAndErrors(t *testing.T) {
 	t.Parallel()
-	subs := []*configv1.Section{{Key: "tts"}, {Key: "stt"}, {Key: "wake_word"}, {Key: "live"}}
-	if got := setVoiceSubForArgument("speech", subs); got != "tts" {
-		t.Fatalf("setVoiceSubForArgument(speech) = %q, want tts", got)
-	}
-	if got := setVoiceSubForArgument("speech.tts", subs); got != "tts" {
-		t.Fatalf("setVoiceSubForArgument(speech.tts) = %q, want tts", got)
-	}
-	if got := setVoiceSubForArgument("speech.stt", subs); got != "stt" {
-		t.Fatalf("setVoiceSubForArgument(speech.stt) = %q, want stt", got)
-	}
-	if got := setVoiceSubForArgument("speech.wake", subs); got != "wake_word" {
-		t.Fatalf("setVoiceSubForArgument(speech.wake) = %q, want wake_word", got)
-	}
-	if got := setVoiceSubForArgument("speech.live", subs); got != "live" {
-		t.Fatalf("setVoiceSubForArgument(speech.live) = %q, want live", got)
-	}
-	if got := setVoiceSubForArgument("recognition", subs); got != "stt" {
-		t.Fatalf("setVoiceSubForArgument(recognition) = %q, want stt", got)
-	}
-	if got := setVoiceSubForArgument("wake", subs); got != "wake_word" {
-		t.Fatalf("setVoiceSubForArgument(wake) = %q, want wake_word", got)
-	}
 	dlg, ok := setVoiceDialogForArg("stt")
 	if !ok || dlg.Name != "services" || dlg.Kind != speechv1.Kind_KIND_RECOGNIZER {
 		t.Fatalf("setVoiceDialogForArg(stt) = %+v, %v", dlg, ok)
@@ -246,18 +169,6 @@ func TestSettingsVoiceFieldValue(t *testing.T) {
 
 func TestSettingsUXPolishHelpers(t *testing.T) {
 	t.Parallel()
-	if got := setSummarizePickerValue("Coinbase, Twelve Data, Yahoo Finance", 24); got != "Coinbase + 2 more" {
-		t.Fatalf("setSummarizePickerValue = %q, want Coinbase + 2 more", got)
-	}
-	if got := setSummarizePickerValue("English", 24); got != "English" {
-		t.Fatalf("setSummarizePickerValue short = %q, want English", got)
-	}
-	if !setShouldUseAutoTextArea(&configv1.Setting{Key: "agent.system_prompt", Kind: configv1.Kind_KIND_TEXT}, "") {
-		t.Fatal("expected prompt text setting to use AutoTextArea")
-	}
-	if setShouldUseAutoTextArea(&configv1.Setting{Key: "api.key", Kind: configv1.Kind_KIND_TEXT, Secret: true}, "secret") {
-		t.Fatal("secret setting must not use AutoTextArea")
-	}
 	if !setUpdateRedundantSaid("icebath v2.3.0 is available", "v2.3.0") {
 		t.Fatal("expected redundant update said to be detected")
 	}
@@ -360,166 +271,15 @@ func TestSettingsPanelsIsolated(t *testing.T) {
 	hProg.Click(hProg.Get(utility.Query{ID: "prog-resolve-btn"}))
 	hProg.WaitFor(func() bool { return len(hProg.Find(utility.Query{Text: "Search order"})) > 0 }, 10*time.Second)
 
-	// 3. SetupPanel: Skip asks confirmation & uses plain-English "Configuration level" with Minimal mode.
+	// 3. SetupPanel: Skip asks confirmation & uses plain-English "Setup preset" with Minimal mode.
 	hSetup := utility.Render(t, SetupPanel(SetupPanelProps{Runtime: runtime}), opts)
 	hSetup.WaitFor(func() bool {
-		return len(hSetup.Find(utility.Query{ID: "setup-skip"})) > 0 && len(hSetup.Find(utility.Query{Text: "Configuration level"})) > 0
+		return len(hSetup.Find(utility.Query{ID: "setup-skip"})) > 0 && len(hSetup.Find(utility.Query{Text: "Setup preset"})) > 0
 	}, 15*time.Second)
 	hSetup.Click(hSetup.Get(utility.Query{ID: "setup-skip"}))
 	hSetup.WaitFor(func() bool { return len(hSetup.Find(utility.Query{ID: "setup-skip-confirm-cancel"})) > 0 }, 5*time.Second)
 	hSetup.Click(hSetup.Get(utility.Query{ID: "setup-skip-confirm-cancel"}))
 	hSetup.WaitFor(func() bool { return len(hSetup.Find(utility.Query{ID: "setup-skip-confirm"})) == 0 }, 5*time.Second)
-}
-
-func TestSettingsViewWorkbenchIsolated(t *testing.T) {
-	dir := isolateSettingsTestEnv(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-
-	runtime, err := rt.ConnectIsolated(ctx, filepath.Join(dir, "server"), "v2.0")
-	if err != nil {
-		t.Fatalf("ConnectIsolated: %v", err)
-	}
-	defer runtime.Close()
-
-	// 1. Opening unseeded config.yaml must NOT silently create it on disk, and must show Seed defaults button.
-	h := utility.Render(t, SettingsView(SettingsViewProps{
-		Runtime:    runtime,
-		InitialSec: "server",
-		Viewport:   style.Size{W: 144, H: 44},
-	}), &utility.Options{Options: app.Options{
-		Size:  style.Size{W: 144, H: 44},
-		Theme: theme.Dark,
-		Capabilities: &app.Capabilities{
-			ColorProfile: app.ProfileTrueColor,
-			MouseSGR:     true,
-			UnicodeCore:  true,
-		},
-	}})
-	h.WaitFor(func() bool {
-		return len(h.Find(utility.Query{ID: "cfg-raw-yaml"})) > 0 && len(h.Find(utility.Query{ID: "cfg-raw-env"})) > 0
-	}, 15*time.Second)
-
-	filesBefore, err := runtime.Services().Config.Files(ctx, &configv1.FilesRequest{})
-	if err != nil {
-		t.Fatalf("Files before: %v", err)
-	}
-	h.Click(h.Get(utility.Query{ID: "cfg-raw-yaml"}))
-	h.WaitFor(func() bool { return len(h.Find(utility.Query{ID: "settings-raw-editor"})) > 0 }, 10*time.Second)
-	if !filesBefore.GetOwnExists() {
-		filesAfter, err := runtime.Services().Config.Files(ctx, &configv1.FilesRequest{})
-		if err != nil {
-			t.Fatalf("Files after: %v", err)
-		}
-		if filesAfter.GetOwnExists() {
-			t.Fatal("opening unseeded config.yaml silently wrote file to disk")
-		}
-		if len(h.Find(utility.Query{ID: "raw-seed-btn"})) == 0 {
-			t.Fatal("expected Seed defaults button for unseeded config.yaml")
-		}
-	}
-	h.Click(h.Get(utility.Query{ID: "raw-cancel"}))
-	h.WaitFor(func() bool { return len(h.Find(utility.Query{ID: "settings-raw-dialog"})) == 0 }, 5*time.Second)
-
-	// 1b. Opening a multi-line config.yaml starts at line 1 (top), not EOF.
-	var bigYAML strings.Builder
-	bigYAML.WriteString("# top-marker-line-1\n")
-	for i := 2; i <= 120; i++ {
-		bigYAML.WriteString("# filler-comment-line\n")
-	}
-	bigYAML.WriteString("# bottom-marker-eof\n")
-	if _, err := runtime.Services().Config.Write(ctx, &configv1.WriteRequest{Path: filesBefore.GetOwn(), Text: bigYAML.String()}); err != nil {
-		t.Fatalf("Write multi-line yaml: %v", err)
-	}
-	h.Click(h.Get(utility.Query{ID: "cfg-raw-yaml"}))
-	h.WaitFor(func() bool { return len(h.Find(utility.Query{ID: "settings-raw-editor"})) > 0 }, 10*time.Second)
-	h.WaitFor(func() bool { return len(h.Find(utility.Query{Text: "top-marker-line-1"})) > 0 }, 5*time.Second)
-	if len(h.Find(utility.Query{Text: "top-marker-line-1"})) == 0 {
-		t.Fatal("raw config.yaml editor did not open at line 1")
-	}
-	h.Click(h.Get(utility.Query{ID: "raw-cancel"}))
-	h.WaitFor(func() bool { return len(h.Find(utility.Query{ID: "settings-raw-dialog"})) == 0 }, 5*time.Second)
-
-	// 2. Compact (<104) SettingsView exposes cfg-raw-yaml and cfg-raw-env in compact bar.
-	hCompact := utility.Render(t, SettingsView(SettingsViewProps{
-		Runtime:    runtime,
-		InitialSec: "server",
-		Viewport:   style.Size{W: 80, H: 24},
-	}), &utility.Options{Options: app.Options{
-		Size:  style.Size{W: 80, H: 24},
-		Theme: theme.Dark,
-		Capabilities: &app.Capabilities{
-			ColorProfile: app.ProfileTrueColor,
-			MouseSGR:     true,
-			UnicodeCore:  true,
-		},
-	}})
-	hCompact.WaitFor(func() bool {
-		return len(hCompact.Find(utility.Query{ID: "cfg-raw-yaml"})) > 0 && len(hCompact.Find(utility.Query{ID: "cfg-raw-env"})) > 0
-	}, 15*time.Second)
-
-	// 3. Voice sub-section routing via speech.* Argument opens the requested Speech Services dialog & documents Alt+V.
-	hVoice := utility.Render(t, SettingsView(SettingsViewProps{
-		Runtime:    runtime,
-		InitialSec: "voice",
-		Argument:   "speech.stt",
-		NavSeq:     1,
-		Viewport:   style.Size{W: 144, H: 44},
-	}), &utility.Options{Options: app.Options{
-		Size:  style.Size{W: 144, H: 44},
-		Theme: theme.Dark,
-		Capabilities: &app.Capabilities{
-			ColorProfile: app.ProfileTrueColor,
-			MouseSGR:     true,
-			UnicodeCore:  true,
-		},
-	}})
-	hVoice.WaitFor(func() bool {
-		return len(hVoice.Find(utility.Query{ID: "voice-services-dialog"})) > 0 && len(hVoice.Find(utility.Query{Text: "Speech to text"})) > 0
-	}, 15*time.Second)
-	hVoice.Click(hVoice.Get(utility.Query{ID: "voice-services-done"}))
-	hVoice.WaitFor(func() bool { return len(hVoice.Find(utility.Query{Text: "Alt+V"})) > 0 }, 5*time.Second)
-	if len(hVoice.Find(utility.Query{Text: "Ctrl+V"})) > 0 {
-		t.Fatal("Voice section still advertises wrong Ctrl+V shortcut")
-	}
-
-	// 4. InitialSec == "language" opens LanguageDialog directly.
-	hLang := utility.Render(t, SettingsView(SettingsViewProps{
-		Runtime:    runtime,
-		InitialSec: "language",
-		FocusKey:   "language",
-		NavSeq:     1,
-		Viewport:   style.Size{W: 144, H: 44},
-	}), &utility.Options{Options: app.Options{
-		Size:  style.Size{W: 144, H: 44},
-		Theme: theme.Dark,
-		Capabilities: &app.Capabilities{
-			ColorProfile: app.ProfileTrueColor,
-			MouseSGR:     true,
-			UnicodeCore:  true,
-		},
-	}})
-	hLang.WaitFor(func() bool { return len(hLang.Find(utility.Query{ID: "lang-dialog"})) > 0 }, 15*time.Second)
-
-	// 5. Profiles page suppresses circular "Open Profiles" self-link in Configuration card.
-	hProf := utility.Render(t, SettingsView(SettingsViewProps{
-		Runtime:    runtime,
-		InitialSec: "profiles",
-		NavSeq:     1,
-		Viewport:   style.Size{W: 144, H: 44},
-	}), &utility.Options{Options: app.Options{
-		Size:  style.Size{W: 144, H: 44},
-		Theme: theme.Dark,
-		Capabilities: &app.Capabilities{
-			ColorProfile: app.ProfileTrueColor,
-			MouseSGR:     true,
-			UnicodeCore:  true,
-		},
-	}})
-	hProf.WaitFor(func() bool { return len(hProf.Find(utility.Query{ID: "set-start-profile"})) > 0 }, 15*time.Second)
-	if len(hProf.Find(utility.Query{Text: "Open Profiles"})) > 0 {
-		t.Fatal("Profiles page still renders circular Open Profiles self-link button")
-	}
 }
 
 func TestShellPathDialogMismatchLayout(t *testing.T) {

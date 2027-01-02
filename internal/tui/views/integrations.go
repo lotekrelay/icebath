@@ -130,6 +130,7 @@ type IntegrationsViewProps struct {
 	NavSeq     uint64
 	RefreshRev int
 	Embedded   bool
+	InlineFlow bool
 	OnNavigate func(nav.Route)
 	OnSignIn   func(engines.SignInRequest)
 	OnNotice   func(string)
@@ -147,7 +148,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 
 	initSec := "browser"
 	switch p.InitialSec {
-	case "computer", "desktop", "web", "media", "meet", "spotify", "teams", "peers", "relay":
+	case "computer", "desktop", "web", "media", "meet", "spotify", "teams", "peers", "relay", "meetings_peers":
 		initSec = p.InitialSec
 	default:
 		if p.Target == "nemorelay" {
@@ -319,218 +320,241 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 			return
 		}
 		targetNode := meetNode
+		sec := section
+		needAll := !p.Embedded
+		needBrowser := needAll || sec == "browser"
+		needComputer := needAll || sec == "computer"
+		needWeb := needAll || sec == "web"
+		needMedia := needAll || sec == "media"
+		needMeet := needAll || sec == "meet" || sec == "meetings_peers"
+		needSpotify := needAll || sec == "spotify"
+		needPeers := needAll || sec == "peers" || sec == "meetings_peers"
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 12*time.Second)
 			defer cancel()
 			var wg sync.WaitGroup
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.Browser == nil {
-					updateData(func(d *intData) { d.BrowserLoaded = true })
-					return
-				}
-				st, err := svcs.Browser.Status(bg, &browserv1.StatusRequest{})
-				bs, berr := svcs.Browser.Services(bg, &browserv1.ServicesRequest{})
-				updateData(func(d *intData) {
-					d.BrowserLoaded = true
-					d.Browser = st
-					d.BrowserSvcs = bs
-					if err != nil {
-						d.BrowserErr = rt.DescribeError(err).Message
-					} else {
-						d.BrowserErr = ""
-					}
-					if berr != nil {
-						d.BrowserSvcsErr = rt.DescribeError(berr).Message
-					} else {
-						d.BrowserSvcsErr = ""
-					}
-				})
-			}()
-
-			if svcs.Browser != nil {
+			if needBrowser {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					inst, err := svcs.Browser.Installed(bg, &browserv1.InstalledRequest{})
+					if svcs.Browser == nil {
+						updateData(func(d *intData) { d.BrowserLoaded = true })
+						return
+					}
+					st, err := svcs.Browser.Status(bg, &browserv1.StatusRequest{})
+					bs, berr := svcs.Browser.Services(bg, &browserv1.ServicesRequest{})
 					updateData(func(d *intData) {
-						d.BrowserInstalled = inst
+						d.BrowserLoaded = true
+						d.Browser = st
+						d.BrowserSvcs = bs
 						if err != nil {
-							d.BrowserInstalledErr = rt.DescribeError(err).Message
+							d.BrowserErr = rt.DescribeError(err).Message
 						} else {
-							d.BrowserInstalledErr = ""
+							d.BrowserErr = ""
+						}
+						if berr != nil {
+							d.BrowserSvcsErr = rt.DescribeError(berr).Message
+						} else {
+							d.BrowserSvcsErr = ""
+						}
+					})
+				}()
+
+				if svcs.Browser != nil {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						inst, err := svcs.Browser.Installed(bg, &browserv1.InstalledRequest{})
+						updateData(func(d *intData) {
+							d.BrowserInstalled = inst
+							if err != nil {
+								d.BrowserInstalledErr = rt.DescribeError(err).Message
+							} else {
+								d.BrowserInstalledErr = ""
+							}
+						})
+					}()
+				}
+			}
+
+			if needComputer {
+				if svcs.ComputerUse != nil {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						if drv, err := svcs.ComputerUse.Drivers(bg, &computerusev1.DriversRequest{}); err == nil {
+							updateData(func(d *intData) { d.ComputerDrivers = drv })
+						}
+					}()
+				}
+
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if svcs.ComputerUse == nil {
+						updateData(func(d *intData) { d.ComputerLoaded = true })
+						return
+					}
+					cu, err := svcs.ComputerUse.Status(bg, &computerusev1.StatusRequest{})
+					updateData(func(d *intData) {
+						d.ComputerLoaded = true
+						d.Computer = cu
+						if err != nil {
+							d.ComputerErr = rt.DescribeError(err).Message
+						} else {
+							d.ComputerErr = ""
 						}
 					})
 				}()
 			}
 
-			if svcs.ComputerUse != nil {
+			if needWeb {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
-					if drv, err := svcs.ComputerUse.Drivers(bg, &computerusev1.DriversRequest{}); err == nil {
-						updateData(func(d *intData) { d.ComputerDrivers = drv })
+					if svcs.Web == nil {
+						updateData(func(d *intData) { d.WebLoaded = true })
+						return
 					}
-				}()
-			}
-
-			if svcs.Generate != nil {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					recent := loadRecentImages(bg, svcs, 6)
-					recentVids := intgLoadRecentVideos(bg, svcs, 6)
+					wb, err := svcs.Web.List(bg, &webv1.ListRequest{})
 					updateData(func(d *intData) {
-						d.MediaRecent = recent
-						d.MediaRecentVideos = recentVids
+						d.WebLoaded = true
+						d.Web = wb
+						if err != nil {
+							d.WebErr = rt.DescribeError(err).Message
+						} else {
+							d.WebErr = ""
+						}
 					})
 				}()
 			}
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.ComputerUse == nil {
-					updateData(func(d *intData) { d.ComputerLoaded = true })
-					return
+			if needMedia {
+				if svcs.Generate != nil {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						recent := loadRecentImages(bg, svcs, 6)
+						recentVids := intgLoadRecentVideos(bg, svcs, 6)
+						updateData(func(d *intData) {
+							d.MediaRecent = recent
+							d.MediaRecentVideos = recentVids
+						})
+					}()
 				}
-				cu, err := svcs.ComputerUse.Status(bg, &computerusev1.StatusRequest{})
-				updateData(func(d *intData) {
-					d.ComputerLoaded = true
-					d.Computer = cu
-					if err != nil {
-						d.ComputerErr = rt.DescribeError(err).Message
-					} else {
-						d.ComputerErr = ""
-					}
-				})
-			}()
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.Web == nil {
-					updateData(func(d *intData) { d.WebLoaded = true })
-					return
-				}
-				wb, err := svcs.Web.List(bg, &webv1.ListRequest{})
-				updateData(func(d *intData) {
-					d.WebLoaded = true
-					d.Web = wb
-					if err != nil {
-						d.WebErr = rt.DescribeError(err).Message
-					} else {
-						d.WebErr = ""
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if svcs.Generate == nil {
+						updateData(func(d *intData) { d.MediaLoaded = true })
+						return
 					}
-				})
-			}()
+					imgs, errImg := svcs.Generate.List(bg, &generatev1.ListRequest{Kind: generatev1.Kind_KIND_IMAGE})
+					vids, errVid := svcs.Generate.List(bg, &generatev1.ListRequest{Kind: generatev1.Kind_KIND_VIDEO})
+					updateData(func(d *intData) {
+						d.MediaLoaded = true
+						d.MediaImages = imgs
+						d.MediaVideos = vids
+						if errImg != nil {
+							d.MediaImgErr = rt.DescribeError(errImg).Message
+						} else {
+							d.MediaImgErr = ""
+						}
+						if errVid != nil {
+							d.MediaVidErr = rt.DescribeError(errVid).Message
+						} else {
+							d.MediaVidErr = ""
+						}
+					})
+				}()
+			}
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.Generate == nil {
-					updateData(func(d *intData) { d.MediaLoaded = true })
-					return
-				}
-				imgs, errImg := svcs.Generate.List(bg, &generatev1.ListRequest{Kind: generatev1.Kind_KIND_IMAGE})
-				vids, errVid := svcs.Generate.List(bg, &generatev1.ListRequest{Kind: generatev1.Kind_KIND_VIDEO})
-				updateData(func(d *intData) {
-					d.MediaLoaded = true
-					d.MediaImages = imgs
-					d.MediaVideos = vids
-					if errImg != nil {
-						d.MediaImgErr = rt.DescribeError(errImg).Message
-					} else {
-						d.MediaImgErr = ""
+			if needMeet {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if svcs.Meet == nil {
+						updateData(func(d *intData) { d.MeetLoaded = true })
+						return
 					}
-					if errVid != nil {
-						d.MediaVidErr = rt.DescribeError(errVid).Message
-					} else {
-						d.MediaVidErr = ""
-					}
-				})
-			}()
+					mt, err := svcs.Meet.Status(bg, &googlemeetv1.NodeRequest{Node: targetNode})
+					callsResp, cerr := svcs.Meet.Calls(bg, &googlemeetv1.NodeRequest{Node: targetNode})
+					updateData(func(d *intData) {
+						d.MeetLoaded = true
+						d.Meet = mt
+						if callsResp != nil {
+							d.MeetCalls = callsResp.GetCalls()
+						} else {
+							d.MeetCalls = nil
+						}
+						if cerr != nil {
+							d.MeetCallsErr = rt.DescribeError(cerr).Message
+						} else {
+							d.MeetCallsErr = ""
+						}
+						if err != nil {
+							d.MeetErr = rt.DescribeError(err).Message
+						} else {
+							d.MeetErr = ""
+						}
+					})
+				}()
+			}
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.Meet == nil {
-					updateData(func(d *intData) { d.MeetLoaded = true })
-					return
-				}
-				mt, err := svcs.Meet.Status(bg, &googlemeetv1.NodeRequest{Node: targetNode})
-				callsResp, cerr := svcs.Meet.Calls(bg, &googlemeetv1.NodeRequest{Node: targetNode})
-				updateData(func(d *intData) {
-					d.MeetLoaded = true
-					d.Meet = mt
-					if callsResp != nil {
-						d.MeetCalls = callsResp.GetCalls()
-					} else {
-						d.MeetCalls = nil
+			if needSpotify {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if svcs.Spotify == nil {
+						updateData(func(d *intData) { d.SpotifyLoaded = true })
+						return
 					}
-					if cerr != nil {
-						d.MeetCallsErr = rt.DescribeError(cerr).Message
-					} else {
-						d.MeetCallsErr = ""
+					sp, err := svcs.Spotify.Player(bg, &spotifyv1.PlayerRequest{})
+					var devs []*spotifyv1.Device
+					var devErr string
+					if err == nil {
+						if dr, derr := svcs.Spotify.Devices(bg, &spotifyv1.DevicesRequest{}); derr != nil {
+							devErr = rt.DescribeError(derr).Message
+						} else if dr != nil {
+							devs = dr.GetDevices()
+						}
 					}
-					if err != nil {
-						d.MeetErr = rt.DescribeError(err).Message
-					} else {
-						d.MeetErr = ""
-					}
-				})
-			}()
+					updateData(func(d *intData) {
+						d.SpotifyLoaded = true
+						d.Spotify = sp
+						d.SpotifyDevices = devs
+						d.SpotifyDevicesErr = devErr
+						if err != nil {
+							d.SpotifyErr = rt.DescribeError(err).Message
+						} else {
+							d.SpotifyErr = ""
+						}
+					})
+				}()
+			}
 
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.Spotify == nil {
-					updateData(func(d *intData) { d.SpotifyLoaded = true })
-					return
-				}
-				sp, err := svcs.Spotify.Player(bg, &spotifyv1.PlayerRequest{})
-				var devs []*spotifyv1.Device
-				var devErr string
-				if err == nil {
-					if dr, derr := svcs.Spotify.Devices(bg, &spotifyv1.DevicesRequest{}); derr != nil {
-						devErr = rt.DescribeError(derr).Message
-					} else if dr != nil {
-						devs = dr.GetDevices()
+			if needPeers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					if svcs.Peers == nil {
+						updateData(func(d *intData) { d.PeersLoaded = true })
+						return
 					}
-				}
-				updateData(func(d *intData) {
-					d.SpotifyLoaded = true
-					d.Spotify = sp
-					d.SpotifyDevices = devs
-					d.SpotifyDevicesErr = devErr
-					if err != nil {
-						d.SpotifyErr = rt.DescribeError(err).Message
-					} else {
-						d.SpotifyErr = ""
-					}
-				})
-			}()
-
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if svcs.Peers == nil {
-					updateData(func(d *intData) { d.PeersLoaded = true })
-					return
-				}
-				pr, err := svcs.Peers.List(bg, &peersv1.ListRequest{})
-				updateData(func(d *intData) {
-					d.PeersLoaded = true
-					d.Peers = pr
-					if err != nil {
-						d.PeersErr = rt.DescribeError(err).Message
-					} else {
-						d.PeersErr = ""
-					}
-				})
-			}()
+					pr, err := svcs.Peers.List(bg, &peersv1.ListRequest{})
+					updateData(func(d *intData) {
+						d.PeersLoaded = true
+						d.Peers = pr
+						if err != nil {
+							d.PeersErr = rt.DescribeError(err).Message
+						} else {
+							d.PeersErr = ""
+						}
+					})
+				}()
+			}
 
 			wg.Wait()
 		}()
@@ -645,7 +669,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 			}})
 			stops = append(stops, rf.Stop, nf.Stop)
 		}
-		if section == "teams" {
+		if section == "teams" || section == "meetings_peers" {
 			tf := cli.FollowTeamsPipeline(p.Runtime.Ctx(), &teamspipelinev1.JobsRequest{Limit: 12}, func(resp *teamspipelinev1.WatchResponse) {
 				updateData(func(d *intData) {
 					d.TeamsLoaded = true
@@ -665,7 +689,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 			}})
 			stops = append(stops, tf.Stop)
 		}
-		if section == "peers" {
+		if section == "peers" || section == "meetings_peers" {
 			pf := cli.FollowPeerRuns(p.Runtime.Ctx(), &peersv1.WatchRunsRequest{}, func(ch icebath.ListChange[peersv1.StartedRun]) {
 				updateData(func(d *intData) { d.PeerRuns = applyPeerRun(d.PeerRuns, ch) })
 			}, icebath.FollowOptions{})
@@ -714,7 +738,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 						updateData(func(d *intData) { d.NemoLoaded = true })
 					}
 				}
-				if section == "teams" && svcs.TeamsPipeline != nil {
+				if (section == "teams" || section == "meetings_peers") && svcs.TeamsPipeline != nil {
 					st, err := svcs.TeamsPipeline.Status(bg, &teamspipelinev1.ProfileRequest{})
 					updateData(func(d *intData) {
 						d.TeamsLoaded = true
@@ -741,7 +765,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 	state.UseEffect(c, func() state.Cleanup {
 		reload()
 		return nil
-	}, state.On(p.Runtime, shellSnap.Profile, p.RefreshRev, meetNode))
+	}, state.On(p.Runtime, shellSnap.Profile, p.RefreshRev, meetNode, section))
 
 	state.UseEffect(c, func() state.Cleanup {
 		setSection(initSec)
@@ -789,7 +813,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 	// Poll Google Meet while viewing the Meet tab and in a call.
 	meetInCall := data.Meet != nil && data.Meet.GetCall() != nil && data.Meet.GetCall().GetState() != "" && data.Meet.GetCall().GetState() != "left"
 	meetTick := time.Duration(0)
-	if section == "meet" && meetInCall {
+	if (section == "meet" || section == "meetings_peers") && meetInCall {
 		meetTick = 4 * time.Second
 	}
 	state.UseInterval(c, meetTick, func() {
@@ -829,12 +853,13 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 			label = "Settings"
 		}
 		return kit.SecondaryBtn(id, label, style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: area, Target: area})
+			p.OnNavigate(nav.ResolveConfigRoute(area, area))
 		})
 	}
 
 	var rows []element.Node
-	switch section {
+	renderSection := func(sec string) {
+		switch sec {
 	case "computer":
 		acts := []element.Node{kit.SecondaryBtn("cu-refresh", "Refresh", style.ToneAuto, reload)}
 		if data.Computer != nil && data.Computer.GetDoctor() && svcs != nil && svcs.ComputerUse != nil {
@@ -1487,7 +1512,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 						cfgLbl = "Add key"
 					}
 					right = append(right, kit.SecondaryBtn("web-cfg-"+b.GetName(), cfgLbl, style.ToneAuto, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secKey, Target: secKey})
+						p.OnNavigate(nav.ResolveConfigRoute(secKey, secKey))
 					}))
 				}
 				cardRows = append(cardRows, kit.DotListRow(t, dot, title, strings.Join(metaBits, " · "), b.GetDescription(), right...))
@@ -1618,10 +1643,10 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 						provTarget := cmp.Or(strings.TrimSpace(s.GetProviderKind()), "providers")
 						right = append(right, kit.SecondaryBtn(fmt.Sprintf("gen-cfg-%d-%s", kind, s.GetName()), cfgLbl, style.ToneAuto, func() {
 							if isProvConnect {
-								p.OnNavigate(nav.Route{View: nav.ViewModels, Section: "providers", Target: provTarget})
+								p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "providers", provTarget, ""))
 								return
 							}
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secKey, Target: secKey})
+							p.OnNavigate(nav.ResolveConfigRoute(secKey, secKey))
 						}))
 					}
 					if svcs != nil && svcs.Generate != nil && s.GetModelSetting() != "" && dot != t.FGDisabled {
@@ -1703,7 +1728,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 					}()
 				}))
 			} else {
-				acts = append(acts, kit.PrimaryBtn("meet-join-open", "Join call", style.Primary, func() {
+				openJoin := func() {
 					setMeetJoinURL("")
 					setMeetJoinMode("transcribe")
 					setMeetJoinName("")
@@ -1712,7 +1737,12 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 					setMeetJoinSummary("default")
 					setMeetJoinDeliver("")
 					setMeetJoinOpen(true)
-				}))
+				}
+				if section == "meetings_peers" {
+					acts = append(acts, kit.SecondaryBtn("meet-join-open", "Join call", style.ToneAuto, openJoin))
+				} else {
+					acts = append(acts, kit.PrimaryBtn("meet-join-open", "Join call", style.Primary, openJoin))
+				}
 			}
 		}
 		if p.OnSignIn != nil {
@@ -2067,7 +2097,10 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 		}
 
 	case "teams":
-		acts := []element.Node{kit.SecondaryBtn("teams-refresh", "Refresh", style.ToneAuto, reloadStreams)}
+		acts := []element.Node{}
+		if section != "meetings_peers" {
+			acts = append(acts, kit.SecondaryBtn("teams-refresh", "Refresh", style.ToneAuto, reloadStreams))
+		}
 		if svcs != nil && svcs.Webhooks != nil && data.TeamsStanding != nil && data.TeamsStanding.GetEnabled() {
 			acts = append(acts, kit.SecondaryBtn("teams-renew", "Renew subscriptions", style.ToneAuto, func() {
 				go func() {
@@ -2749,7 +2782,7 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 							cfgLbl = "Add key"
 						}
 						bRight = append(bRight, kit.SecondaryBtn("br-svc-cfg-"+bs.GetName(), cfgLbl, style.ToneAuto, func() {
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secKey, Target: secKey})
+							p.OnNavigate(nav.ResolveConfigRoute(secKey, secKey))
 						}))
 					}
 					var bMeta []string
@@ -2813,6 +2846,14 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 				rows = append(rows, card)
 			}
 		}
+	}
+	}
+	if section == "meetings_peers" {
+		renderSection("peers")
+		renderSection("meet")
+		renderSection("teams")
+	} else {
+		renderSection(section)
 	}
 
 	items := []kit.SegmentOption{
@@ -3993,12 +4034,17 @@ var IntegrationsView = component.New(func(c *state.Ctx, p IntegrationsViewProps)
 	}
 
 	var wb element.Node
-	if p.Embedded {
+	if p.InlineFlow {
+		wb = kit.InlineBody("int-inline-"+section, rows...)
+	} else if p.Embedded {
 		wb = kit.KeyedScrollBody("int-sec-"+section, false, rows...)
 	} else {
 		wb = kit.SidebarWorkbench(t, "int-split", p.Viewport, "Integrations", items, section, setSection, nil, kit.KeyedScrollBody("int-sec-"+section, false, rows...))
 	}
 	children := append([]element.Node{wb}, overlays...)
+	if p.InlineFlow {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, children...)
+	}
 	return component.Col(component.Props{
 		Width:     style.Full,
 		Height:    style.Full,

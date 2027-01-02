@@ -361,7 +361,7 @@ var connectorPanel = component.New(func(c *state.Ctx, p RoomsViewProps) element.
 	var right []element.Node
 	if p.OnNavigate != nil {
 		right = append(right, kit.SecondaryBtn("connector-cfg", "Configure", style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "gateway.connector", Target: "gateway.connector"})
+			p.OnNavigate(nav.ResolveConfigRoute("gateway.connector", "gateway"))
 		}))
 	}
 	dot, meta, desc := t.FGDisabled, "not configured", "Share one bot between several agents."

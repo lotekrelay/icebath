@@ -134,7 +134,7 @@ func TestQASkills(t *testing.T) {
 	typeIn := func(id, s string) {
 		t.Helper()
 		click(id)
-		h.Press("alt+a")
+		h.Press("ctrl+a")
 		h.Type(s)
 		h.Advance(60 * time.Millisecond)
 	}
@@ -158,7 +158,7 @@ func TestQASkills(t *testing.T) {
 	waitID("skill-review-editor")
 	shot("03_review_edit")
 	click("skill-review-editor")
-	h.Press("alt+a")
+	h.Press("ctrl+a")
 	h.Paste(`{"action":"patch","name":"release-notes","old_string":"Group them by area.","new_string":"Group them by team."}`)
 	click("skill-review-save")
 	waitText("Group them by team.")

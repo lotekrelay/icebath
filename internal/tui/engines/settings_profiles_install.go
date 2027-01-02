@@ -140,7 +140,9 @@ var ProfileInstallDialog = component.New(func(c *state.Ctx, p ProfileInstallDial
 			if p.OnNotice != nil {
 				p.OnNotice("Installed " + resp.GetPlan().GetManifest().GetName())
 			}
-			p.OnReload()
+			if p.OnReload != nil {
+				p.OnReload()
+			}
 			p.OnClose()
 		}()
 	}

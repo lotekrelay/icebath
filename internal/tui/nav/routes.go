@@ -5,502 +5,729 @@ import (
 	"strings"
 )
 
-// ViewID identifies a canonical top-level TUI destination.
+// ViewID identifies one of the 5 canonical TUI destinations.
 type ViewID string
 
 const (
-	ViewChat         ViewID = "chat"
-	ViewSettings     ViewID = "settings"     // Unified Settings + System/Server/Device/Doctor/Programs/Profiles/Backups
-	ViewModels       ViewID = "models"       // Cloud Providers, Accounts, Routing & Local Models (llama.cpp)
-	ViewTasks        ViewID = "tasks"        // Kanban Boards, Projects, Worktrees, Goals, Verify
-	ViewSchedules    ViewID = "schedules"    // Cron, Loops, Webhooks, Unattended Runs & Batches
-	ViewRooms        ViewID = "rooms"        // Rooms, Chat Apps, Pairing, Bots & Outbox
-	ViewTools        ViewID = "tools"        // Tools, MCP Servers & Events, LSP, Sandbox
-	ViewCapabilities ViewID = "capabilities" // Skills, Curator, Design, Memory/Journey, Hooks, Extensions & Widgets
-	ViewIntegrations ViewID = "integrations" // Browser, Computer Use, Desktop, Web, Images/Videos, Meet, Spotify, Teams, Peers, Relay, NeMo Relay
-	ViewSecurity     ViewID = "security"     // Approvals, Security Audit/Guidance, Egress Key Proxy, Vault & Secrets
-	ViewConsole      ViewID = "console"      // Live Masked Logs, Interactive Processes, Background Services, Monitoring/Langfuse, Storage, Insights, Checkpoints, Trajectories, Updates, Disk Cleanup, Debug
+	ViewConversations ViewID = "conversations" // Default: Chat, Rooms, Bots, Meetings
+	ViewWork          ViewID = "work"          // Boards, Projects, Files, Checkpoints, Goals
+	ViewAutomations   ViewID = "automations"   // Schedules, Loops, Webhooks, Batches
+	ViewActivity      ViewID = "activity"      // Overview, Subagents, Processes, Peers, Logs, Desktop
+	ViewSettings      ViewID = "settings"      // Unified Settings (6 domain-free categories, 37 leaves)
 )
 
-// WorkspaceID identifies one of the 7 user-facing top-level workspaces in the persistent HeaderBar.
-type WorkspaceID string
+// SettingsCategory identifies one of the 6 domain-free one-word Settings categories.
+type SettingsCategory string
 
 const (
-	WorkspaceChat     WorkspaceID = "chat"
-	WorkspaceWork     WorkspaceID = "work"
-	WorkspaceModels   WorkspaceID = "models"
-	WorkspaceTools    WorkspaceID = "tools"
-	WorkspaceAutomate WorkspaceID = "automate"
-	WorkspaceConnect  WorkspaceID = "connect"
-	WorkspaceSystem   WorkspaceID = "system"
+	SettingsGeneral      SettingsCategory = "general"
+	SettingsSecurity     SettingsCategory = "security"
+	SettingsIntegrations SettingsCategory = "integrations"
+	SettingsExtensions   SettingsCategory = "extensions"
+	SettingsData         SettingsCategory = "data"
+	SettingsSystem       SettingsCategory = "system"
 )
-
-// WorkspaceSpec defines a top-level workspace shown in the HeaderBar and Command Palette.
-type WorkspaceSpec struct {
-	ID           WorkspaceID
-	Label        string
-	Description  string
-	Shortcut     string
-	KeyBinding   string
-	DefaultRoute Route
-}
-
-// Workspaces lists the 7 canonical user-facing workspaces in persistent display order.
-var Workspaces = []WorkspaceSpec{
-	{
-		ID:           WorkspaceChat,
-		Label:        "Chat",
-		Description:  "Conversations, sessions, and quick controls",
-		Shortcut:     "Alt+1",
-		KeyBinding:   "alt+1",
-		DefaultRoute: Route{View: ViewChat},
-	},
-	{
-		ID:           WorkspaceWork,
-		Label:        "Work",
-		Description:  "Boards, swarms, projects, goals, and worktrees",
-		Shortcut:     "Alt+2",
-		KeyBinding:   "alt+2",
-		DefaultRoute: Route{View: ViewTasks, Section: "kanban", Target: "kanban"},
-	},
-	{
-		ID:           WorkspaceModels,
-		Label:        "Models",
-		Description:  "Providers, routing, local inference, media, and API relay",
-		Shortcut:     "Alt+3",
-		KeyBinding:   "alt+3",
-		DefaultRoute: Route{View: ViewModels, Section: "providers", Target: "providers"},
-	},
-	{
-		ID:           WorkspaceTools,
-		Label:        "Tools",
-		Description:  "Extensions, skills, MCP servers, browser, LSP, hooks, and memory",
-		Shortcut:     "Alt+4",
-		KeyBinding:   "alt+4",
-		DefaultRoute: Route{View: ViewTools, Section: "tools", Target: "tools"},
-	},
-	{
-		ID:           WorkspaceAutomate,
-		Label:        "Automate",
-		Description:  "Schedules, inbound webhooks, and background runs",
-		Shortcut:     "Alt+5",
-		KeyBinding:   "alt+5",
-		DefaultRoute: Route{View: ViewSchedules, Section: "cron", Target: "cron"},
-	},
-	{
-		ID:           WorkspaceConnect,
-		Label:        "Connect",
-		Description:  "Web interface, chat apps, rooms, meetings, and peer servers",
-		Shortcut:     "Alt+6",
-		KeyBinding:   "alt+6",
-		DefaultRoute: Route{View: ViewSettings, Section: "webapp", Target: "webapp"},
-	},
-	{
-		ID:           WorkspaceSystem,
-		Label:        "System",
-		Description:  "Security, health, logs, storage, file undo, and preferences",
-		Shortcut:     "Alt+7",
-		KeyBinding:   "alt+7",
-		DefaultRoute: Route{View: ViewSettings, Section: "config", Target: "settings"},
-	},
-}
-
-// WorkspaceByID returns the WorkspaceSpec matching id, falling back to Chat.
-func WorkspaceByID(id WorkspaceID) WorkspaceSpec {
-	for _, ws := range Workspaces {
-		if ws.ID == id {
-			return ws
-		}
-	}
-	return Workspaces[0]
-}
-
-// WorkspaceFor maps any Route (including legacy ViewIDs and sections) to its parent WorkspaceID.
-func WorkspaceFor(r Route) WorkspaceID {
-	switch r.View {
-	case ViewChat, "":
-		return WorkspaceChat
-	case ViewTasks:
-		return WorkspaceWork
-	case ViewModels:
-		return WorkspaceModels
-	case ViewTools:
-		if r.Section == "sandbox" {
-			return WorkspaceSystem
-		}
-		return WorkspaceTools
-	case ViewCapabilities:
-		return WorkspaceTools
-	case ViewSchedules:
-		return WorkspaceAutomate
-	case ViewRooms:
-		return WorkspaceConnect
-	case ViewIntegrations:
-		switch r.Section {
-		case "media", "relay":
-			return WorkspaceModels
-		case "peers", "meet", "teams":
-			return WorkspaceConnect
-		default:
-			return WorkspaceTools
-		}
-	case ViewSettings:
-		if r.Section == "server" || r.Section == "webapp" {
-			return WorkspaceConnect
-		}
-		return WorkspaceSystem
-	case ViewSecurity, ViewConsole:
-		return WorkspaceSystem
-	default:
-		return WorkspaceSystem
-	}
-}
 
 // Route is a concrete navigation destination resolved from user intent or a server UiAction.
 type Route struct {
-	View      ViewID
-	Section   string // optional sub-section / area / tab inside the view
-	Target    string // exact server OPEN_VIEW target or setting key
-	Argument  string // raw UiAction.argument
-	Extension string // extension name for OPEN_WIDGET
+	View      ViewID           // Canonical 5 views ("" treated as ViewConversations)
+	Category  SettingsCategory // Populated when View == ViewSettings
+	Leaf      string           // Canvas sub-view ("chat", "boards", ...) or Settings leaf ("preferences", "providers", ...)
+	Tab       string           // Optional intra-leaf tab ("local", "bridges", "aliases", "swarms", "worktrees", ...)
+	Target    string           // Exact server OPEN_VIEW target or ConfigService setting key
+	Argument  string           // Raw UiAction.argument
+	Extension string           // Extension name for OPEN_WIDGET
 	IsWidget  bool
-	NavSeq    uint64 // monotonic navigation stamp so re-clicking e.g. local/@default re-selects its target section
+	NavSeq    uint64 // Monotonic navigation stamp
 }
 
-// Entry describes one canonical navigable destination in the Command Palette and ViewRegistry.
+// EffectiveView normalizes an empty View to ViewConversations.
+func (r Route) EffectiveView() ViewID {
+	if r.View == "" {
+		return ViewConversations
+	}
+	return r.View
+}
+
+// EffectiveLeaf returns the normalized sub-view or leaf ID for r.
+func (r Route) EffectiveLeaf() string {
+	if l := strings.ToLower(strings.TrimSpace(r.Leaf)); l != "" {
+		return l
+	}
+	switch r.EffectiveView() {
+	case ViewConversations:
+		return "chat"
+	case ViewWork:
+		return "boards"
+	case ViewAutomations:
+		return "schedules"
+	case ViewActivity:
+		return "overview"
+	case ViewSettings:
+		return DefaultLeafForCategory(r.EffectiveCategory())
+	default:
+		return "chat"
+	}
+}
+
+// EffectiveCategory returns the normalized SettingsCategory when View == ViewSettings.
+func (r Route) EffectiveCategory() SettingsCategory {
+	if r.Category != "" {
+		return r.Category
+	}
+	return SettingsGeneral
+}
+
+// IsPrimaryChat reports whether r points to the default Conversations:Chat surface.
+func (r Route) IsPrimaryChat() bool {
+	return r.EffectiveView() == ViewConversations && r.EffectiveLeaf() == "chat"
+}
+
+// SameLocation reports whether two routes point to the same surface/leaf/tab/target (ignoring NavSeq).
+func (r Route) SameLocation(other Route) bool {
+	return r.EffectiveView() == other.EffectiveView() &&
+		r.Category == other.Category &&
+		r.EffectiveLeaf() == other.EffectiveLeaf() &&
+		r.Tab == other.Tab &&
+		r.Target == other.Target &&
+		r.Argument == other.Argument
+}
+
+// SettingsRoute constructs a canonical Settings Route.
+func SettingsRoute(cat SettingsCategory, leaf, target, argument string) Route {
+	return Route{
+		View:     ViewSettings,
+		Category: cat,
+		Leaf:     leaf,
+		Target:   target,
+		Argument: argument,
+	}
+}
+
+// CanvasRoute constructs a canonical Live Canvas Route.
+func CanvasRoute(view ViewID, leaf, tab, target, argument string) Route {
+	return Route{
+		View:     view,
+		Leaf:     leaf,
+		Tab:      tab,
+		Target:   target,
+		Argument: argument,
+	}
+}
+
+// CanvasSpec describes one of the 4 Live Canvases shown at the top of the Command Palette.
+type CanvasSpec struct {
+	View        ViewID
+	Title       string
+	Description string
+	Keywords    []string
+	DefaultLeaf string
+}
+
+// Canvases lists the 4 Live Canvases in canonical order.
+var Canvases = []CanvasSpec{
+	{View: ViewConversations, Title: "Conversations", Description: "Chat, rooms, bots, meetings", Keywords: []string{"chat", "sessions", "rooms", "bots", "meetings"}, DefaultLeaf: "chat"},
+	{View: ViewWork, Title: "Work", Description: "Boards, projects, files, checkpoints, goals", Keywords: []string{"boards", "kanban", "swarms", "projects", "files", "worktrees", "checkpoints", "goals", "tasks"}, DefaultLeaf: "boards"},
+	{View: ViewAutomations, Title: "Automations", Description: "Schedules, loops, webhooks, batches", Keywords: []string{"cron", "schedules", "loops", "heartbeats", "webhooks", "batches", "inbox"}, DefaultLeaf: "schedules"},
+	{View: ViewActivity, Title: "Activity", Description: "Live runs, subagents, processes, peers, logs, desktop", Keywords: []string{"runs", "subagents", "processes", "peers", "logs", "desktop", "services", "deliveries", "monitor"}, DefaultLeaf: "overview"},
+}
+
+// CategorySpec describes one of the 6 one-word Settings categories shown at the top of the Command Palette.
+type CategorySpec struct {
+	ID          SettingsCategory
+	Title       string
+	Description string
+	Keywords    []string
+	DefaultLeaf string
+}
+
+// SettingsCategories lists the 6 domain-free one-word Settings categories in canonical order.
+var SettingsCategories = []CategorySpec{
+	{ID: SettingsGeneral, Title: "General", Description: "Preferences, defaults, voice, setup", Keywords: []string{"settings", "preferences", "defaults", "voice", "setup", "theme", "language", "keybindings"}, DefaultLeaf: "preferences"},
+	{ID: SettingsSecurity, Title: "Security", Description: "Profiles, credentials, vault, approvals, sandbox, egress, audit", Keywords: []string{"profiles", "credentials", "secrets", "vault", "approvals", "sandbox", "egress", "audit", "permissions"}, DefaultLeaf: "profiles"},
+	{ID: SettingsIntegrations, Title: "Integrations", Description: "Providers, channels, meetings, relays, peers, search, media", Keywords: []string{"providers", "models", "channels", "chatapps", "meetings", "relays", "peers", "search", "media", "spotify"}, DefaultLeaf: "providers"},
+	{ID: SettingsExtensions, Title: "Extensions", Description: "Tools, MCP, LSP, browser, desktop, skills, hooks, plugins", Keywords: []string{"tools", "mcp", "lsp", "browser", "desktop", "skills", "hooks", "plugins", "widgets"}, DefaultLeaf: "tools"},
+	{ID: SettingsData, Title: "Data", Description: "Memory, storage, backups, migration, usage", Keywords: []string{"memory", "storage", "backups", "migration", "usage", "insights", "database", "cleanup"}, DefaultLeaf: "memory"},
+	{ID: SettingsSystem, Title: "System", Description: "Server, packages, updates, diagnostics, telemetry, config", Keywords: []string{"server", "webapp", "packages", "programs", "updates", "diagnostics", "doctor", "telemetry", "config", "env"}, DefaultLeaf: "server"},
+}
+
+// Entry describes one canonical navigable destination (Canvas sub-view or Settings leaf) in the Palette.
 type Entry struct {
 	ID          string
 	Title       string
 	Description string
-	Group       string
+	Group       string // Canvas title or Settings Category title
+	Scope       string // "actions" for Canvas sub-views, "settings" for Settings leaves
 	Keywords    []string
 	Route       Route
 }
 
-// PaletteEntries lists every canonical destination grouped under the 7 human Workspaces,
-// with plain-English descriptions and search keywords so any feature is immediately reachable.
-var PaletteEntries = []Entry{
-	// Work
-	{ID: "go-tasks", Title: "Boards (Kanban)", Description: "Manage tasks, columns, and dispatch", Group: "Work", Keywords: []string{"tasks", "kanban", "board", "triage", "subscriptions"}, Route: Route{View: ViewTasks, Section: "kanban", Target: "kanban"}},
-	{ID: "go-swarms", Title: "Swarms & workers", Description: "Run parallel agents on one goal", Group: "Work", Keywords: []string{"swarm", "swarms", "workers", "dispatch", "blackboard", "parallel"}, Route: Route{View: ViewTasks, Section: "swarms", Target: "kanban"}},
-	{ID: "go-projects", Title: "Projects", Description: "Manage repositories and workspaces", Group: "Work", Keywords: []string{"repos", "workspace", "folders"}, Route: Route{View: ViewTasks, Section: "projects", Target: "projects"}},
-	{ID: "go-goals", Title: "Goals", Description: "Track multi-step objectives and gates", Group: "Work", Keywords: []string{"objectives", "plan", "subgoal", "gates", "judge", "contract"}, Route: Route{View: ViewTasks, Section: "goals", Target: "goals"}},
-	{ID: "go-worktrees", Title: "Worktrees", Description: "Manage isolated git branches", Group: "Work", Keywords: []string{"git", "branch", "worktree"}, Route: Route{View: ViewTasks, Section: "worktrees", Target: "worktrees"}},
-	{ID: "go-verify", Title: "Verify", Description: "Run build, test, and readiness checks", Group: "Work", Keywords: []string{"checks", "tests", "lint", "build", "recipe"}, Route: Route{View: ViewTasks, Section: "verify", Target: "verify"}},
-
-	// Models
-	{ID: "go-models", Title: "Model providers", Description: "Connect OpenAI, Anthropic, Gemini, and more", Group: "Models", Keywords: []string{"models", "providers", "openai", "anthropic", "gemini", "accounts", "api key"}, Route: Route{View: ViewModels, Section: "providers", Target: "providers"}},
-	{ID: "go-routing", Title: "Model routing", Description: "Default model, fallback order, and aliases", Group: "Models", Keywords: []string{"routing", "default", "fallback", "primary", "aliases"}, Route: Route{View: ViewModels, Section: "routing", Target: "routing"}},
-	{ID: "go-signin-proxy", Title: "Sign-in proxy", Description: "Share subscription auth with other apps", Group: "Models", Keywords: []string{"signin-proxy", "signin_proxy", "proxy", "oauth", "models"}, Route: Route{View: ViewModels, Section: "providers", Target: "signin_proxy"}},
-	{ID: "go-local", Title: "Local models", Description: "Run local GGUF models on this machine", Group: "Models", Keywords: []string{"llamacpp", "local inference", "local models", "gguf", "ollama", "gpu", "vram", "ram"}, Route: Route{View: ViewModels, Section: "llamacpp", Target: "llamacpp"}},
-	{ID: "go-catalog", Title: "Local model catalog", Description: "Download hardware-matched models", Group: "Models", Keywords: []string{"gguf", "huggingface", "download", "catalog"}, Route: Route{View: ViewModels, Section: "catalog", Target: "catalog"}},
-	{ID: "go-codex", Title: "Codex app", Description: "Connect OpenAI Codex coding agent", Group: "Models", Keywords: []string{"codex", "openai", "plugins", "sandbox"}, Route: Route{View: ViewModels, Section: "codex", Target: "codex"}},
-	{ID: "go-acp", Title: "Coding agents (ACP)", Description: "External local coding agents", Group: "Models", Keywords: []string{"acp", "coding agents", "claude", "agent client protocol"}, Route: Route{View: ViewModels, Section: "acp", Target: "acp"}},
-	{ID: "go-media", Title: "Media generation", Description: "Generate images and videos", Group: "Models", Keywords: []string{"integrations", "images", "videos", "generate"}, Route: Route{View: ViewIntegrations, Section: "media", Target: "images"}},
-	{ID: "go-relay", Title: "API relay", Description: "Expose your models as a local API", Group: "Models", Keywords: []string{"model relay", "integrations", "relay", "proxy", "openai api"}, Route: Route{View: ViewIntegrations, Section: "relay", Target: "relay"}},
-	{ID: "go-nemo", Title: "NeMo Relay", Description: "NVIDIA NeMo proxy runtime and plugins", Group: "Models", Keywords: []string{"nemo", "relay", "nvidia", "nemorelay", "integrations"}, Route: Route{View: ViewIntegrations, Section: "relay", Target: "nemorelay"}},
-
-	// Tools
-	{ID: "go-extensions", Title: "Extensions", Description: "Install plugins, packs, and widgets", Group: "Tools", Keywords: []string{"widgets", "plugins", "packs", "catalog"}, Route: Route{View: ViewCapabilities, Section: "extensions", Target: "extensions"}},
-	{ID: "go-skills", Title: "Skills", Description: "Manage reusable agent instructions", Group: "Tools", Keywords: []string{"capabilities", "instructions", "hub", "bundles"}, Route: Route{View: ViewCapabilities, Section: "skills", Target: "skills"}},
-	{ID: "go-curator", Title: "Skill maintenance", Description: "Auto-consolidate and prune local skills", Group: "Tools", Keywords: []string{"skill curator", "skills", "curate", "learn", "maintenance"}, Route: Route{View: ViewCapabilities, Section: "curator", Target: "curator"}},
-	{ID: "go-tools", Title: "Tool groups", Description: "Inspect and enable built-in tools", Group: "Tools", Keywords: []string{"tools", "permissions", "toolsets"}, Route: Route{View: ViewTools, Section: "tools", Target: "tools"}},
-	{ID: "go-toolsets", Title: "Session tool access", Description: "Configure tool presets by session type", Group: "Tools", Keywords: []string{"toolsets", "places", "channels", "session types"}, Route: Route{View: ViewTools, Section: "places", Target: "tools"}},
-	{ID: "go-mcp", Title: "MCP servers", Description: "Connect external tool servers and catalogs", Group: "Tools", Keywords: []string{"mcp", "connections", "oauth", "events", "catalog"}, Route: Route{View: ViewTools, Section: "mcp", Target: "mcp"}},
-	{ID: "go-browser", Title: "Browser", Description: "Connect headless or real Chrome control", Group: "Tools", Keywords: []string{"integrations", "chrome", "playwright", "web"}, Route: Route{View: ViewIntegrations, Section: "browser", Target: "browser"}},
-	{ID: "go-web", Title: "Web search", Description: "Configure search and page extraction", Group: "Tools", Keywords: []string{"integrations", "search", "extract", "tavily", "brave"}, Route: Route{View: ViewIntegrations, Section: "web", Target: "web"}},
-	{ID: "go-desktop", Title: "Virtual desktop", Description: "Run a sandboxed GUI desktop for the agent", Group: "Tools", Keywords: []string{"integrations", "desktop", "vnc", "screen"}, Route: Route{View: ViewIntegrations, Section: "desktop", Target: "desktop"}},
-	{ID: "go-computer", Title: "Computer use", Description: "Drive desktop UI and permissions", Group: "Tools", Keywords: []string{"integrations", "gui", "screen", "desktop"}, Route: Route{View: ViewIntegrations, Section: "computer", Target: "computer"}},
-	{ID: "go-lsp", Title: "Language servers (LSP)", Description: "Code intelligence and diagnostics", Group: "Tools", Keywords: []string{"lsp", "gopls", "typescript", "diagnostics"}, Route: Route{View: ViewTools, Section: "lsp", Target: "lsp"}},
-	{ID: "go-hooks", Title: "Hooks", Description: "Shell lifecycle hooks and outbound webhooks", Group: "Tools", Keywords: []string{"lifecycle", "events", "scripts", "shell", "outbound webhook", "webhooks"}, Route: Route{View: ViewCapabilities, Section: "hooks", Target: "hooks"}},
-	{ID: "go-memory", Title: "Memory", Description: "Saved notes, learned timeline, and stores", Group: "Tools", Keywords: []string{"journey", "notes", "recall"}, Route: Route{View: ViewCapabilities, Section: "memory", Target: "memory"}},
-	{ID: "go-journey", Title: "Memory timeline", Description: "Browse learned notes and skills", Group: "Tools", Keywords: []string{"memory journey", "timeline", "learned", "notes"}, Route: Route{View: ViewCapabilities, Section: "journey", Target: "journey"}},
-	{ID: "go-design", Title: "Design system", Description: "UI lint packs and design tokens", Group: "Tools", Keywords: []string{"design", "packs", "tokens", "lint"}, Route: Route{View: ViewCapabilities, Section: "design", Target: "design"}},
-	{ID: "go-spotify", Title: "Spotify", Description: "Control music playback and devices", Group: "Tools", Keywords: []string{"integrations", "music", "playback"}, Route: Route{View: ViewIntegrations, Section: "spotify", Target: "spotify"}},
-
-	// Automate
-	{ID: "go-cron", Title: "Schedules (Cron)", Description: "Run recurring prompts and scripts", Group: "Automate", Keywords: []string{"schedules", "cron", "timer", "automation"}, Route: Route{View: ViewSchedules, Section: "cron", Target: "cron"}},
-	{ID: "go-loops", Title: "Loops & heartbeats", Description: "Session-bound repeating check-ins", Group: "Automate", Keywords: []string{"schedules", "automation", "repeat", "heartbeat", "loops"}, Route: Route{View: ViewSchedules, Section: "loops", Target: "loops"}},
-	{ID: "go-webhooks", Title: "Inbound webhooks", Description: "Trigger agent work over HTTP", Group: "Automate", Keywords: []string{"schedules", "automation", "webhook", "http", "incoming", "endpoint"}, Route: Route{View: ViewSchedules, Section: "webhooks", Target: "webhooks"}},
-	{ID: "go-inbox", Title: "Automation inbox", Description: "Unread outputs from scheduled jobs", Group: "Automate", Keywords: []string{"inbox", "results", "cron", "automation"}, Route: Route{View: ViewSchedules, Section: "inbox", Target: "inbox"}},
-	{ID: "go-runs", Title: "Unattended runs", Description: "Monitor live and past background runs", Group: "Automate", Keywords: []string{"runner", "background", "jobs", "automation"}, Route: Route{View: ViewSchedules, Section: "runs", Target: "runs"}},
-	{ID: "go-deliveries", Title: "Deliveries", Description: "Track and resend automation outputs", Group: "Automate", Keywords: []string{"delivery", "resend", "targets", "automation"}, Route: Route{View: ViewSchedules, Section: "deliveries", Target: "deliveries"}},
-	{ID: "go-batches", Title: "Batches", Description: "Run prompts across bulk JSONL datasets", Group: "Automate", Keywords: []string{"batch", "bulk", "dataset", "automation", "evals"}, Route: Route{View: ViewSchedules, Section: "batch", Target: "batch"}},
-
-	// Connect
-	{ID: "go-web-interface", Title: "Web interface", Description: "Use Icebath from any browser", Group: "Connect", Keywords: []string{"webui", "web ui", "web client", "browser", "webapp"}, Route: Route{View: ViewSettings, Section: "webapp", Target: "webapp"}},
-	{ID: "go-chatapps", Title: "Chat apps", Description: "Connect Slack, Telegram, Discord, Matrix", Group: "Connect", Keywords: []string{"telegram", "slack", "discord", "whatsapp", "matrix", "gateway", "channels", "shared bot", "relay connector"}, Route: Route{View: ViewRooms, Section: "chatapps", Target: "chatapps"}},
-	{ID: "go-pairing", Title: "Access control (DM)", Description: "Approve or block chat app senders", Group: "Connect", Keywords: []string{"pairing", "chatapps", "dm", "code", "approve", "allowlist"}, Route: Route{View: ViewRooms, Section: "pairing", Target: "pairing"}},
-	{ID: "go-rooms", Title: "Group rooms", Description: "Multi-agent shared conversation rooms", Group: "Connect", Keywords: []string{"rooms", "multiplayer", "team", "outbox"}, Route: Route{View: ViewRooms, Section: "rooms", Target: "rooms"}},
-	{ID: "go-bots", Title: "Agent handles (Bots)", Description: "Manage profile handles for rooms", Group: "Connect", Keywords: []string{"bots", "chatapps", "personas", "accounts"}, Route: Route{View: ViewRooms, Section: "bots", Target: "bots"}},
-	{ID: "go-meet", Title: "Google Meet", Description: "Join and speak in Meet calls", Group: "Connect", Keywords: []string{"integrations", "meet", "calls", "meetings"}, Route: Route{View: ViewIntegrations, Section: "meet", Target: "meet"}},
-	{ID: "go-teams", Title: "Teams meetings", Description: "Microsoft Teams meeting pipeline", Group: "Connect", Keywords: []string{"teams pipeline", "integrations", "teams", "microsoft", "meetings"}, Route: Route{View: ViewIntegrations, Section: "teams", Target: "teams-pipeline"}},
-	{ID: "go-server", Title: "Server & remote", Description: "Remote host, share link, and daemon", Group: "Connect", Keywords: []string{"daemon", "device", "bridge", "remote", "host", "service", "uninstall", "path", "public_url"}, Route: Route{View: ViewSettings, Section: "server", Target: "server"}},
-	{ID: "go-peers", Title: "Peer machines", Description: "Link and delegate across Icebath servers", Group: "Connect", Keywords: []string{"peer agents", "integrations", "peers", "mesh", "a2a", "invite"}, Route: Route{View: ViewIntegrations, Section: "peers", Target: "peers"}},
-
-	// System
-	{ID: "go-security", Title: "Approvals", Description: "Control command allowlists and prompts", Group: "System", Keywords: []string{"security", "approvals", "allowlist", "permissions", "yolo"}, Route: Route{View: ViewSecurity, Section: "approvals", Target: "approvals"}},
-	{ID: "go-sandbox", Title: "Execution sandbox", Description: "Isolate agent shell commands in Docker", Group: "System", Keywords: []string{"sandbox", "docker", "container", "backend", "isolation"}, Route: Route{View: ViewTools, Section: "sandbox", Target: "sandbox"}},
-	{ID: "go-egress", Title: "Sandbox key isolation", Description: "Hide real API keys from sandboxes", Group: "System", Keywords: []string{"egress", "egress proxy", "security", "firewall", "network", "keys", "iron-proxy"}, Route: Route{View: ViewSecurity, Section: "egress", Target: "egress"}},
-	{ID: "go-vault", Title: "Credentials & vault", Description: "Saved logins and password managers", Group: "System", Keywords: []string{"vault", "secrets", "keys", "credentials", "tokens", "1password", "bitwarden"}, Route: Route{View: ViewSecurity, Section: "vault", Target: "vault"}},
-	{ID: "go-secrets", Title: "Secret sources", Description: "Inject API keys from password managers", Group: "System", Keywords: []string{"secrets", "1password", "bitwarden", "keychain", "env"}, Route: Route{View: ViewSecurity, Section: "secrets", Target: "secrets"}},
-	{ID: "go-audit", Title: "Security audit", Description: "Run security checks and code scans", Group: "System", Keywords: []string{"security", "findings", "guidance", "scan", "guard"}, Route: Route{View: ViewSecurity, Section: "security", Target: "security"}},
-	{ID: "go-guidance", Title: "Security guardrails", Description: "Configure automated code safety rules", Group: "System", Keywords: []string{"security guidance", "guardrails", "rules", "safety"}, Route: Route{View: ViewSecurity, Section: "guidance", Target: "security-guidance"}},
-	{ID: "go-doctor", Title: "Health doctor", Description: "Run system diagnostics and repairs", Group: "System", Keywords: []string{"doctor", "diagnostics", "checks", "repair", "health", "hardware"}, Route: Route{View: ViewSettings, Section: "doctor", Target: "doctor"}},
-	{ID: "go-status", Title: "System status", Description: "Server health, memory, and disk overview", Group: "System", Keywords: []string{"system", "health", "overview", "status"}, Route: Route{View: ViewConsole, Section: "status", Target: "system"}},
-	{ID: "go-logs", Title: "Live logs", Description: "Stream and filter server logs", Group: "System", Keywords: []string{"tail", "errors", "warnings", "logs"}, Route: Route{View: ViewConsole, Section: "logs", Target: "logs"}},
-	{ID: "go-processes", Title: "Processes", Description: "Inspect interactive shell processes", Group: "System", Keywords: []string{"pty", "shell", "terminal", "processes"}, Route: Route{View: ViewConsole, Section: "processes", Target: "processes"}},
-	{ID: "go-services", Title: "Background services", Description: "Start, stop, and inspect runner units", Group: "System", Keywords: []string{"daemons", "runner", "units", "services"}, Route: Route{View: ViewConsole, Section: "services", Target: "services"}},
-	{ID: "go-insights", Title: "Usage & insights", Description: "Token usage, cost, and model analytics", Group: "System", Keywords: []string{"insights", "usage", "tokens", "cost", "size", "analytics"}, Route: Route{View: ViewConsole, Section: "insights", Target: "insights"}},
-	{ID: "go-rollback", Title: "File undo (Checkpoints)", Description: "Restore files changed by the agent", Group: "System", Keywords: []string{"checkpoints", "rollback", "restore", "undo", "files"}, Route: Route{View: ViewConsole, Section: "rollback", Target: "rollback"}},
-	{ID: "go-storage", Title: "Storage & database", Description: "Session DB size, maintenance, and prune", Group: "System", Keywords: []string{"storage", "disk", "autoprune", "database"}, Route: Route{View: ViewConsole, Section: "storage", Target: "storage"}},
-	{ID: "go-cleanup", Title: "Disk cleanup", Description: "Track and clean temporary files", Group: "System", Keywords: []string{"cleanup", "prune", "cache", "space"}, Route: Route{View: ViewConsole, Section: "cleanup", Target: "disk-cleanup"}},
-	{ID: "go-backups", Title: "Backups & snapshots", Description: "Create, verify, and restore archives", Group: "System", Keywords: []string{"backup", "snapshot", "restore", "export", "import"}, Route: Route{View: ViewSettings, Section: "backup", Target: "backup"}},
-	{ID: "go-debug", Title: "Debug bundle", Description: "Collect diagnostics and profiles", Group: "System", Keywords: []string{"bundle", "diagnostics", "report", "cpu", "heap"}, Route: Route{View: ViewConsole, Section: "debug", Target: "debug"}},
-	{ID: "go-monitoring", Title: "Monitoring (OTel)", Description: "OpenTelemetry exporters and metrics", Group: "System", Keywords: []string{"langfuse", "telemetry", "traces", "metrics", "monitoring"}, Route: Route{View: ViewConsole, Section: "monitoring", Target: "monitoring"}},
-	{ID: "go-trajectories", Title: "Training datasets", Description: "Compress and upload session trajectories", Group: "System", Keywords: []string{"trajectories", "compress", "training", "export", "datasets"}, Route: Route{View: ViewConsole, Section: "trajectory", Target: "trajectory"}},
-	{ID: "go-settings", Title: "Settings", Description: "Preferences, theme, timezone, language, and YAML", Group: "System", Keywords: []string{"settings", "config", "yaml", "language", "theme", "preferences"}, Route: Route{View: ViewSettings, Section: "config", Target: "settings"}},
-	{ID: "go-profiles", Title: "Profiles & personas", Description: "Switch workspaces and edit SOUL.md", Group: "System", Keywords: []string{"profiles", "switch", "workspace", "environments", "persona", "soul"}, Route: Route{View: ViewSettings, Section: "profiles", Target: "profiles"}},
-	{ID: "go-voice", Title: "Voice & speech", Description: "Hands-free voice, TTS, STT, wake word", Group: "System", Keywords: []string{"voice", "speech", "tts", "stt", "wake", "microphone"}, Route: Route{View: ViewSettings, Section: "voice", Target: "voice"}},
-	{ID: "go-environment", Title: "Environment (.env)", Description: "Manage .env variables and config files", Group: "System", Keywords: []string{"env", "variables", "keys", "config check"}, Route: Route{View: ViewSettings, Section: "environment"}},
-	{ID: "go-setup", Title: "Setup checklist", Description: "Guided first-run configuration", Group: "System", Keywords: []string{"setup", "onboarding", "first-run", "checklist"}, Route: Route{View: ViewSettings, Section: "setup", Target: "setup"}},
-	{ID: "go-languages", Title: "Languages", Description: "Interface and agent language settings", Group: "System", Keywords: []string{"translation", "locale", "i18n", "language"}, Route: Route{View: ViewSettings, Section: "language", Target: "language"}},
-	{ID: "go-programs", Title: "Programs & runtimes", Description: "Install helper tools (uv, bun, ffmpeg)", Group: "System", Keywords: []string{"packages", "binaries", "uv", "bun", "ffmpeg", "programs"}, Route: Route{View: ViewSettings, Section: "programs", Target: "programs"}},
-	{ID: "go-updates", Title: "Updates", Description: "Check version and restart servers", Group: "System", Keywords: []string{"upgrade", "version", "release", "updates"}, Route: Route{View: ViewSettings, Section: "update", Target: "update"}},
-	{ID: "go-migrate", Title: "Migrate", Description: "Import from other coding agents", Group: "System", Keywords: []string{"import", "transfer", "openclaw", "migrate"}, Route: Route{View: ViewSettings, Section: "migrate", Target: "migrate"}},
-	{ID: "go-pets", Title: "Pets & companions", Description: "Manage animated desktop companions", Group: "System", Keywords: []string{"pets", "hatch", "companion", "widgets"}, Route: Route{View: ViewCapabilities, Section: "pets", Target: "pets"}},
+// DefaultLeafForCategory returns the primary leaf ID for a SettingsCategory.
+func DefaultLeafForCategory(cat SettingsCategory) string {
+	for _, c := range SettingsCategories {
+		if c.ID == cat {
+			return c.DefaultLeaf
+		}
+	}
+	return "preferences"
 }
 
-// Title returns the clean top-bar breadcrumb label for a Route (empty when in Chat).
-func (r Route) Title() string {
-	switch r.View {
-	case ViewChat, "":
-		return ""
-	case ViewSettings:
+// CategoryTitle returns the one-word display title for cat.
+func CategoryTitle(cat SettingsCategory) string {
+	for _, c := range SettingsCategories {
+		if c.ID == cat {
+			return c.Title
+		}
+	}
+	return "General"
+}
+
+// CanvasTitle returns the one-word display title for v.
+func CanvasTitle(v ViewID) string {
+	for _, cv := range Canvases {
+		if cv.View == v {
+			return cv.Title
+		}
+	}
+	if v == ViewSettings {
 		return "Settings"
-	case ViewModels:
-		return "Models"
-	case ViewTasks:
-		return "Work"
-	case ViewSchedules:
-		return "Automate"
-	case ViewRooms:
-		return "Connect"
-	case ViewTools:
-		return "Tools"
-	case ViewCapabilities:
-		return "Tools"
-	case ViewIntegrations:
-		return WorkspaceByID(WorkspaceFor(r)).Label
-	case ViewSecurity:
-		return "Security"
-	case ViewConsole:
-		return "System"
+	}
+	return "Conversations"
+}
+
+// LeafTitle returns the display title for a Canvas sub-view or Settings leaf.
+func LeafTitle(v ViewID, cat SettingsCategory, leaf string) string {
+	l := strings.ToLower(strings.TrimSpace(leaf))
+	if l == "" {
+		return ""
+	}
+	for _, e := range PaletteEntries {
+		if e.Route.EffectiveView() == v && (v != ViewSettings || e.Route.Category == cat) && strings.EqualFold(e.Route.Leaf, l) {
+			return e.Title
+		}
+	}
+	return strings.ToUpper(l[:1]) + l[1:]
+}
+
+// ContextCrumb returns the clean top-bar breadcrumb label for r (empty for primary Chat with no session).
+func (r Route) ContextCrumb(sessionTitle string) (label string, muted bool) {
+	switch r.EffectiveView() {
+	case ViewConversations:
+		leaf := r.EffectiveLeaf()
+		if leaf == "chat" {
+			if st := strings.TrimSpace(sessionTitle); st != "" {
+				return st, false
+			}
+			return "New conversation", true
+		}
+		return "Conversations / " + LeafTitle(ViewConversations, "", leaf), false
+	case ViewSettings:
+		catTitle := CategoryTitle(r.EffectiveCategory())
+		if leaf := r.EffectiveLeaf(); leaf != "" {
+			return "Settings / " + catTitle + " / " + LeafTitle(ViewSettings, r.EffectiveCategory(), leaf), false
+		}
+		return "Settings / " + catTitle, false
 	default:
-		return string(r.View)
+		ct := CanvasTitle(r.EffectiveView())
+		if leaf := r.EffectiveLeaf(); leaf != "" {
+			lt := LeafTitle(r.EffectiveView(), "", leaf)
+			if lt != "" && !strings.EqualFold(lt, ct) {
+				return ct + " / " + lt, false
+			}
+		}
+		return ct, false
 	}
 }
 
-// ResolveOpenView deterministically maps EVERY ONE of icebath-server's 76 UI_ACTION_KIND_OPEN_VIEW
-// targets (FRONTEND_CONTRACT.md Section 2.6) to its exact View + Section. Zero dead ends.
+// Title returns the short surface title for r (used in Return labels and headers).
+func (r Route) Title() string {
+	switch r.EffectiveView() {
+	case ViewConversations:
+		if r.EffectiveLeaf() == "chat" {
+			return "Chat"
+		}
+		return LeafTitle(ViewConversations, "", r.EffectiveLeaf())
+	case ViewSettings:
+		return "Settings"
+	default:
+		return CanvasTitle(r.EffectiveView())
+	}
+}
+
+// PaletteEntries lists every canonical Canvas sub-view and all 37 one-word Settings leaves
+// with zero `&` titles and zero vendor category/leaf titles.
+var PaletteEntries = []Entry{
+	// Conversations sub-views
+	{ID: "conv-chat", Title: "Chat", Description: "Active conversation and composer", Group: "Conversations", Scope: "actions", Keywords: []string{"chat", "conversation", "sessions", "messages"}, Route: CanvasRoute(ViewConversations, "chat", "", "", "")},
+	{ID: "conv-rooms", Title: "Rooms", Description: "Shared multi-agent rooms", Group: "Conversations", Scope: "actions", Keywords: []string{"rooms", "multiplayer", "team", "outbox"}, Route: CanvasRoute(ViewConversations, "rooms", "", "rooms", "")},
+	{ID: "conv-bots", Title: "Bots", Description: "Agent handles, threads, outbox", Group: "Conversations", Scope: "actions", Keywords: []string{"bots", "handles", "personas", "outbox"}, Route: CanvasRoute(ViewConversations, "bots", "", "bots", "")},
+	{ID: "conv-meetings", Title: "Meetings", Description: "Join calls, transcripts, recordings", Group: "Conversations", Scope: "actions", Keywords: []string{"meet", "google meet", "calls", "meetings", "recordings"}, Route: CanvasRoute(ViewConversations, "meetings", "", "meet", "")},
+
+	// Work sub-views
+	{ID: "work-boards", Title: "Boards", Description: "Kanban tasks, swarms, dispatch", Group: "Work", Scope: "actions", Keywords: []string{"kanban", "board", "tasks", "swarms", "workers", "triage", "dispatch"}, Route: CanvasRoute(ViewWork, "boards", "kanban", "kanban", "")},
+	{ID: "work-projects", Title: "Projects", Description: "Repositories, git status, verify checks", Group: "Work", Scope: "actions", Keywords: []string{"projects", "repos", "workspace", "verify", "tests", "lint", "build"}, Route: CanvasRoute(ViewWork, "projects", "", "projects", "")},
+	{ID: "work-files", Title: "Files", Description: "Workspace files, diffs, git worktrees", Group: "Work", Scope: "actions", Keywords: []string{"files", "worktrees", "worktree", "git", "branch", "editor"}, Route: CanvasRoute(ViewWork, "files", "", "worktrees", "")},
+	{ID: "work-checkpoints", Title: "Checkpoints", Description: "File undo timeline and restore", Group: "Work", Scope: "actions", Keywords: []string{"checkpoints", "rollback", "restore", "undo"}, Route: CanvasRoute(ViewWork, "checkpoints", "", "rollback", "")},
+	{ID: "work-goals", Title: "Goals", Description: "Multi-step objectives, criteria, gates", Group: "Work", Scope: "actions", Keywords: []string{"goals", "objectives", "plan", "subgoal", "gates"}, Route: CanvasRoute(ViewWork, "goals", "", "goals", "")},
+
+	// Automations sub-views
+	{ID: "auto-schedules", Title: "Schedules", Description: "Recurring cron jobs and inbox", Group: "Automations", Scope: "actions", Keywords: []string{"cron", "schedules", "timer", "inbox", "automation"}, Route: CanvasRoute(ViewAutomations, "schedules", "", "cron", "")},
+	{ID: "auto-loops", Title: "Loops", Description: "Repeating check-ins and heartbeats", Group: "Automations", Scope: "actions", Keywords: []string{"loops", "loop", "heartbeat", "repeat"}, Route: CanvasRoute(ViewAutomations, "loops", "", "loops", "")},
+	{ID: "auto-webhooks", Title: "Webhooks", Description: "Inbound HTTP triggers and deliveries", Group: "Automations", Scope: "actions", Keywords: []string{"webhooks", "webhook", "http", "incoming", "trigger"}, Route: CanvasRoute(ViewAutomations, "webhooks", "", "webhooks", "")},
+	{ID: "auto-batches", Title: "Batches", Description: "Bulk dataset runs and JSONL export", Group: "Automations", Scope: "actions", Keywords: []string{"batch", "batches", "bulk", "dataset", "evals"}, Route: CanvasRoute(ViewAutomations, "batches", "", "batch", "")},
+
+	// Activity sub-views
+	{ID: "act-overview", Title: "Overview", Description: "Live jobs, sessions, and server health", Group: "Activity", Scope: "actions", Keywords: []string{"overview", "activity", "services", "jobs", "teams-pipeline", "background"}, Route: CanvasRoute(ViewActivity, "overview", "", "overview", "")},
+	{ID: "act-runs", Title: "Runs", Description: "Unattended runs, deliveries, and targets", Group: "Activity", Scope: "actions", Keywords: []string{"runs", "deliveries", "targets", "unattended", "runner"}, Route: CanvasRoute(ViewActivity, "overview", "runs", "runs", "")},
+	{ID: "act-subagents", Title: "Subagents", Description: "Live subagents, spawn trees, steer", Group: "Activity", Scope: "actions", Keywords: []string{"subagents", "agents", "trees", "steer", "compare"}, Route: CanvasRoute(ViewActivity, "subagents", "", "agents", "")},
+	{ID: "act-processes", Title: "Processes", Description: "Interactive PTY consoles and stdin", Group: "Activity", Scope: "actions", Keywords: []string{"processes", "pty", "shell", "terminal"}, Route: CanvasRoute(ViewActivity, "processes", "", "processes", "")},
+	{ID: "act-peers", Title: "Peers", Description: "Remote peer runs and transcripts", Group: "Activity", Scope: "actions", Keywords: []string{"peers", "remote runs", "mesh", "a2a"}, Route: CanvasRoute(ViewActivity, "peers", "", "peers", "runs")},
+	{ID: "act-logs", Title: "Logs", Description: "Live masked server log stream", Group: "Activity", Scope: "actions", Keywords: []string{"logs", "live logs", "tail", "errors", "warnings"}, Route: CanvasRoute(ViewActivity, "logs", "", "logs", "")},
+	{ID: "act-desktop", Title: "Desktop", Description: "Live virtual desktop screen and lease", Group: "Activity", Scope: "actions", Keywords: []string{"desktop", "vnc", "screen", "gui"}, Route: CanvasRoute(ViewActivity, "desktop", "", "desktop", "")},
+
+	// Settings: General (4 leaves)
+	{ID: "set-general-preferences", Title: "Preferences", Description: "Theme, language, keybindings, network", Group: "General", Scope: "settings", Keywords: []string{"settings", "preferences", "theme", "language", "locale", "i18n", "keybindings", "shortcuts", "network"}, Route: SettingsRoute(SettingsGeneral, "preferences", "settings", "")},
+	{ID: "set-general-defaults", Title: "Defaults", Description: "Agent defaults, prompts, quick commands, orchestration", Group: "General", Scope: "settings", Keywords: []string{"defaults", "agent", "prompt", "quick commands", "size", "context", "delegation", "kanban", "cron", "loops", "runner", "batch"}, Route: SettingsRoute(SettingsGeneral, "defaults", "size", "")},
+	{ID: "set-general-voice", Title: "Voice", Description: "Hands-free speech, TTS, STT, wake word", Group: "General", Scope: "settings", Keywords: []string{"voice", "speech", "tts", "stt", "wake", "recognition", "microphone"}, Route: SettingsRoute(SettingsGeneral, "voice", "voice", "")},
+	{ID: "set-general-setup", Title: "Setup", Description: "Guided first-run setup checklist", Group: "General", Scope: "settings", Keywords: []string{"setup", "onboarding", "first-run", "checklist", "preset"}, Route: SettingsRoute(SettingsGeneral, "setup", "setup", "")},
+
+	// Settings: Security (7 leaves)
+	{ID: "set-security-profiles", Title: "Profiles", Description: "Workspaces, personas, SOUL.md", Group: "Security", Scope: "settings", Keywords: []string{"profiles", "workspace", "personality", "personalities", "soul", "persona"}, Route: SettingsRoute(SettingsSecurity, "profiles", "profiles", "")},
+	{ID: "set-security-credentials", Title: "Credentials", Description: "Secret sources and active sign-ins", Group: "Security", Scope: "settings", Keywords: []string{"secrets", "credentials", "1password", "bitwarden", "keychain", "signin"}, Route: SettingsRoute(SettingsSecurity, "credentials", "secrets", "")},
+	{ID: "set-security-vault", Title: "Vault", Description: "Encrypted logins and stored credentials", Group: "Security", Scope: "settings", Keywords: []string{"vault", "passwords", "logins", "tokens"}, Route: SettingsRoute(SettingsSecurity, "vault", "vault", "")},
+	{ID: "set-security-approvals", Title: "Approvals", Description: "Command allowlists and pause policies", Group: "Security", Scope: "settings", Keywords: []string{"approvals", "allowlist", "permissions", "yolo", "pause"}, Route: SettingsRoute(SettingsSecurity, "approvals", "approvals", "")},
+	{ID: "set-security-sandbox", Title: "Sandbox", Description: "Shell execution isolation backends", Group: "Security", Scope: "settings", Keywords: []string{"sandbox", "docker", "container", "terminal", "isolation", "backend"}, Route: SettingsRoute(SettingsSecurity, "sandbox", "sandbox", "")},
+	{ID: "set-security-egress", Title: "Egress", Description: "Sandbox API key proxy and firewall", Group: "Security", Scope: "settings", Keywords: []string{"egress", "proxy", "firewall", "network", "iron-proxy"}, Route: SettingsRoute(SettingsSecurity, "egress", "egress", "")},
+	{ID: "set-security-audit", Title: "Audit", Description: "Security scans, guardrails, findings", Group: "Security", Scope: "settings", Keywords: []string{"security", "audit", "guard", "security-guidance", "guardrails", "osv", "scan"}, Route: SettingsRoute(SettingsSecurity, "audit", "security", "")},
+
+	// Settings: Integrations (7 leaves)
+	{ID: "set-integrations-providers", Title: "Providers", Description: "Model providers, local runtimes, bridges, aliases", Group: "Integrations", Scope: "settings", Keywords: []string{"providers", "models", "openai", "anthropic", "gemini", "routing", "fallback", "local", "llamacpp", "gguf", "catalog", "codex", "acp", "aliases"}, Route: SettingsRoute(SettingsIntegrations, "providers", "providers", "")},
+	{ID: "set-integrations-channels", Title: "Channels", Description: "Chat apps, platforms, gateways, connectors, pairing", Group: "Integrations", Scope: "settings", Keywords: []string{"chat apps", "chatapps", "channels", "gateway", "connector", "pairing", "slack", "telegram", "discord", "matrix", "whatsapp"}, Route: SettingsRoute(SettingsIntegrations, "channels", "chatapps", "")},
+	{ID: "set-integrations-meetings", Title: "Meetings", Description: "Meeting providers and pipelines", Group: "Integrations", Scope: "settings", Keywords: []string{"meetings", "meet", "teams", "msgraph", "calendar"}, Route: SettingsRoute(SettingsIntegrations, "meetings", "meet", "")},
+	{ID: "set-integrations-relays", Title: "Relays", Description: "Local API relay, sign-in proxy, listeners", Group: "Integrations", Scope: "settings", Keywords: []string{"relay", "signin_proxy", "signin-proxy", "api", "webhook_listener"}, Route: SettingsRoute(SettingsIntegrations, "relays", "relay", "")},
+	{ID: "set-integrations-peers", Title: "Peers", Description: "Linked peer servers and invites", Group: "Integrations", Scope: "settings", Keywords: []string{"peers", "peer machines", "mesh", "a2a", "invite", "servers"}, Route: SettingsRoute(SettingsIntegrations, "peers", "peers", "")},
+	{ID: "set-integrations-search", Title: "Search", Description: "Web search providers and blocklist", Group: "Integrations", Scope: "settings", Keywords: []string{"web", "search", "extract", "tavily", "brave", "blocklist", "x_search"}, Route: SettingsRoute(SettingsIntegrations, "search", "web", "")},
+	{ID: "set-integrations-media", Title: "Media", Description: "Image generation, video generation, playback", Group: "Integrations", Scope: "settings", Keywords: []string{"media", "images", "videos", "generate", "spotify", "music", "playback"}, Route: SettingsRoute(SettingsIntegrations, "media", "images", "")},
+
+	// Settings: Extensions (8 leaves)
+	{ID: "set-extensions-tools", Title: "Tools", Description: "Built-in tool groups and session access", Group: "Extensions", Scope: "settings", Keywords: []string{"tools", "toolsets", "places", "vision", "code_execution"}, Route: SettingsRoute(SettingsExtensions, "tools", "tools", "")},
+	{ID: "set-extensions-mcp", Title: "MCP", Description: "External tool servers, OAuth, events", Group: "Extensions", Scope: "settings", Keywords: []string{"mcp", "mcp servers", "mcp-events", "connections", "oauth", "catalog"}, Route: SettingsRoute(SettingsExtensions, "mcp", "mcp", "")},
+	{ID: "set-extensions-lsp", Title: "LSP", Description: "Language servers and code intelligence", Group: "Extensions", Scope: "settings", Keywords: []string{"lsp", "gopls", "typescript", "diagnostics"}, Route: SettingsRoute(SettingsExtensions, "lsp", "lsp", "")},
+	{ID: "set-extensions-browser", Title: "Browser", Description: "Headless or desktop browser control", Group: "Extensions", Scope: "settings", Keywords: []string{"browser", "chrome", "playwright", "camofox"}, Route: SettingsRoute(SettingsExtensions, "browser", "browser", "")},
+	{ID: "set-extensions-desktop", Title: "Desktop", Description: "Virtual desktop install and computer use", Group: "Extensions", Scope: "settings", Keywords: []string{"desktop", "computer", "computer_use", "bot_desktop", "gui"}, Route: SettingsRoute(SettingsExtensions, "desktop", "computer", "")},
+	{ID: "set-extensions-skills", Title: "Skills", Description: "Reusable instructions, curator, design packs", Group: "Extensions", Scope: "settings", Keywords: []string{"skills", "skill curator", "curator", "design", "hub", "bundles", "learn"}, Route: SettingsRoute(SettingsExtensions, "skills", "skills", "")},
+	{ID: "set-extensions-hooks", Title: "Hooks", Description: "Lifecycle shell hooks and relays", Group: "Extensions", Scope: "settings", Keywords: []string{"hooks", "lifecycle", "events", "shell", "nemorelay", "nemo"}, Route: SettingsRoute(SettingsExtensions, "hooks", "hooks", "")},
+	{ID: "set-extensions-plugins", Title: "Plugins", Description: "Installed extensions, packs, widgets", Group: "Extensions", Scope: "settings", Keywords: []string{"extensions", "plugins", "packs", "widgets"}, Route: SettingsRoute(SettingsExtensions, "plugins", "extensions", "")},
+
+	// Settings: Data (5 leaves)
+	{ID: "set-data-memory", Title: "Memory", Description: "Saved notes, timeline, staged review", Group: "Data", Scope: "settings", Keywords: []string{"memory", "journey", "notes", "recall", "timeline"}, Route: SettingsRoute(SettingsData, "memory", "memory", "")},
+	{ID: "set-data-storage", Title: "Storage", Description: "Session store, cleanup, worktrees, trajectories", Group: "Data", Scope: "settings", Keywords: []string{"storage", "autoprune", "disk-cleanup", "cleanup", "trajectory", "trajectories", "database", "sqlite"}, Route: SettingsRoute(SettingsData, "storage", "storage", "")},
+	{ID: "set-data-backups", Title: "Backups", Description: "Snapshots, verification, archive transfer", Group: "Data", Scope: "settings", Keywords: []string{"backup", "backups", "snapshot", "restore", "export", "import"}, Route: SettingsRoute(SettingsData, "backups", "backup", "")},
+	{ID: "set-data-migration", Title: "Migration", Description: "Import history and config from other tools", Group: "Data", Scope: "settings", Keywords: []string{"migrate", "migration", "import", "transfer", "openclaw"}, Route: SettingsRoute(SettingsData, "migration", "migrate", "")},
+	{ID: "set-data-usage", Title: "Usage", Description: "Token usage, spend, model analytics", Group: "Data", Scope: "settings", Keywords: []string{"usage", "insights", "cost", "tokens", "analytics", "spend"}, Route: SettingsRoute(SettingsData, "usage", "usage", "")},
+
+	// Settings: System (6 leaves)
+	{ID: "set-system-server", Title: "Server", Description: "Remote host, daemon, web interface, device bridge", Group: "System", Scope: "settings", Keywords: []string{"server", "service", "daemon", "webapp", "webui", "web ui", "remote", "host", "device", "bridge"}, Route: SettingsRoute(SettingsSystem, "server", "server", "")},
+	{ID: "set-system-packages", Title: "Packages", Description: "Helper runtimes, downloads, shell PATH", Group: "System", Scope: "settings", Keywords: []string{"packages", "programs", "path", "binaries", "uv", "bun", "ffmpeg"}, Route: SettingsRoute(SettingsSystem, "packages", "programs", "")},
+	{ID: "set-system-updates", Title: "Updates", Description: "Check releases, upgrade, uninstall", Group: "System", Scope: "settings", Keywords: []string{"update", "updates", "upgrade", "version", "release", "uninstall"}, Route: SettingsRoute(SettingsSystem, "updates", "update", "")},
+	{ID: "set-system-diagnostics", Title: "Diagnostics", Description: "Health checks, status, debug bundle, hardware", Group: "System", Scope: "settings", Keywords: []string{"doctor", "diagnostics", "system", "status", "debug", "bundle", "health", "hardware"}, Route: SettingsRoute(SettingsSystem, "diagnostics", "doctor", "")},
+	{ID: "set-system-telemetry", Title: "Telemetry", Description: "OpenTelemetry exporters, Langfuse, logging", Group: "System", Scope: "settings", Keywords: []string{"monitoring", "telemetry", "otel", "langfuse", "logging", "metrics", "traces"}, Route: SettingsRoute(SettingsSystem, "telemetry", "monitoring", "")},
+	{ID: "set-system-config", Title: "Config", Description: "Raw config files, .env variables, check", Group: "System", Scope: "settings", Keywords: []string{"config", "yaml", "environment", "env", "files", "raw"}, Route: SettingsRoute(SettingsSystem, "config", "environment", "")},
+}
+
+// ResolveOpenView deterministically maps every one of the 127 canonical OPEN_VIEW targets
+// (TUI_SPEC.md Section 8) plus dynamic ConfigService keys to a canonical 5-View / 6-Category Route.
 func ResolveOpenView(target, argument string) Route {
 	t := strings.ToLower(strings.TrimSpace(target))
 	arg := strings.TrimSpace(argument)
 
-	route := func(v ViewID, sec string) Route {
-		return Route{View: v, Section: sec, Target: t, Argument: arg}
+	canvas := func(v ViewID, leaf, tab string) Route {
+		return Route{View: v, Leaf: leaf, Tab: tab, Target: t, Argument: arg}
+	}
+	setting := func(cat SettingsCategory, leaf, tab string) Route {
+		return Route{View: ViewSettings, Category: cat, Leaf: leaf, Tab: tab, Target: t, Argument: arg}
 	}
 
 	switch t {
-	// Primary Chat & Session inline targets
-	case "resume", "search", "queue", "agents", "pause", "context", "history":
-		return route(ViewChat, t)
-	case "reasoning":
-		return route(ViewChat, "session-settings")
-	case "personality", "agent.personalities":
-		return route(ViewChat, "personalities")
-	case "agent.aliases":
-		return route(ViewChat, "aliases")
-	case "agent.quick_commands":
-		return route(ViewChat, "quick-commands")
+	// Conversations:Chat (7)
+	case "resume", "search", "queue", "model", "context", "history", "reasoning":
+		return canvas(ViewConversations, "chat", "")
 
-	// Unified Settings + System/Server/Device/Doctor/Programs/Profiles/Backups/Setup/Language/Voice
-	case "settings":
-		return route(ViewSettings, "config")
-	case "setup":
-		return route(ViewSettings, "setup")
-	case "environment":
-		return route(ViewSettings, "environment")
-	case "webapp":
-		return route(ViewSettings, "webapp")
-	case "server", "daemon", "uninstall", "service", "path":
-		return route(ViewSettings, "server")
-	case "system":
-		return route(ViewConsole, "status")
-	case "profiles":
-		return route(ViewSettings, "profiles")
-	case "doctor":
-		return route(ViewSettings, "doctor")
-	case "programs":
-		return route(ViewSettings, "programs")
-	case "update":
-		return route(ViewSettings, "update")
-	case "backup", "snapshot":
-		return route(ViewSettings, "backup")
-	case "migrate":
-		return route(ViewSettings, "migrate")
-	case "language":
-		return route(ViewSettings, "language")
-	case "voice":
-		return route(ViewSettings, "voice")
-	case "speech", "speech.tts", "speech.stt", "speech.live", "speech.wake", "recognition", "wake":
-		return Route{View: ViewSettings, Section: "voice", Target: t, Argument: cmp.Or(arg, t)}
-
-	// Models & Local Inference
-	case "model", "models", "providers", "signin_proxy", "signin-proxy":
-		return route(ViewModels, "providers")
-	case "routing":
-		return route(ViewModels, "routing")
-	case "acp":
-		return route(ViewModels, "acp")
-	case "llamacpp":
-		return route(ViewModels, "llamacpp")
-	case "codex", "codex-app":
-		return route(ViewModels, "codex")
-
-	// Tasks, Projects, Worktrees, Goals & Verify
-	case "kanban":
-		return route(ViewTasks, "kanban")
-	case "swarms":
-		return route(ViewTasks, "swarms")
-	case "project", "projects":
-		return route(ViewTasks, "projects")
-	case "worktree", "worktrees":
-		return route(ViewTasks, "worktrees")
-	case "goal", "goals":
-		return route(ViewTasks, "goals")
-	case "verify":
-		return route(ViewTasks, "verify")
-
-	// Schedules, Automation, Runs & Batches
-	case "cron":
-		return route(ViewSchedules, "cron")
-	case "inbox":
-		return route(ViewSchedules, "inbox")
-	case "loop", "loops", "heartbeat":
-		return route(ViewSchedules, "loops")
-	case "webhooks":
-		return route(ViewSchedules, "webhooks")
-	case "runs":
-		return route(ViewSchedules, "runs")
-	case "deliveries":
-		return route(ViewSchedules, "deliveries")
-	case "batch":
-		return route(ViewSchedules, "batch")
-
-	// Rooms, Chat Apps, Pairing & Bots
+	// Conversations:Rooms / Bots / Meetings (3)
 	case "rooms":
-		return route(ViewRooms, "rooms")
-	case "chatapps", "connector":
-		return route(ViewRooms, "chatapps")
-	case "pairing":
-		return route(ViewRooms, "pairing")
+		return canvas(ViewConversations, "rooms", "")
 	case "bots":
-		return route(ViewRooms, "bots")
-
-	// Tools, MCP, LSP & Execution Sandbox
-	case "tools":
-		return route(ViewTools, "tools")
-	case "tools.places":
-		return route(ViewTools, "places")
-	case "mcp", "mcp-events", "connections":
-		return route(ViewTools, "mcp")
-	case "lsp":
-		return route(ViewTools, "lsp")
-	case "sandbox", "terminal":
-		return route(ViewTools, "sandbox")
-
-	// Skills, Curator, Design, Memory, Hooks, Extensions & Widgets
-	case "skills":
-		return route(ViewCapabilities, "skills")
-	case "curator":
-		return route(ViewCapabilities, "curator")
-	case "design":
-		return route(ViewCapabilities, "design")
-	case "memory":
-		return route(ViewCapabilities, "memory")
-	case "journey":
-		return route(ViewCapabilities, "journey")
-	case "hooks":
-		return route(ViewCapabilities, "hooks")
-	case "extensions":
-		return route(ViewCapabilities, "extensions")
-	case "pets":
-		return route(ViewCapabilities, "pets")
-	case "hatch":
-		return route(ViewCapabilities, "hatch")
-
-	// Integrations & External Services
-	case "browser":
-		return route(ViewIntegrations, "browser")
-	case "computer":
-		return route(ViewIntegrations, "computer")
-	case "desktop":
-		return route(ViewIntegrations, "desktop")
-	case "web":
-		return route(ViewIntegrations, "web")
-	case "images", "videos":
-		return route(ViewIntegrations, "media")
-	case "generate.images", "generate.videos":
-		return Route{View: ViewIntegrations, Section: "media", Target: strings.TrimPrefix(t, "generate."), Argument: arg}
+		return canvas(ViewConversations, "bots", "")
 	case "meet":
-		return route(ViewIntegrations, "meet")
-	case "spotify":
-		return route(ViewIntegrations, "spotify")
-	case "teams-pipeline":
-		return route(ViewIntegrations, "teams")
-	case "peers":
-		return route(ViewIntegrations, "peers")
-	case "relay", "nemorelay":
-		return route(ViewIntegrations, "relay")
+		return canvas(ViewConversations, "meetings", "")
 
-	// Security, Approvals, Egress, Vault & Secrets
-	case "approvals":
-		return route(ViewSecurity, "approvals")
-	case "security", "guard":
-		return route(ViewSecurity, "security")
-	case "security-guidance":
-		return route(ViewSecurity, "guidance")
-	case "egress":
-		return route(ViewSecurity, "egress")
-	case "vault":
-		return route(ViewSecurity, "vault")
-	case "secrets":
-		return route(ViewSecurity, "secrets")
+	// Work (10)
+	case "kanban", "boards":
+		return canvas(ViewWork, "boards", "kanban")
+	case "swarms":
+		return canvas(ViewWork, "boards", "swarms")
+	case "projects", "project":
+		return canvas(ViewWork, "projects", "")
+	case "verify":
+		return canvas(ViewWork, "projects", "verify")
+	case "worktree", "worktrees":
+		return canvas(ViewWork, "files", "worktrees")
+	case "files":
+		return canvas(ViewWork, "files", "files")
+	case "rollback", "checkpoints":
+		return canvas(ViewWork, "checkpoints", "")
+	case "goals", "goal":
+		return canvas(ViewWork, "goals", "")
 
-	// Diagnostics, Live Logs, Processes, Services, Monitoring, Storage, Rollback, Trajectories, Debug
-	case "logs":
-		return route(ViewConsole, "logs")
+	// Automations (7)
+	case "cron", "schedules":
+		return canvas(ViewAutomations, "schedules", "")
+	case "inbox":
+		return canvas(ViewAutomations, "schedules", "inbox")
+	case "loops", "loop", "heartbeat":
+		return canvas(ViewAutomations, "loops", "")
+	case "webhooks":
+		return canvas(ViewAutomations, "webhooks", "")
+	case "batch", "batches":
+		return canvas(ViewAutomations, "batches", "")
+
+	// Activity (7)
+	case "runs", "services", "deliveries", "teams-pipeline":
+		return canvas(ViewActivity, "overview", t)
+	case "agents", "subagents":
+		return canvas(ViewActivity, "subagents", "")
 	case "processes":
-		return route(ViewConsole, "processes")
-	case "services":
-		return route(ViewConsole, "services")
-	case "monitoring", "langfuse":
-		return route(ViewConsole, "monitoring")
-	case "insights", "size", "usage":
-		return route(ViewConsole, "insights")
-	case "storage", "autoprune":
-		return route(ViewConsole, "storage")
-	case "rollback":
-		return route(ViewConsole, "rollback")
-	case "trajectory":
-		return route(ViewConsole, "trajectory")
-	case "disk-cleanup":
-		return route(ViewConsole, "cleanup")
-	case "debug":
-		return route(ViewConsole, "debug")
+		return canvas(ViewActivity, "processes", "")
+	case "logs":
+		return canvas(ViewActivity, "logs", "")
 
-	default:
-		return route(ViewSettings, "config")
+	// Overlays (4)
+	case "setup":
+		return setting(SettingsGeneral, "setup", "")
+	case "pause":
+		return canvas(ViewConversations, "chat", "")
+	case "desktop":
+		return canvas(ViewActivity, "desktop", "")
+	case "connections":
+		return setting(SettingsExtensions, "mcp", "connections")
+
+	// Settings:General (12)
+	case "settings", "language":
+		return setting(SettingsGeneral, "preferences", "")
+	case "size", "agent.quick_commands":
+		return setting(SettingsGeneral, "defaults", "")
+	case "voice":
+		return setting(SettingsGeneral, "voice", "")
+	case "speech", "speech.tts", "speech.stt", "speech.live", "speech.wake", "recognition", "wake":
+		return Route{View: ViewSettings, Category: SettingsGeneral, Leaf: "voice", Target: t, Argument: cmp.Or(arg, t)}
+
+	// Settings:Security (12)
+	case "profiles", "personality", "agent.personalities":
+		return setting(SettingsSecurity, "profiles", "")
+	case "secrets":
+		return setting(SettingsSecurity, "credentials", "")
+	case "vault":
+		return setting(SettingsSecurity, "vault", "")
+	case "approvals":
+		return setting(SettingsSecurity, "approvals", "")
+	case "sandbox", "terminal":
+		return setting(SettingsSecurity, "sandbox", "")
+	case "egress":
+		return setting(SettingsSecurity, "egress", "")
+	case "security", "guard":
+		return setting(SettingsSecurity, "audit", "")
+	case "security-guidance":
+		return setting(SettingsSecurity, "audit", "guidance")
+
+	// Settings:Integrations (27)
+	case "providers", "models", "add", "add-provider", "templates", "routing":
+		return setting(SettingsIntegrations, "providers", "providers")
+	case "llamacpp", "local", "catalog", "model-catalog":
+		return setting(SettingsIntegrations, "providers", "local")
+	case "codex", "codex-app", "acp":
+		return setting(SettingsIntegrations, "providers", "bridges")
+	case "agent.aliases":
+		return setting(SettingsIntegrations, "providers", "aliases")
+	case "chatapps", "connector":
+		return setting(SettingsIntegrations, "channels", "")
+	case "pairing":
+		return setting(SettingsIntegrations, "channels", "pairing")
+	case "relay", "signin_proxy", "signin-proxy":
+		return setting(SettingsIntegrations, "relays", "")
+	case "peers":
+		if strings.EqualFold(arg, "runs") {
+			return canvas(ViewActivity, "peers", "")
+		}
+		return setting(SettingsIntegrations, "peers", "")
+	case "web":
+		return setting(SettingsIntegrations, "search", "")
+	case "images":
+		return setting(SettingsIntegrations, "media", "images")
+	case "videos":
+		return setting(SettingsIntegrations, "media", "videos")
+	case "generate.images":
+		return Route{View: ViewSettings, Category: SettingsIntegrations, Leaf: "media", Tab: "images", Target: "images", Argument: arg}
+	case "generate.videos":
+		return Route{View: ViewSettings, Category: SettingsIntegrations, Leaf: "media", Tab: "videos", Target: "videos", Argument: arg}
+	case "spotify":
+		return setting(SettingsIntegrations, "media", "playback")
+
+	// Settings:Extensions (13)
+	case "tools":
+		return setting(SettingsExtensions, "tools", "")
+	case "tools.places":
+		return setting(SettingsExtensions, "tools", "places")
+	case "mcp":
+		return setting(SettingsExtensions, "mcp", "")
+	case "mcp-events":
+		return setting(SettingsExtensions, "mcp", "events")
+	case "lsp":
+		return setting(SettingsExtensions, "lsp", "")
+	case "browser":
+		return setting(SettingsExtensions, "browser", "")
+	case "computer":
+		return setting(SettingsExtensions, "desktop", "")
+	case "skills":
+		return setting(SettingsExtensions, "skills", "")
+	case "curator":
+		return setting(SettingsExtensions, "skills", "curator")
+	case "design":
+		return setting(SettingsExtensions, "skills", "design")
+	case "hooks":
+		return setting(SettingsExtensions, "hooks", "")
+	case "nemorelay":
+		return setting(SettingsExtensions, "hooks", "nemo")
+	case "extensions":
+		return setting(SettingsExtensions, "plugins", "")
+
+	// Settings:Data (11)
+	case "memory":
+		return setting(SettingsData, "memory", "")
+	case "journey":
+		return setting(SettingsData, "memory", "journey")
+	case "storage", "autoprune":
+		return setting(SettingsData, "storage", "")
+	case "disk-cleanup":
+		return setting(SettingsData, "storage", "cleanup")
+	case "trajectory":
+		return setting(SettingsData, "storage", "trajectory")
+	case "backup", "snapshot":
+		return setting(SettingsData, "backups", "")
+	case "migrate":
+		return setting(SettingsData, "migration", "")
+	case "insights", "usage":
+		return setting(SettingsData, "usage", "")
+
+	// Settings:System (14)
+	case "server", "service", "daemon":
+		return setting(SettingsSystem, "server", "")
+	case "webapp":
+		return setting(SettingsSystem, "server", "webapp")
+	case "programs":
+		return setting(SettingsSystem, "packages", "")
+	case "path":
+		return setting(SettingsSystem, "packages", "path")
+	case "update":
+		return setting(SettingsSystem, "updates", "")
+	case "uninstall":
+		return setting(SettingsSystem, "updates", "uninstall")
+	case "doctor":
+		return setting(SettingsSystem, "diagnostics", "")
+	case "system":
+		return setting(SettingsSystem, "diagnostics", "status")
+	case "debug":
+		return setting(SettingsSystem, "diagnostics", "debug")
+	case "monitoring", "langfuse":
+		return setting(SettingsSystem, "telemetry", "")
+	case "environment":
+		return setting(SettingsSystem, "config", "")
 	}
+
+	// Dynamic fallback: resolve ConfigService section or key prefix before falling back to System / Config.
+	if cat, leaf, ok := ResolveConfigTarget(t); ok {
+		return Route{View: ViewSettings, Category: cat, Leaf: leaf, Target: t, Argument: arg}
+	}
+	return setting(SettingsSystem, "config", "")
+}
+
+// ResolveConfigRoute maps any ConfigService setting key (and optional section key) to its exact
+// owning Settings leaf with Target set to key for auto-scroll / highlight.
+func ResolveConfigRoute(key, section string) Route {
+	k := strings.TrimSpace(key)
+	if cat, leaf, ok := ResolveConfigTarget(k); ok {
+		return SettingsRoute(cat, leaf, k, "")
+	}
+	if cat, leaf, ok := ResolveConfigTarget(section); ok {
+		return SettingsRoute(cat, leaf, k, "")
+	}
+	return SettingsRoute(SettingsSystem, "config", k, "")
+}
+
+// configPrefixRule binds a ConfigService key/section prefix to its single owning Settings leaf.
+// More specific prefixes MUST appear before shorter parent prefixes.
+type configPrefixRule struct {
+	prefix   string
+	category SettingsCategory
+	leaf     string
+}
+
+var configPrefixRules = []configPrefixRule{
+	// Specific overrides before broader parent prefixes
+	{"agent.personalities", SettingsSecurity, "profiles"},
+	{"agent.provider", SettingsIntegrations, "providers"},
+	{"agent.model", SettingsIntegrations, "providers"},
+	{"agent.fallback_providers", SettingsIntegrations, "providers"},
+	{"agent.moa", SettingsIntegrations, "providers"},
+	{"agent.aliases", SettingsIntegrations, "providers"},
+
+	{"auxiliary.goal_judge", SettingsGeneral, "defaults"},
+	{"auxiliary.monitor", SettingsGeneral, "defaults"},
+	{"auxiliary.triage_specifier", SettingsGeneral, "defaults"},
+	{"auxiliary.kanban", SettingsGeneral, "defaults"},
+	{"auxiliary.approval", SettingsSecurity, "approvals"},
+	{"auxiliary.vision", SettingsExtensions, "tools"},
+	{"auxiliary.video", SettingsExtensions, "tools"},
+	{"auxiliary.mcp", SettingsExtensions, "mcp"},
+	{"auxiliary.camofox_vision", SettingsExtensions, "browser"},
+	{"auxiliary.curator", SettingsExtensions, "skills"},
+	{"auxiliary.extensions", SettingsExtensions, "plugins"},
+	{"auxiliary.background_review", SettingsData, "memory"},
+	{"auxiliary.memory_query_rewrite", SettingsData, "memory"},
+	{"auxiliary.trajectory_summary", SettingsData, "storage"},
+
+	{"tools.worktrees", SettingsGeneral, "defaults"},
+	{"tools.verify", SettingsGeneral, "defaults"},
+	{"tools.terminal", SettingsSecurity, "sandbox"},
+	{"tools.web", SettingsIntegrations, "search"},
+	{"tools.x_search", SettingsIntegrations, "search"},
+	{"tools.spotify", SettingsIntegrations, "media"},
+	{"tools.mcp", SettingsExtensions, "mcp"},
+	{"tools.lsp", SettingsExtensions, "lsp"},
+	{"tools.computer_use", SettingsExtensions, "desktop"},
+	{"tools.checkpoints", SettingsData, "storage"},
+
+	// General
+	{"setup", SettingsGeneral, "setup"},
+	{"general", SettingsGeneral, "preferences"},
+	{"language", SettingsGeneral, "preferences"},
+	{"network", SettingsGeneral, "preferences"},
+	{"settings", SettingsGeneral, "preferences"},
+	{"voice", SettingsGeneral, "voice"},
+	{"stt", SettingsGeneral, "voice"},
+	{"tts", SettingsGeneral, "voice"},
+	{"wake_word", SettingsGeneral, "voice"},
+	{"speech", SettingsGeneral, "voice"},
+	{"agent", SettingsGeneral, "defaults"},
+	{"context", SettingsGeneral, "defaults"},
+	{"prompt_cache", SettingsGeneral, "defaults"},
+	{"references", SettingsGeneral, "defaults"},
+	{"delegation", SettingsGeneral, "defaults"},
+	{"projects", SettingsGeneral, "defaults"},
+	{"kanban", SettingsGeneral, "defaults"},
+	{"cron", SettingsGeneral, "defaults"},
+	{"loops", SettingsGeneral, "defaults"},
+	{"runner", SettingsGeneral, "defaults"},
+	{"batch", SettingsGeneral, "defaults"},
+
+	// Security
+	{"profiles", SettingsSecurity, "profiles"},
+	{"secrets", SettingsSecurity, "credentials"},
+	{"credentials", SettingsSecurity, "credentials"},
+	{"vault", SettingsSecurity, "vault"},
+	{"approvals", SettingsSecurity, "approvals"},
+	{"pause", SettingsSecurity, "approvals"},
+	{"terminal", SettingsSecurity, "sandbox"},
+	{"proxy", SettingsSecurity, "egress"},
+	{"egress", SettingsSecurity, "egress"},
+	{"security_guidance", SettingsSecurity, "audit"},
+	{"security_host", SettingsSecurity, "audit"},
+	{"security", SettingsSecurity, "audit"},
+	{"osv", SettingsSecurity, "audit"},
+
+	// Integrations
+	{"providers", SettingsIntegrations, "providers"},
+	{"models", SettingsIntegrations, "providers"},
+	{"transports", SettingsIntegrations, "providers"},
+	{"tokenizers", SettingsIntegrations, "providers"},
+	{"llamacpp", SettingsIntegrations, "providers"},
+	{"codex_app", SettingsIntegrations, "providers"},
+	{"acp", SettingsIntegrations, "providers"},
+	{"auxiliary", SettingsIntegrations, "providers"},
+	{"gateway", SettingsIntegrations, "channels"},
+	{"bots", SettingsIntegrations, "channels"},
+	{"rooms", SettingsIntegrations, "channels"},
+	{"meet", SettingsIntegrations, "meetings"},
+	{"teams_pipeline", SettingsIntegrations, "meetings"},
+	{"msgraph", SettingsIntegrations, "meetings"},
+	{"relay", SettingsIntegrations, "relays"},
+	{"signin_proxy", SettingsIntegrations, "relays"},
+	{"api", SettingsIntegrations, "relays"},
+	{"webhook_listener", SettingsIntegrations, "relays"},
+	{"webhooks", SettingsIntegrations, "relays"},
+	{"peers", SettingsIntegrations, "peers"},
+	{"web", SettingsIntegrations, "search"},
+	{"image_gen", SettingsIntegrations, "media"},
+	{"video_gen", SettingsIntegrations, "media"},
+
+	// Extensions
+	{"tools", SettingsExtensions, "tools"},
+	{"browser", SettingsExtensions, "browser"},
+	{"bot_desktop", SettingsExtensions, "desktop"},
+	{"skills", SettingsExtensions, "skills"},
+	{"hooks", SettingsExtensions, "hooks"},
+	{"extensions", SettingsExtensions, "plugins"},
+	{"plugins", SettingsExtensions, "plugins"},
+	{"widgets", SettingsExtensions, "plugins"},
+
+	// Data
+	{"memory", SettingsData, "memory"},
+	{"sessions", SettingsData, "storage"},
+	{"media", SettingsData, "storage"},
+	{"disk_cleanup", SettingsData, "storage"},
+	{"trajectories", SettingsData, "storage"},
+	{"backup", SettingsData, "backups"},
+	{"migrate", SettingsData, "migration"},
+
+	// System
+	{"server", SettingsSystem, "server"},
+	{"webapp", SettingsSystem, "server"},
+	{"launch", SettingsSystem, "server"},
+	{"lifecycle", SettingsSystem, "server"},
+	{"power", SettingsSystem, "server"},
+	{"packages", SettingsSystem, "packages"},
+	{"updates", SettingsSystem, "updates"},
+	{"uninstall", SettingsSystem, "updates"},
+	{"doctor", SettingsSystem, "diagnostics"},
+	{"debug", SettingsSystem, "diagnostics"},
+	{"diagnostics", SettingsSystem, "diagnostics"},
+	{"status", SettingsSystem, "diagnostics"},
+	{"monitoring", SettingsSystem, "telemetry"},
+	{"langfuse", SettingsSystem, "telemetry"},
+	{"logging", SettingsSystem, "telemetry"},
+}
+
+// ResolveConfigTarget maps any ConfigService section key, area key, or setting key to its single owning
+// Settings category and leaf according to TUI_SPEC.md Section 5.
+func ResolveConfigTarget(key string) (SettingsCategory, string, bool) {
+	k := strings.ToLower(strings.TrimSpace(key))
+	if k == "" {
+		return "", "", false
+	}
+	// Handle auxiliary.*meeting_summary dynamically.
+	if strings.HasPrefix(k, "auxiliary.") && strings.Contains(k, "meeting_summary") {
+		return SettingsIntegrations, "meetings", true
+	}
+	for _, rule := range configPrefixRules {
+		if k == rule.prefix || strings.HasPrefix(k, rule.prefix+".") || strings.HasPrefix(k, rule.prefix+"_") {
+			// Guard prefix_ matches only for known underscore prefixes (e.g. auxiliary.kanban_*, packages_*).
+			if strings.HasPrefix(k, rule.prefix+"_") &&
+				rule.prefix != "auxiliary.kanban" &&
+				rule.prefix != "packages" &&
+				rule.prefix != "security" {
+				continue
+			}
+			return rule.category, rule.leaf, true
+		}
+	}
+	return "", "", false
 }

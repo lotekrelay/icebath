@@ -438,8 +438,8 @@ func TestQAUpdatesPrograms(t *testing.T) {
 
 func TestQAUpdatesDoctor(t *testing.T) {
 	q, _ := startUpdatesQA(t, nil)
-	q.open("Doctor")
-	q.wait("doctor page", func() bool { return q.hasID("doctor-run") })
+	q.open("Diagnostics")
+	q.wait("doctor page", func() bool { return q.hasID("doctor-checks") || q.hasText("Loading server hardware...") })
 	if !q.hasText("Loading server hardware...") && !q.hasID("doctor-checks") {
 		t.Skip("DoctorPanel is not mounted in renderDoctorSection")
 	}

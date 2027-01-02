@@ -269,21 +269,6 @@ func TestCapDesignCuratorAndResizePersistence(t *testing.T) {
 		defer curHandler.mu.Unlock()
 		return curHandler.undoCalled
 	}, 4*time.Second)
-
-	// 3. P0-1 & P1-9: InitialSec="hatch" opens pets-dialog on Hatch tab and survives 144->80 resize!
-	h = render(CapabilitiesView(CapabilitiesViewProps{
-		Runtime:    runtime,
-		Viewport:   style.Size{W: 144, H: 44},
-		InitialSec: "hatch",
-		OnNavigate: func(nav.Route) {},
-		OnNotice:   func(string) {},
-	}))
-	h.WaitFor(func() bool { return len(h.Find(utility.Query{ID: "pets-dialog"})) > 0 }, 4*time.Second)
-	h.Resize(style.Size{W: 80, H: 24})
-	h.Advance(100 * time.Millisecond)
-	if len(h.Find(utility.Query{ID: "pets-dialog"})) == 0 {
-		t.Fatal("pets-dialog was destroyed on 144->80 resize")
-	}
 }
 
 func TestCapUXHelpers(t *testing.T) {

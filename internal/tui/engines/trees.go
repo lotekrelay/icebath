@@ -35,8 +35,9 @@ type treesState struct {
 
 // TreesDialogProps configures the saved spawn trees dialog.
 type TreesDialogProps struct {
-	Runtime *rt.Runtime
-	OnClose func()
+	Runtime  *rt.Runtime
+	Embedded bool
+	OnClose  func()
 }
 
 // TreesDialog lists the saved subagent trees of the open session or the whole profile, opens one, and compares two.
@@ -230,6 +231,17 @@ var TreesDialog = component.New(func(c *state.Ctx, p TreesDialogProps) element.N
 		))
 	}
 
+	if p.Embedded {
+		var inlineHead []element.Node
+		if subHeader != nil {
+			inlineHead = append(inlineHead, subHeader)
+		}
+		if snap.Tree != nil || snap.Compare != nil {
+			inlineHead = append(inlineHead, kit.SectionHead(t, title, subtitle, actions...))
+		}
+		all := append(inlineHead, body...)
+		return kit.KeyedScrollBody("trees-inline-"+viewKey, false, all...)
+	}
 	dlgHeight := sessionDialogHeight(vp)
 	if vp.H >= kit.RoomyFrom {
 		dlgHeight = style.Cells(min(vp.H-8, 30))

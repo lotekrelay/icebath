@@ -212,22 +212,45 @@ func renderSessionControl(t style.Theme, ctrl *agentv1.SessionControl, onRoute f
 		lbl := kit.Plural(n, "active automation", "active automations")
 		if onRoute != nil {
 			autoBtn = kit.PlainBtn("chat-active-automations", lbl+" →", t.Primary, true, func() {
-				onRoute(nav.Route{View: nav.ViewSchedules})
+				onRoute(nav.CanvasRoute(nav.ViewAutomations, "schedules", "", "cron", ""))
 			})
 		} else {
 			autoBtn = component.Text(lbl, style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone, FlexShrink: style.Off})
 		}
 	}
-	if goalText == "" && autoBtn == nil {
+	var goalNode element.Node
+	if goalText != "" {
+		if onRoute != nil {
+			goalNode = component.Box(component.Props{
+				ID:         "chat-active-goal",
+				Label:      goalText,
+				Tooltip:    "Open Goals in Work",
+				Role:       "button",
+				Focusable:  false,
+				FlexGrow:   1,
+				FlexBasis:  style.Zero,
+				MinWidth:   style.Cells(20),
+				MouseShape: style.MouseShapePointer,
+				FG:         t.FGSecondary,
+				When: style.When{
+					style.Hovered: {Ink: style.Ink{FG: t.Primary, Underline: style.UnderlineSingle}},
+				},
+				OnClick: func(*event.MouseEvent) {
+					onRoute(nav.CanvasRoute(nav.ViewWork, "goals", "", "goals", ""))
+				},
+			}, component.Text(goalText, style.Style{TextWrap: style.WrapWord}))
+		} else {
+			goalNode = component.Text(goalText, style.Style{FG: t.FGSecondary, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Cells(20), TextWrap: style.WrapWord})
+		}
+	}
+	if goalNode == nil && autoBtn == nil {
 		return nil
 	}
-	if goalText == "" {
+	if goalNode == nil {
 		return kit.StillPanel(t, -1, 2, 0, autoBtn)
 	}
 	if autoBtn == nil {
-		return kit.StillPanel(t, -1, 2, 0,
-			component.Text(goalText, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
-		)
+		return kit.StillPanel(t, -1, 2, 0, goalNode)
 	}
 	return kit.StillPanel(t, -1, 2, 0,
 		component.Row(component.Props{
@@ -237,7 +260,7 @@ func renderSessionControl(t style.Theme, ctrl *agentv1.SessionControl, onRoute f
 			Gap:            2,
 			FlexWrap:       style.On,
 		},
-			component.Text(goalText, style.Style{FG: t.FGSecondary, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Cells(20), TextWrap: style.WrapWord}),
+			goalNode,
 			autoBtn,
 		),
 	)
@@ -668,6 +691,11 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 	tr := res.GetResult()
 	var detailNodes []element.Node
 	if tr != nil {
+		if errTxt := strings.TrimSpace(tr.GetError()); errTxt != "" {
+			detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
+				component.Text(errTxt, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
+			))
+		}
 		switch tr.GetKind() {
 		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_DIFF:
 			patch := res.GetShown()
@@ -677,7 +705,7 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 			if patch != "" {
 				detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 					component.DiffView(component.DiffViewProps{
-						Props:    component.Props{Width: style.Full, MaxHeight: style.Cells(10)},
+						Props:    component.Props{Width: style.Full, MaxHeight: style.Cells(10), Overflow: style.OverflowScroll},
 						FileName: preview,
 						Patch:    patch,
 						WordDiff: true,
@@ -692,7 +720,7 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 			body = truncateRunes(body, 1200, "\n...")
 			detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 				component.CodeBlock(component.CodeBlockProps{
-					Props:       component.Props{Width: style.Full, MaxHeight: style.Cells(10)},
+					Props:       component.Props{Width: style.Full, MaxHeight: style.Cells(10), Overflow: style.OverflowScroll},
 					Code:        body,
 					Language:    preview,
 					LineNumbers: true,
@@ -702,11 +730,85 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 			if raw := tr.GetStructured(); raw != nil {
 				detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 					component.Inspector(component.InspectorProps{
-						Props:    component.Props{Width: style.Full, MaxHeight: style.Cells(8)},
+						Props:    component.Props{Width: style.Full, MaxHeight: style.Cells(8), Overflow: style.OverflowScroll},
 						Value:    raw.AsInterface(),
 						MaxDepth: 3,
 					}),
 				))
+			}
+		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_TASK_LIST:
+			var todos []struct {
+				Content string `json:"content"`
+				Title   string `json:"title"`
+				Status  string `json:"status"`
+			}
+			raw := cmp.Or(strings.TrimSpace(tr.GetText()), strings.TrimSpace(res.GetText()))
+			if raw != "" {
+				var wrap struct {
+					Todos []struct {
+						Content string `json:"content"`
+						Title   string `json:"title"`
+						Status  string `json:"status"`
+					} `json:"todos"`
+				}
+				if json.Unmarshal([]byte(raw), &wrap) == nil {
+					todos = wrap.Todos
+				}
+			}
+			if len(todos) > 0 {
+				var tRows []element.Node
+				for _, td := range todos {
+					lbl := cmp.Or(strings.TrimSpace(td.Content), strings.TrimSpace(td.Title))
+					if lbl == "" {
+						continue
+					}
+					mark, fg := "○ ", t.FGSecondary
+					switch strings.ToLower(strings.TrimSpace(td.Status)) {
+					case "done", "completed":
+						mark, fg = "✓ ", t.Success
+					case "in_progress", "running":
+						mark, fg = "● ", t.Primary
+					case "blocked", "failed":
+						mark, fg = "✕ ", t.Danger
+					}
+					tRows = append(tRows, component.Text(mark+lbl, style.Style{FG: fg, TextWrap: style.WrapWord}))
+				}
+				if len(tRows) > 0 {
+					detailNodes = append(detailNodes, component.Col(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}, Gap: 0}, tRows...))
+				}
+			}
+		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_DELEGATION:
+			if del := tr.GetDelegation(); del != nil {
+				var dRows []element.Node
+				headBits := []string{}
+				if act := strings.TrimSpace(del.GetAction()); act != "" {
+					headBits = append(headBits, act)
+				}
+				if st := strings.TrimSpace(del.GetStatus()); st != "" {
+					headBits = append(headBits, st)
+				}
+				if del.GetTotalSeconds() > 0 {
+					headBits = append(headBits, fmt.Sprintf("%.1fs", del.GetTotalSeconds()))
+				}
+				if len(headBits) > 0 || del.GetNote() != "" {
+					line := strings.Join(headBits, " · ")
+					if n := strings.TrimSpace(del.GetNote()); n != "" {
+						if line != "" {
+							line += " — " + n
+						} else {
+							line = n
+						}
+					}
+					dRows = append(dRows, component.Text(line, style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}))
+				}
+				for _, g := range del.GetGoals() {
+					if g = strings.TrimSpace(g); g != "" {
+						dRows = append(dRows, component.Text("• "+g, style.Style{FG: t.FG, TextWrap: style.WrapWord}))
+					}
+				}
+				if len(dRows) > 0 {
+					detailNodes = append(detailNodes, component.Col(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}, Gap: 0}, dRows...))
+				}
 			}
 		case toolsv1.ToolViewKind_TOOL_VIEW_KIND_TERMINAL,
 			toolsv1.ToolViewKind_TOOL_VIEW_KIND_SEARCH_RESULTS,
@@ -722,7 +824,7 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 			if body != "" {
 				detailNodes = append(detailNodes, component.Box(component.Props{Width: style.Full, Padding: style.Edges{Left: 4}},
 					component.CodeBlock(component.CodeBlockProps{
-						Props: component.Props{Width: style.Full, MaxHeight: style.Cells(8)},
+						Props: component.Props{Width: style.Full, MaxHeight: style.Cells(8), Overflow: style.OverflowScroll},
 						Code:  body,
 					}),
 				))
@@ -740,7 +842,7 @@ func renderToolResult(t style.Theme, call *sessionsv1.ToolCall, res *sessionsv1.
 						sCol = append(sCol, component.Text(sf.GetPath(), style.Style{FG: t.FGSecondary, TextWrap: style.WrapTruncate}))
 					}
 					sCol = append(sCol, component.CodeBlock(component.CodeBlockProps{
-						Props: component.Props{Width: style.Full, MaxHeight: style.Cells(14)},
+						Props: component.Props{Width: style.Full, MaxHeight: style.Cells(14), Overflow: style.OverflowScroll},
 						Code:  loaded,
 					}))
 					if p.SavedHasMore[sKey] && p.OnLoadMoreSaved != nil {

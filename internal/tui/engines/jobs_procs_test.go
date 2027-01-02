@@ -64,6 +64,14 @@ func (s *stubRunner) RemoveJob(_ context.Context, r *runnerv1.RemoveJobRequest) 
 	return &runnerv1.RemoveJobResponse{Done: "Removed job cleanly"}, nil
 }
 
+func (s *stubRunner) Jobs(_ context.Context, _ *runnerv1.JobsRequest) (*runnerv1.JobsResponse, error) {
+	return &runnerv1.JobsResponse{}, nil
+}
+
+func (s *stubRunner) Services(_ context.Context, _ *runnerv1.ServicesRequest) (*runnerv1.ServicesResponse, error) {
+	return &runnerv1.ServicesResponse{}, nil
+}
+
 func TestJobsPanelOpenRowActionsFactsPercentAndConfirm(t *testing.T) {
 	isolateTestEnv(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

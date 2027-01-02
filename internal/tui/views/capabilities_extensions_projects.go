@@ -265,7 +265,7 @@ var extensionProjectsDialog = component.New(func(c *state.Ctx, p extensionProjec
 			if p.OnNavigate != nil {
 				openSetting = kit.PlainBtn("ext-proj-setting", "Open setting", t.Primary, true, func() {
 					p.OnClose()
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "extensions.projects"})
+					p.OnNavigate(nav.ResolveConfigRoute("extensions.projects", "extensions"))
 				})
 			}
 			add(kit.TintBar(t, style.Warning, 2,

@@ -28,6 +28,7 @@ import (
 	"github.com/lotekrelay/matrix/state"
 	"github.com/lotekrelay/matrix/style"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/engines"
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
 	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
@@ -77,6 +78,7 @@ type SecurityViewProps struct {
 	Target     string
 	NavSeq     uint64
 	Embedded   bool
+	InlineFlow bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -109,10 +111,10 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 
 	resolveSec := func(sec string) string {
 		switch sec {
+		case "safety", "all_secrets", "egress", "vault", "secrets":
+			return sec
 		case "security", "audit", "guidance":
 			return "security"
-		case "egress", "vault", "secrets":
-			return sec
 		default:
 			return "approvals"
 		}
@@ -420,10 +422,11 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 		}
 	}, state.On(p.Runtime, shellSnap.Profile, sessSnap.SessionID))
 
+	wantGuidance := section == "security" || section == "safety"
 	state.UseEffect(c, func() state.Cleanup {
 		cli := p.Runtime.Client()
 		var stopGuidance func()
-		if cli != nil && section == "security" {
+		if cli != nil && wantGuidance {
 			gf := cli.FollowSecurityGuidance(p.Runtime.Ctx(), &securityguidancev1.StatusRequest{}, func(resp *securityguidancev1.StatusResponse) {
 				updateData(func(d *secData) { d.Guidance = resp })
 			}, icebath.FollowOptions{})
@@ -442,7 +445,7 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				cancel()
 			}
 		}
-	}, state.On(p.Runtime, shellSnap.Profile, section == "security"))
+	}, state.On(p.Runtime, shellSnap.Profile, wantGuidance))
 
 	state.UseEffect(c, func() state.Cleanup {
 		setSection(resolveSec(p.InitialSec))
@@ -455,7 +458,7 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 	svcs := p.Runtime.Services()
 
 	// Shared list-setting updater (reads fresh value before writing so concurrent edits are preserved).
-	updateConfigList := func(key string, consented bool, edit func([]string) []string, okFallback string) {
+	updateConfigListThen := func(key string, consented bool, edit func([]string) []string, okFallback string, after func()) {
 		cli := p.Runtime.Client()
 		if svcs == nil || svcs.Config == nil || cli == nil {
 			return
@@ -484,7 +487,13 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				notice(okFallback)
 			}
 			reload()
+			if after != nil {
+				after()
+			}
 		}()
+	}
+	updateConfigList := func(key string, consented bool, edit func([]string) []string, okFallback string) {
+		updateConfigListThen(key, consented, edit, okFallback, nil)
 	}
 
 	// EgressService.Turn stream runner (P0-1: consumes full TurnEvent stream with live step updates).
@@ -645,8 +654,8 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 	}
 
 	var rows []element.Node
-	switch section {
-	case "security":
+
+	appendAudit := func(compact bool) []element.Node {
 		runAudit := func() {
 			if svcs == nil || svcs.Security == nil || data.AuditBusy {
 				return
@@ -783,7 +792,9 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 			}))
 		}
 		headActs = append(headActs, kit.PrimaryBtn("sec-run-audit", "Run audit", style.Primary, runAudit))
-		rows = append(rows, kit.SectionHead(t, "Security audit", "Check permissions, exposed secrets, and profile security", headActs...))
+		if !compact {
+			rows = append(rows, kit.SectionHead(t, "Security audit", "Check permissions, exposed secrets, and profile security", headActs...))
+		}
 
 		if !data.Loaded {
 			rows = append(rows, kit.LoadingRow(t, "Loading security report..."))
@@ -827,7 +838,7 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 				if p.OnNavigate != nil {
 					gRight = append(gRight, kit.SecondaryBtn("sec-guidance-cfg", "Configure", style.ToneAuto, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "security_guidance", Target: "security_guidance"})
+						p.OnNavigate(nav.SettingsRoute(nav.SettingsSecurity, "audit", "security_guidance", ""))
 					}))
 				}
 				gCardRows := []element.Node{
@@ -1002,7 +1013,7 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 						if finding.GetSetting() != "" && p.OnNavigate != nil {
 							setKey := finding.GetSetting()
 							right = append(right, kit.SecondaryBtn("sec-set-"+finding.GetId(), "Setting", style.ToneAuto, func() {
-								p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: setKey})
+								p.OnNavigate(nav.ResolveConfigRoute(setKey, ""))
 							}))
 						}
 						if finding.GetRepairs() != "" && !finding.GetDismissed() && svcs != nil && svcs.Security != nil {
@@ -1111,8 +1122,10 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 			}
 		}
+		return headActs
+	}
 
-	case "vault":
+	appendVault := func(compact bool) []element.Node {
 		count := 0
 		var locked []string
 		var sources []*vaultv1.Source
@@ -1141,7 +1154,9 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 		if data.Vault != nil && len(data.Vault.GetKinds()) > 0 && svcs != nil && svcs.Vault != nil {
 			vaultActs = append(vaultActs, kit.SecondaryBtn("vault-add", "+ Add", style.Primary, func() { setAddVaultOpen(true) }))
 		}
-		rows = append(rows, kit.SectionHead(t, "Vault", kit.Plural(count, "item", "items"), vaultActs...))
+		if !compact {
+			rows = append(rows, kit.SectionHead(t, "Vault", kit.Plural(count, "item", "items"), vaultActs...))
+		}
 		if !data.Loaded {
 			rows = append(rows, kit.LoadingRow(t, "Loading vault items..."))
 		} else {
@@ -1197,11 +1212,27 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 				if len(itemRows) == 0 {
 					rows = append(rows, kit.EmptyState(t, "No vault items match \""+vaultFilter+"\"", "Clear the filter to see all saved items.", nil))
-				} else if card := kit.GroupCard(t, "Stored items", kit.Plural(len(itemRows), "item", "items"), nil, itemRows...); card != nil {
-					rows = append(rows, card)
+				} else {
+					var vRight element.Node
+					if compact && len(vaultActs) > 0 {
+						vRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, vaultActs...)
+					}
+					if card := kit.GroupCard(t, "Vault", kit.Plural(len(itemRows), "item", "items"), vRight, itemRows...); card != nil {
+						rows = append(rows, card)
+					}
 				}
 			} else if data.VaultErr == "" {
-				rows = append(rows, kit.EmptyState(t, "Vault is empty", "Saved logins, cards, and addresses appear here.", nil))
+				if compact {
+					var vRight element.Node
+					if len(vaultActs) > 0 {
+						vRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, vaultActs...)
+					}
+					rows = append(rows, kit.GroupCard(t, "Vault", "Empty", vRight,
+						component.Text("Saved logins, cards, and addresses appear here.", style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+					))
+				} else {
+					rows = append(rows, kit.EmptyState(t, "Vault is empty", "Saved logins, cards, and addresses appear here.", nil))
+				}
 			}
 			if data.Vault != nil {
 				if card := renderVaultSources(t, p, sources, openUnlock, lockVault, reload); card != nil {
@@ -1212,29 +1243,32 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 			}
 		}
+		return vaultActs
+	}
 
-	case "secrets":
-		rows = append(rows, kit.SectionHead(t, "Secret sources", "External secret managers loaded into profile environment variables",
-			kit.SecondaryBtn("secsrc-reload", "Reload", style.ToneAuto, func() {
-				if svcs == nil || svcs.Secrets == nil {
+	appendSecrets := func(compact bool) {
+		reloadBtn := kit.SecondaryBtn("secsrc-reload", "Reload", style.ToneAuto, func() {
+			if svcs == nil || svcs.Secrets == nil {
+				return
+			}
+			go func() {
+				bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
+				defer cancel()
+				resp, err := svcs.Secrets.Reload(bg, &secretsv1.ReloadRequest{})
+				if err != nil {
+					notice(rt.DescribeError(err).Message)
 					return
 				}
-				go func() {
-					bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
-					defer cancel()
-					resp, err := svcs.Secrets.Reload(bg, &secretsv1.ReloadRequest{})
-					if err != nil {
-						notice(rt.DescribeError(err).Message)
-						return
-					}
-					updateData(func(d *secData) {
-						d.Secrets = resp
-						d.SecretsErr = ""
-					})
-					notice("Reloaded secret sources.")
-				}()
-			}),
-		))
+				updateData(func(d *secData) {
+					d.Secrets = resp
+					d.SecretsErr = ""
+				})
+				notice("Reloaded secret sources.")
+			}()
+		})
+		if !compact {
+			rows = append(rows, kit.SectionHead(t, "Secret sources", "External secret managers loaded into profile environment variables", reloadBtn))
+		}
 		if !data.Loaded {
 			rows = append(rows, kit.LoadingRow(t, "Loading secret sources..."))
 		} else {
@@ -1253,7 +1287,13 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 			}
 			if data.Secrets == nil || len(data.Secrets.GetSources()) == 0 {
 				if data.SecretsErr == "" {
-					rows = append(rows, kit.EmptyState(t, "No external secret sources", "1Password, Bitwarden, and other installed sources appear here.", nil))
+					if compact {
+						rows = append(rows, kit.GroupCard(t, "Secret sources", "None detected", reloadBtn,
+							component.Text("1Password, Bitwarden, and other installed secret managers appear here.", style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+						))
+					} else {
+						rows = append(rows, kit.EmptyState(t, "No external secret sources", "1Password, Bitwarden, and other installed sources appear here.", nil))
+					}
 				}
 			} else {
 				var srcRows []element.Node
@@ -1358,7 +1398,13 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 						}
 					}
 				}
-				if card := kit.GroupCard(t, "", "", nil, srcRows...); card != nil {
+				cardTitle := ""
+				var cardRight element.Node
+				if compact {
+					cardTitle = "Secret sources"
+					cardRight = reloadBtn
+				}
+				if card := kit.GroupCard(t, cardTitle, "", cardRight, srcRows...); card != nil {
 					rows = append(rows, card)
 				}
 				if svcs != nil && svcs.Secrets != nil {
@@ -1366,8 +1412,9 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 			}
 		}
+	}
 
-	case "egress":
+	appendEgress := func(compact bool) {
 		dot := t.FGDisabled
 		enabled := false
 		if data.Egress != nil {
@@ -1460,7 +1507,9 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				reload()
 			}()
 		}))
-		rows = append(rows, kit.SectionHead(t, "Sandbox key isolation", "Hides real API keys from sandboxed code", egHeadActs...))
+		if !compact {
+			rows = append(rows, kit.SectionHead(t, "Sandbox key isolation", "Hides real API keys from sandboxed code", egHeadActs...))
+		}
 		if !data.Loaded {
 			rows = append(rows, kit.LoadingRow(t, "Checking key isolation..."))
 		} else {
@@ -1548,7 +1597,11 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				if data.Egress != nil && data.Egress.GetConfig() != "" {
 					actionBtns = append(actionBtns, kit.SecondaryBtn("egress-setup-again", "Re-run setup", style.ToneAuto, func() { openEgressSetup(true) }))
 				} else if !enabled {
-					actionBtns = append(actionBtns, kit.PrimaryBtn("egress-setup-on", "Configure & enable", style.Primary, func() { openEgressSetup(false) }))
+					if compact {
+						actionBtns = append(actionBtns, kit.SecondaryBtn("egress-setup-on", "Enable", style.Primary, func() { openEgressSetup(false) }))
+					} else {
+						actionBtns = append(actionBtns, kit.PrimaryBtn("egress-setup-on", "Enable", style.Primary, func() { openEgressSetup(false) }))
+					}
 				}
 				if data.Egress != nil && strings.TrimSpace(data.Egress.GetRotateWarning()) != "" {
 					warn := data.Egress.GetRotateWarning()
@@ -1588,7 +1641,15 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 				cardRows = append(cardRows, kit.StatusRow(t.Warning, t.FGSecondary, unc))
 			}
-			rows = append(rows, kit.GroupCard(t, "", "", nil, cardRows...))
+			egTitle := ""
+			var egCardRight element.Node
+			if compact {
+				egTitle = "Sandbox key isolation"
+				if len(egHeadActs) > 0 {
+					egCardRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, egHeadActs...)
+				}
+			}
+			rows = append(rows, kit.GroupCard(t, egTitle, "", egCardRight, cardRows...))
 
 			// Live Turn stream output
 			if len(data.EgressLines) > 0 || data.EgressBusy {
@@ -1672,13 +1733,14 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}
 			}
 		}
+	}
 
-	default:
+	appendApprovals := func(compact bool) {
 		if !data.Loaded && data.Approvals == nil {
-			rows = append(rows,
-				kit.SectionHead(t, "Approvals", "Controls when commands require approval"),
-				kit.LoadingRow(t, "Loading approval policy..."),
-			)
+			if !compact {
+				rows = append(rows, kit.SectionHead(t, "Approvals", "Controls when commands require approval"))
+			}
+			rows = append(rows, kit.LoadingRow(t, "Loading approval policy..."))
 		} else {
 			launched := data.Approvals.GetLaunched()
 			effMode := "smart"
@@ -1728,7 +1790,9 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 				}()
 			}
 
-			rows = append(rows, kit.SectionHead(t, "Approvals", "Controls when commands require approval", kit.SecondaryBtn("appr-refresh", "Refresh", style.ToneAuto, reload)))
+			if !compact {
+				rows = append(rows, kit.SectionHead(t, "Approvals", "Controls when commands require approval", kit.SecondaryBtn("appr-refresh", "Refresh", style.ToneAuto, reload)))
+			}
 			if errBanner := secErrBanner(t, "sec-appr-retry", data.ApprovalsErr, reload); errBanner != nil {
 				rows = append(rows, errBanner)
 			}
@@ -1769,7 +1833,11 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 					applyMode(val)
 				})
 			}
-			rows = append(rows, kit.GroupCard(t, "", "", nil,
+			apprTitle := ""
+			if compact {
+				apprTitle = "Command approvals"
+			}
+			rows = append(rows, kit.GroupCard(t, apprTitle, "", nil,
 				kit.SettingRow(t, "Approval mode", "", "Default policy for shell commands", modeControl, false),
 				renderSessionApproval(t, p, data.Session, launched, setConfirmAct, reload),
 			))
@@ -1856,21 +1924,25 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 
 			var allowCardRows []element.Node
 			if svcs != nil && svcs.Approvals != nil {
-				allowCardRows = append(allowCardRows, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center},
-					component.Box(component.Props{FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
-						kit.AutoTextArea(kit.AutoTextAreaProps{
-							ID:            "appr-add-input",
-							Value:         state.Bind(allowInput, setAllowInput),
-							Placeholder:   "Allow command or pattern (e.g. git status, npm test)...",
-							MinRows:       1,
-							MaxRows:       4,
-							SubmitOnEnter: true,
-							OnSubmit:      func(string) { addPattern() },
-						}),
-					),
-					kit.PrimaryBtn("appr-add-btn", "+ Allow", style.Primary, addPattern),
-					kit.SecondaryBtn("appr-suggest", "Suggest", style.ToneAuto, suggest),
-				))
+					allowBtn := kit.PrimaryBtn("appr-add-btn", "+ Allow", style.Primary, addPattern)
+					if compact {
+						allowBtn = kit.SecondaryBtn("appr-add-btn", "+ Allow", style.Primary, addPattern)
+					}
+					allowCardRows = append(allowCardRows, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center},
+						component.Box(component.Props{FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
+							kit.AutoTextArea(kit.AutoTextAreaProps{
+								ID:            "appr-add-input",
+								Value:         state.Bind(allowInput, setAllowInput),
+								Placeholder:   "Allow command or pattern (e.g. git status, npm test)...",
+								MinRows:       1,
+								MaxRows:       4,
+								SubmitOnEnter: true,
+								OnSubmit:      func(string) { addPattern() },
+							}),
+						),
+						allowBtn,
+						kit.SecondaryBtn("appr-suggest", "Suggest", style.ToneAuto, suggest),
+					))
 			}
 
 			countPat := len(entries)
@@ -2176,12 +2248,12 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 					}
 					if tr.GetVerdict() != "hardline-deny" && tr.GetVerdict() != "user-deny" && tCmd != "" && svcs.Config != nil {
 						tActs = append(tActs, kit.SecondaryBtn("appr-test-deny", "Block", style.Danger, func() {
-							updateConfigList(secDeniedKey, false, func(cur []string) []string {
+							updateConfigListThen(secDeniedKey, false, func(cur []string) []string {
 								if slices.Contains(cur, tCmd) {
 									return cur
 								}
 								return append(cur, tCmd)
-							}, "Blocked "+tCmd)
+							}, "Blocked "+tCmd, runTest)
 						}))
 					}
 					testRows = append(testRows, kit.DotListRow(t, vDot, tCmd, strings.Join(tMetaParts, " · "), tDesc, tActs...))
@@ -2191,6 +2263,50 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 		}
 	}
 
+	switch section {
+	case "safety":
+		if svcs == nil {
+			rows = append(rows,
+				kit.SectionHead(t, "Safety", "Command approvals, sandbox isolation, and security audit"),
+				kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to manage approvals, sandboxes, and audits.", nil),
+			)
+		} else {
+			headIdx := len(rows)
+			rows = append(rows, nil) // slot for Safety SectionHead once audit head actions are assembled
+			appendApprovals(true)
+			rows = append(rows, SandboxPanel(SandboxPanelProps{Runtime: p.Runtime, OnNavigate: p.OnNavigate, OnNotice: p.OnNotice}))
+			appendEgress(true)
+			auditActs := appendAudit(true)
+			rows[headIdx] = kit.SectionHead(t, "Safety", "Command approvals, sandbox isolation, and security audit", auditActs...)
+		}
+	case "all_secrets":
+		if svcs == nil {
+			rows = append(rows,
+				kit.SectionHead(t, "Secrets", "External secret managers, vault items, and profile environment"),
+				kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to manage secrets, vault items, and environment variables.", nil),
+			)
+		} else {
+			rows = append(rows, kit.SectionHead(t, "Secrets", "External secret managers, vault items, and profile environment"))
+			appendSecrets(true)
+			_ = appendVault(true)
+			rows = append(rows, engines.EnvironmentPanel(engines.EnvironmentPanelProps{
+				Runtime:  p.Runtime,
+				Compact:  true,
+				OnNotice: p.OnNotice,
+			}))
+		}
+	case "security":
+		_ = appendAudit(false)
+	case "vault":
+		_ = appendVault(false)
+	case "secrets":
+		appendSecrets(false)
+	case "egress":
+		appendEgress(false)
+	default:
+		appendApprovals(false)
+	}
+
 	items := []kit.SegmentOption{
 		{ID: "sec-approvals", Label: "Approvals", Value: "approvals"},
 		{ID: "sec-audit", Label: "Security audit", Value: "security"},
@@ -2198,12 +2314,16 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 		{ID: "sec-secrets", Label: "Secret sources", Value: "secrets"},
 		{ID: "sec-egress", Label: "Key isolation", Value: "egress"},
 	}
-	scrollPane := kit.KeyedScrollBody("sec-scroll-"+section, false, rows...)
 	var wb element.Node
-	if p.Embedded {
-		wb = scrollPane
+	if p.InlineFlow {
+		wb = kit.InlineBody("sec-inline-"+section, rows...)
 	} else {
-		wb = kit.SidebarWorkbench(t, "sec-split", p.Viewport, "Security", items, section, setSection, nil, scrollPane)
+		scrollPane := kit.KeyedScrollBody("sec-scroll-"+section, false, rows...)
+		if p.Embedded {
+			wb = scrollPane
+		} else {
+			wb = kit.SidebarWorkbench(t, "sec-split", p.Viewport, "Security", items, section, setSection, nil, scrollPane)
+		}
 	}
 
 	var overlays []element.Node
@@ -2443,6 +2563,7 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 					Label:   "Update",
 					Tone:    style.Danger,
 					Run: func() {
+						setEditDenyPattern("")
 						updateConfigList(secDeniedKey, true, func(cur []string) []string {
 							for i, v := range cur {
 								if v == oldPat {
@@ -2494,6 +2615,9 @@ var SecurityView = component.New(func(c *state.Ctx, p SecurityViewProps) element
 	}
 
 	// Keep a consistent root Col wrapper whether overlays are open or closed so wb never remounts.
+	if p.InlineFlow {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, append([]element.Node{wb}, overlays...)...)
+	}
 	return component.Col(component.Props{Width: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinHeight: style.Zero}, append([]element.Node{wb}, overlays...)...)
 })
 

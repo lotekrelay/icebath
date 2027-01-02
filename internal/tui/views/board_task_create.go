@@ -410,11 +410,11 @@ var boardNewTaskDialog = component.New(func(c *state.Ctx, p boardNewTaskProps) e
 				estRow = append(estRow,
 					kit.SecondaryBtn("tkc-est-providers", "Providers", style.ToneAuto, func() {
 						closeNewTask()
-						p.OnNavigate(nav.Route{View: nav.ViewModels, Section: "providers"})
+						p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", ""))
 					}),
 					kit.SecondaryBtn("tkc-est-settings", "Settings", style.ToneAuto, func() {
 						closeNewTask()
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "auxiliary"})
+						p.OnNavigate(nav.ResolveConfigRoute("auxiliary", "auxiliary"))
 					}),
 				)
 			}

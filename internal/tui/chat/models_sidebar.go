@@ -196,7 +196,7 @@ var modelsSidebar = component.New(func(c *state.Ctx, p modelsSidebarProps) eleme
 				},
 				OnClick: func(*event.MouseEvent) {
 					if p.OnRoute != nil {
-						p.OnRoute(nav.Route{View: nav.ViewModels, Section: "providers", Target: "prov:" + provName})
+						p.OnRoute(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "prov:"+provName, ""))
 					}
 				},
 			}, component.Text("Connect →", style.Style{TextWrap: style.WrapNone})))
@@ -324,10 +324,10 @@ var modelsSidebar = component.New(func(c *state.Ctx, p modelsSidebarProps) eleme
 					},
 					OnClick: func(*event.MouseEvent) {
 						if p.OnRoute != nil {
-							p.OnRoute(nav.Route{View: nav.ViewModels, Section: "providers", Target: "providers"})
+							p.OnRoute(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", ""))
 						}
 					},
-				}, component.Text("Open Models →", style.Style{TextWrap: style.WrapNone})),
+				}, component.Text("Configure →", style.Style{TextWrap: style.WrapNone})),
 			))
 		}
 	}
@@ -395,8 +395,8 @@ var modelsSidebar = component.New(func(c *state.Ctx, p modelsSidebarProps) eleme
 	if p.OnRoute != nil {
 		headRight = append(headRight, component.Box(component.Props{
 			ID:         "side-models-manage",
-			Label:      "Manage",
-			Tooltip:    "Open Models & Providers settings",
+			Label:      "Configure",
+			Tooltip:    "Configure providers",
 			Role:       "button",
 			Focusable:  false,
 			FlexShrink: style.Off,
@@ -406,9 +406,9 @@ var modelsSidebar = component.New(func(c *state.Ctx, p modelsSidebarProps) eleme
 				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
 			},
 			OnClick: func(*event.MouseEvent) {
-				p.OnRoute(nav.Route{View: nav.ViewModels, Section: "providers", Target: "providers"})
+				p.OnRoute(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", ""))
 			},
-		}, component.Text("Manage", style.Style{TextWrap: style.WrapNone})))
+		}, component.Text("Configure →", style.Style{TextWrap: style.WrapNone})))
 	}
 
 	headRow := component.Row(component.Props{

@@ -18,6 +18,7 @@ import (
 	"github.com/lotekrelay/matrix/style"
 	"github.com/lotekrelay/matrix/text"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
 	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
@@ -97,7 +98,9 @@ type ViewProps struct {
 	OnOpenContext    func()
 	OnOpenSessCfg    func()
 	OnOpenFiles      func()
+	OnOpenUndo       func()
 	OnOpenDetails    func()
+	OnOpenPalette    func()
 	BackRoute        *nav.Route // Optional return link when Chat was opened from Work.
 	Compose          ComposeProps
 
@@ -107,14 +110,28 @@ type ViewProps struct {
 	OnSubagents   func()
 }
 
+type chatViewArgs struct {
+	Theme style.Theme
+	VP    style.Size
+	Props ViewProps
+}
+
 // View renders the primary Chat workspace — full-width flush-left conversation with optional Sessions sidebar.
 func View(t style.Theme, vp style.Size, p ViewProps) *element.Element {
+	return chatViewComp(chatViewArgs{Theme: t, VP: vp, Props: p})
+}
+
+var chatViewComp = component.New(func(c *state.Ctx, args chatViewArgs) element.Node {
+	t, vp, p := args.Theme, args.VP, args.Props
+	sessHint := keys.Hint(c, keys.CmdSessions)
+	modelsHint := keys.Hint(c, keys.CmdModels)
+	paletteHint := keys.Hint(c, keys.CmdPalette)
 	compact := vp.H <= 26
 	inWelcome := p.Session.SessionID == "" && p.Session.Transcript == nil
 
 	var mainContent element.Node
 	if inWelcome {
-		mainContent = renderWelcome(t, vp, p)
+		mainContent = renderWelcome(t, vp, p, paletteHint)
 	} else {
 		mainContent = Stream(t, StreamProps{
 			Session:         p.Session,
@@ -229,6 +246,7 @@ func View(t style.Theme, vp style.Size, p ViewProps) *element.Element {
 			OnLoadMore:       p.OnLoadMoreSess,
 			OnSessionAction:  p.OnSessionAction,
 			OnSearchSessions: p.OnSearchSessions,
+			OnRoute:          p.OnRoute,
 		}
 		sidebar := sessionsSidebar(sbProps)
 		if wide {
@@ -263,7 +281,7 @@ func View(t style.Theme, vp style.Size, p ViewProps) *element.Element {
 							ID:         "chat-sessions-drawer-close",
 							Label:      "Close sessions",
 							Tooltip:    "Hide sessions",
-							Shortcut:   "Ctrl+B",
+							Shortcut:   sessHint,
 							Role:       "button",
 							TabIndex:   -1,
 							FlexShrink: style.Off,
@@ -336,7 +354,7 @@ func View(t style.Theme, vp style.Size, p ViewProps) *element.Element {
 							ID:         "chat-models-drawer-close",
 							Label:      "Close models",
 							Tooltip:    "Hide models",
-							Shortcut:   "Alt+M",
+							Shortcut:   modelsHint,
 							Role:       "button",
 							TabIndex:   -1,
 							FlexShrink: style.Off,
@@ -374,7 +392,7 @@ func View(t style.Theme, vp style.Size, p ViewProps) *element.Element {
 		compactDrawer,
 		compactModelsDrawer,
 	)
-}
+})
 
 type composerDockProps struct {
 	View    ViewProps
@@ -439,7 +457,7 @@ func renderSetupBanner(t style.Theme, p ViewProps) element.Node {
 			component.Row(component.Props{Gap: 1, FlexShrink: style.Off},
 				kit.PrimaryBtn("chat-setup-start", "Start setup", style.Primary, func() {
 					if p.OnRoute != nil {
-						p.OnRoute(nav.Route{View: nav.ViewSettings, Section: "setup", Target: "setup"})
+						p.OnRoute(nav.SettingsRoute(nav.SettingsGeneral, "setup", "setup", ""))
 					}
 				}),
 				kit.SecondaryBtn("chat-setup-dismiss", "Dismiss", style.Neutral, p.OnDismissSetup),
@@ -503,8 +521,8 @@ func renderSessionContextBar(t style.Theme, vp style.Size, p ViewProps) element.
 	if p.BackRoute != nil && p.OnRoute != nil {
 		br := *p.BackRoute
 		backLbl := "← " + br.Title()
-		if br.Section != "" {
-			backLbl = "← " + strings.ToUpper(br.Section[:1]) + br.Section[1:]
+		if lf := br.EffectiveLeaf(); lf != "" && !strings.EqualFold(lf, br.Title()) {
+			backLbl = "← " + nav.LeafTitle(br.EffectiveView(), br.Category, lf)
 		}
 		left = append(left, component.Box(component.Props{
 			ID:         "chat-back-work",
@@ -546,6 +564,25 @@ func renderSessionContextBar(t style.Theme, vp style.Size, p ViewProps) element.
 		left = append(left, component.Text(sessTitle, style.Style{FG: t.FGHighlight, Attrs: style.Bold, TextWrap: style.WrapTruncate}))
 	}
 
+	if p.OnOpenUndo != nil {
+		right = append(right, component.Box(component.Props{
+			ID:         "chat-file-undo",
+			Label:      "File undo",
+			Tooltip:    "Inspect file diffs and revert agent edits",
+			Role:       "button",
+			Focusable:  false,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         t.FGSecondary,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+			},
+			OnClick: func(*event.MouseEvent) { p.OnOpenUndo() },
+		}, component.Text("File undo", style.Style{TextWrap: style.WrapNone})))
+		if p.WorkspaceDir != "" && p.OnRoute != nil && vp.W >= 80 {
+			right = append(right, component.Text("·", style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off}))
+		}
+	}
 	if p.WorkspaceDir != "" && p.OnRoute != nil && vp.W >= 80 {
 		dirBase := filepath.Base(p.WorkspaceDir)
 		right = append(right, component.Box(component.Props{
@@ -561,7 +598,7 @@ func renderSessionContextBar(t style.Theme, vp style.Size, p ViewProps) element.
 				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
 			},
 			OnClick: func(*event.MouseEvent) {
-				p.OnRoute(nav.Route{View: nav.ViewTasks, Section: "projects", Target: "projects"})
+				p.OnRoute(nav.CanvasRoute(nav.ViewWork, "projects", "", "projects", ""))
 			},
 		}, component.Text(dirBase, style.Style{TextWrap: style.WrapNone})))
 		right = append(right, component.Text("·", style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off}))
@@ -578,7 +615,7 @@ func renderSessionContextBar(t style.Theme, vp style.Size, p ViewProps) element.
 				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
 			},
 			OnClick: func(*event.MouseEvent) {
-				p.OnRoute(nav.Route{View: nav.ViewTasks, Section: "kanban", Target: "kanban"})
+				p.OnRoute(nav.CanvasRoute(nav.ViewWork, "boards", "kanban", "kanban", ""))
 			},
 		}, component.Text("Boards →", style.Style{TextWrap: style.WrapNone})))
 	}
@@ -600,7 +637,7 @@ func renderSessionContextBar(t style.Theme, vp style.Size, p ViewProps) element.
 	)
 }
 
-func renderWelcome(t style.Theme, vp style.Size, p ViewProps) element.Node {
+func renderWelcome(t style.Theme, vp style.Size, p ViewProps, paletteHint string) element.Node {
 	grad := theme.BrandGradient(t)
 	red := theme.Crimson(t)
 	simPhase := float64(p.Phase) * 0.036
@@ -656,7 +693,7 @@ func renderWelcome(t style.Theme, vp style.Size, p ViewProps) element.Node {
 						style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
 					},
 					OnClick: func(*event.MouseEvent) {
-						p.OnRoute(nav.Route{View: nav.ViewTasks, Section: "projects", Target: "projects"})
+						p.OnRoute(nav.CanvasRoute(nav.ViewWork, "projects", "", "projects", ""))
 					},
 				}, component.Text("workspace: "+dirBase, style.Style{TextWrap: style.WrapNone})),
 				component.Box(component.Props{
@@ -672,7 +709,7 @@ func renderWelcome(t style.Theme, vp style.Size, p ViewProps) element.Node {
 						style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
 					},
 					OnClick: func(*event.MouseEvent) {
-						p.OnRoute(nav.Route{View: nav.ViewTasks, Section: "kanban", Target: "kanban"})
+						p.OnRoute(nav.CanvasRoute(nav.ViewWork, "boards", "kanban", "kanban", ""))
 					},
 				}, component.Text("Boards →", style.Style{TextWrap: style.WrapNone})),
 			)
@@ -710,6 +747,67 @@ func renderWelcome(t style.Theme, vp style.Size, p ViewProps) element.Node {
 
 	var welcomeNodes []element.Node
 	welcomeNodes = append(welcomeNodes, hero)
+	// Calm 1-row quick-jump strip (TUI_SPEC.md Section 4): Work, Automations, Activity, Settings, Palette.
+	if p.OnRoute != nil || p.OnOpenPalette != nil {
+		jumpBtn := func(id, label string, primary bool, run func()) element.Node {
+			fg := t.FGSecondary
+			if primary {
+				fg = t.Primary
+			}
+			return component.Box(component.Props{
+				ID:         id,
+				Label:      label,
+				Role:       "button",
+				Focusable:  false,
+				FlexShrink: style.Off,
+				MouseShape: style.MouseShapePointer,
+				FG:         fg,
+				When: style.When{
+					style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+				},
+				OnClick: func(*event.MouseEvent) {
+					if run != nil {
+						run()
+					}
+				},
+			}, component.Text(label, style.Style{TextWrap: style.WrapNone}))
+		}
+		sep := func() element.Node {
+			return component.Text("·", style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off})
+		}
+		var leftJumps []element.Node
+		if p.OnRoute != nil {
+			leftJumps = append(leftJumps,
+				jumpBtn("welcome-jump-work", "Work", false, func() { p.OnRoute(nav.CanvasRoute(nav.ViewWork, "boards", "kanban", "kanban", "")) }),
+				sep(),
+				jumpBtn("welcome-jump-automations", "Automations", false, func() { p.OnRoute(nav.CanvasRoute(nav.ViewAutomations, "schedules", "", "cron", "")) }),
+				sep(),
+				jumpBtn("welcome-jump-activity", "Activity", false, func() { p.OnRoute(nav.CanvasRoute(nav.ViewActivity, "overview", "", "runs", "")) }),
+				sep(),
+				jumpBtn("welcome-jump-settings", "Settings", false, func() { p.OnRoute(nav.SettingsRoute(nav.SettingsGeneral, "preferences", "", "")) }),
+			)
+		}
+		var rightJump element.Node
+		if p.OnOpenPalette != nil {
+			lbl := "⌕ Jump"
+			if paletteHint != "" {
+				lbl = "⌕ Jump · " + paletteHint
+			}
+			rightJump = jumpBtn("welcome-jump-palette", lbl, true, p.OnOpenPalette)
+		}
+		welcomeNodes = append(welcomeNodes, component.Row(component.Props{
+			ID:             "welcome-quick-jump",
+			Width:          style.Full,
+			JustifyContent: style.SpaceBetween,
+			AlignItems:     style.Center,
+			Gap:            2,
+			FlexWrap:       style.On,
+			FlexShrink:     style.Off,
+		},
+			component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexWrap: style.On, FlexShrink: style.Off}, leftJumps...),
+			rightJump,
+		))
+	}
 	if errTxt := strings.TrimSpace(p.Session.ErrorText); errTxt != "" {
 		welcomeNodes = append(welcomeNodes, kit.TintPanel(t, style.Danger, 2, 0,
 			component.Text(errTxt, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
@@ -794,6 +892,7 @@ type sessionsSidebarProps struct {
 	OnLoadMore       func()
 	OnSessionAction  func(sess *sessionsv1.Session, action SessionAction)
 	OnSearchSessions func(ctx context.Context, query string) ([]SessionSearchHit, error)
+	OnRoute          func(nav.Route)
 }
 
 type sessionEntry struct {
@@ -1319,8 +1418,8 @@ var sessionsSidebar = component.New(func(c *state.Ctx, p sessionsSidebarProps) e
 		newBtn = component.Box(component.Props{
 			ID:         "side-new",
 			Label:      "+ New",
-			Tooltip:    "New chat",
-			Shortcut:   "Ctrl+N",
+			Tooltip:    "New conversation",
+			Shortcut:   keys.Hint(c, keys.CmdNewChat),
 			Role:       "button",
 			Focusable:  false,
 			FlexShrink: style.Off,
@@ -1362,6 +1461,47 @@ var sessionsSidebar = component.New(func(c *state.Ctx, p sessionsSidebarProps) e
 	if p.InDrawer {
 		sidePad = style.Edges{}
 	}
+	var subViewFooter element.Node
+	if p.OnRoute != nil {
+		subLink := func(id, label, leaf, target string) element.Node {
+			return component.Box(component.Props{
+				ID:         id,
+				Label:      label,
+				Role:       "button",
+				Focusable:  false,
+				FlexShrink: style.Off,
+				MouseShape: style.MouseShapePointer,
+				FG:         t.FGSecondary,
+				When: style.When{
+					style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+				},
+				OnClick: func(*event.MouseEvent) {
+					p.OnRoute(nav.CanvasRoute(nav.ViewConversations, leaf, "", target, ""))
+				},
+			}, component.Text(label, style.Style{TextWrap: style.WrapNone}))
+		}
+		dotSep := func() element.Node {
+			return component.Text("·", style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off})
+		}
+		subViewFooter = component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off},
+			sideHair(),
+			component.Row(component.Props{
+				ID:         "side-conv-subviews",
+				Width:      style.Full,
+				Gap:        1,
+				Padding:    style.Edges{Left: 1, Right: 1, Top: 1, Bottom: 1},
+				AlignItems: style.Center,
+				FlexShrink: style.Off,
+			},
+				subLink("side-sub-rooms", "Rooms", "rooms", "rooms"),
+				dotSep(),
+				subLink("side-sub-bots", "Bots", "bots", "bots"),
+				dotSep(),
+				subLink("side-sub-meetings", "Meetings", "meetings", "meet"),
+			),
+		)
+	}
+
 	return component.Col(component.Props{
 		Width:     style.Full,
 		Height:    style.Full,
@@ -1379,6 +1519,7 @@ var sessionsSidebar = component.New(func(c *state.Ctx, p sessionsSidebarProps) e
 		component.ScrollView(component.ScrollViewProps{Props: kit.FlexFill},
 			component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off}, rows...),
 		),
+		subViewFooter,
 	)
 })
 

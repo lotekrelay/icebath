@@ -597,7 +597,7 @@ var conTrajectoryJobDialog = component.New(func(c *state.Ctx, p conTrajectoryJob
 			issueBits = append(issueBits, fmt.Sprintf("%d timeouts", job.GetTimeouts()))
 		}
 		if len(issueBits) > 0 {
-			addKV("Skipped & errors", strings.Join(issueBits, " · "))
+			addKV("Issues", strings.Join(issueBits, " · "))
 		}
 		if job.GetStarted() != nil {
 			addKV("Started", job.GetStarted().AsTime().Local().Format("Jan 2, 15:04:05"))

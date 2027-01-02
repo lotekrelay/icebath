@@ -51,7 +51,6 @@ icebath.plugins.mcp.v1.McpService/Bridge Runs a chat app tool for an MCP client.
 icebath.plugins.mcp.v1.McpService/CallTool Runs an agent tool for an MCP client.
 icebath.plugins.mcp.v1.McpService/SaveBearer Saves a token and returns headers, for programs that write the settings file. The TUI saves keys with SaveKey.
 icebath.plugins.mcp.v1.McpService/Serve MCP transport for a program that relays an MCP client.
-icebath.plugins.pet.v1.PetService/Sheet Sprite sheet for clients that animate a pet. The TUI shows pictures with Thumb and Look.
 icebath.plugins.projects.v1.ProjectService/Record Uploads the results of a client-side disk scan. The TUI asks the server to scan with Repos.
 icebath.plugins.rooms.v1.RoomsService/List FollowRooms delivers the same rooms.
 icebath.plugins.rooms.v1.RoomsService/Settings FollowRoom delivers the room's settings.

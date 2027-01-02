@@ -241,8 +241,8 @@ func TestChatBannersArchivedSidebarAndStreamSuppression(t *testing.T) {
 
 	// SetupDue, Lost-turn, Read-only banners & actions.
 	h.Click(h.Get(utility.Query{ID: "chat-setup-start"}))
-	if gotRoute.View != nav.ViewSettings || gotRoute.Section != "setup" {
-		t.Fatalf("Start setup routed to %+v, want ViewSettings/setup", gotRoute)
+	if gotRoute.View != nav.ViewSettings || gotRoute.Category != nav.SettingsGeneral || gotRoute.Leaf != "setup" {
+		t.Fatalf("Start setup routed to %+v, want Settings General/setup", gotRoute)
 	}
 	h.Click(h.Get(utility.Query{ID: "chat-setup-dismiss"}))
 	h.Click(h.Get(utility.Query{ID: "chat-lost-continue"}))
@@ -489,8 +489,8 @@ func TestChatFloatingSessionsToggleAndActiveAutomationsRoute(t *testing.T) {
 	h.Advance(80 * time.Millisecond)
 	h.Click(h.Get(utility.Query{ID: "chat-active-automations"}))
 	h.Advance(40 * time.Millisecond)
-	if gotRoute.View != nav.ViewSchedules {
-		t.Fatalf("active automations click routed to %+v, want ViewSchedules", gotRoute)
+	if gotRoute.View != nav.ViewAutomations {
+		t.Fatalf("active automations click routed to %+v, want ViewAutomations", gotRoute)
 	}
 }
 
@@ -546,8 +546,8 @@ func TestChatNoModelInlayAndSessionGating(t *testing.T) {
 	openBtn := h.Get(utility.Query{ID: "side-models-open-settings"})
 	h.Click(openBtn)
 	h.Advance(40 * time.Millisecond)
-	if gotRoute.View != nav.ViewModels || gotRoute.Section != "providers" {
-		t.Fatalf("Open Models click routed to %+v, want ViewModels/providers", gotRoute)
+	if gotRoute.View != nav.ViewSettings || gotRoute.Category != nav.SettingsIntegrations || gotRoute.Leaf != "providers" {
+		t.Fatalf("Configure click routed to %+v, want Settings Integrations/providers", gotRoute)
 	}
 
 	// + New and New in folder / worktree are disabled when no model is configured.
@@ -717,7 +717,7 @@ func TestChatModelsSidebarGroupedAndFilterable(t *testing.T) {
 	}
 	h.Click(h.Get(utility.Query{ID: "side-models-setup-deepseek"}))
 	h.Advance(40 * time.Millisecond)
-	if gotRoute.View != nav.ViewModels || gotRoute.Target != "prov:deepseek" {
-		t.Fatalf("setup click routed to %+v, want ViewModels prov:deepseek", gotRoute)
+	if gotRoute.View != nav.ViewSettings || gotRoute.Category != nav.SettingsIntegrations || gotRoute.Leaf != "providers" || gotRoute.Target != "prov:deepseek" {
+		t.Fatalf("setup click routed to %+v, want Settings Integrations/providers prov:deepseek", gotRoute)
 	}
 }

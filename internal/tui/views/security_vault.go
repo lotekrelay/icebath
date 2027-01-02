@@ -149,7 +149,7 @@ func renderVaultSources(
 				target = "browser.use_real_profile"
 			}
 			right = append(right, kit.SecondaryBtn("vault-src-cfg-"+sname, "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: target})
+				p.OnNavigate(nav.ResolveConfigRoute(target, "vault"))
 			}))
 		}
 		if (st == "on" || st == "off" || st == "needs_setting") && svcs != nil && svcs.Vault != nil {

@@ -423,7 +423,7 @@ var lspInstallDialog = component.New(func(c *state.Ctx, p lspInstallDialogProps)
 					style.ToneAuto,
 					func() {
 						p.OnClose()
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: key})
+						p.OnNavigate(nav.ResolveConfigRoute(key, "tools.lsp"))
 					},
 				)
 			}

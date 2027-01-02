@@ -72,12 +72,12 @@ func TestBoardHelpersPlainEnglish(t *testing.T) {
 		t.Fatalf("boardEventPayload enum should be skipped, got %q", got)
 	}
 
-	r, ok := boardSlashToRoute("/settings kanban_dispatch")
-	if !ok || r.View != nav.ViewSettings || r.Section != "config" || r.Target != "kanban_dispatch" {
+	r, ok := boardSlashToRoute("/settings kanban.dispatch")
+	if !ok || r.View != nav.ViewSettings || r.Category != nav.SettingsGeneral || r.Leaf != "defaults" || r.Target != "kanban.dispatch" {
 		t.Fatalf("boardSlashToRoute(/settings) = (%+v, %v)", r, ok)
 	}
 	r, ok = boardSlashToRoute("/providers")
-	if !ok || r.View != nav.ViewModels || r.Section != "providers" {
+	if !ok || r.View != nav.ViewSettings || r.Category != nav.SettingsIntegrations || r.Leaf != "providers" {
 		t.Fatalf("boardSlashToRoute(/providers) = (%+v, %v)", r, ok)
 	}
 

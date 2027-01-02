@@ -168,7 +168,9 @@ var MigratePlanDialog = component.New(func(c *state.Ctx, p MigratePlanDialogProp
 				setConfirmRunning(rt.DescribeError(err).Message)
 				return nil
 			}
-			p.OnReload()
+			if p.OnReload != nil {
+				p.OnReload()
+			}
 			if err == nil {
 				update(func(s *migratePlanState) { s.Finished, s.Result, s.Failed = true, res, failed })
 			}

@@ -30,6 +30,7 @@ type jobsSnapshot struct {
 type JobsPanelProps struct {
 	Runtime       *rt.Runtime
 	FilterOwner   string
+	ExcludeOwner  string
 	HideWhenEmpty bool
 	Title         string
 	EmptyTitle    string
@@ -74,7 +75,14 @@ var JobsPanel = component.New(func(c *state.Ctx, p JobsPanelProps) element.Node 
 })
 
 func renderJobsPanel(t style.Theme, p JobsPanelProps, snap jobsSnapshot, pendingRemove *runnerv1.Job, setPendingRemove func(*runnerv1.Job)) element.Node {
-	if len(snap.Jobs) == 0 {
+	var visible []*runnerv1.Job
+	for _, j := range snap.Jobs {
+		if p.ExcludeOwner != "" && strings.EqualFold(j.GetOwner(), p.ExcludeOwner) {
+			continue
+		}
+		visible = append(visible, j)
+	}
+	if len(visible) == 0 {
 		if p.HideWhenEmpty {
 			return nil
 		}
@@ -91,6 +99,7 @@ func renderJobsPanel(t style.Theme, p JobsPanelProps, snap jobsSnapshot, pending
 		}
 		return kit.EmptyState(t, eTitle, eHint, p.EmptyAction)
 	}
+	snap.Jobs = visible
 
 	svcs := p.Runtime.Services()
 	execRemove := func(j *runnerv1.Job) {
@@ -292,7 +301,8 @@ func renderJobsPanel(t style.Theme, p JobsPanelProps, snap jobsSnapshot, pending
 
 	cardTitle := cmp.Or(p.Title, "Background jobs")
 	cardSub := kit.Plural(len(rows), "job", "jobs")
-	if strings.EqualFold(strings.TrimSpace(p.FilterOwner), "batch") {
+	ownerLow := strings.ToLower(strings.TrimSpace(p.FilterOwner))
+	if ownerLow == "batch" || ownerLow == "batches" {
 		cardSub = kit.Plural(len(rows), "batch", "batches")
 	}
 	var out []element.Node

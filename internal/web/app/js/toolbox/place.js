@@ -37,8 +37,8 @@ export const toolbox = {
       services: ['icebath.plugins.skills.v1.SkillsService', 'icebath.plugins.curator.v1.CuratorService', 'icebath.plugins.design.v1.DesignService'], open: openSkills, count: skillsCount, view: skillsPage,
     },
     {
-      id: 'extensions', title: 'Extensions', aliases: ['plugins', 'packs', 'widgets', 'pets', 'hatch'], targets: ['pets', 'hatch'], areas: ['extensions', 'widgets', 'auxiliary.extensions', 'auxiliary.extensions_images'],
-      services: ['icebath.extensions.v1.ExtensionService', 'icebath.extensions.v1.WidgetService', 'icebath.plugins.pet.v1.PetService'], widgets: true, open: openExtensions, count: extensionsCount, view: extensionsPage,
+      id: 'extensions', title: 'Extensions', aliases: ['plugins', 'packs', 'widgets'], areas: ['extensions', 'widgets', 'auxiliary.extensions', 'auxiliary.extensions_images'],
+      services: ['icebath.extensions.v1.ExtensionService', 'icebath.extensions.v1.WidgetService'], widgets: true, open: openExtensions, count: extensionsCount, view: extensionsPage,
     },
     {
       id: 'memory', title: 'Memory', aliases: ['notes', 'journey', 'what it learned', 'about you'], targets: ['journey'], areas: ['memory', 'auxiliary.background_review', 'auxiliary.memory_query_rewrite'],

@@ -247,22 +247,7 @@ var CodexPanel = component.New(func(c *state.Ctx, p CodexPanelProps) element.Nod
 		}()
 	}
 
-	var headActs []element.Node
-	if data.Loading && data.Status != nil {
-		headActs = append(headActs, component.Spinner(component.SpinnerProps{Props: component.Props{FG: t.Primary, FlexShrink: style.Off}}))
-	}
-	if p.OnNavigate != nil {
-		headActs = append(headActs,
-			kit.SecondaryBtn("codex-settings", "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "codex_app"})
-			}),
-			kit.SecondaryBtn("codex-programs", "Programs", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "programs", Target: "programs"})
-			}),
-		)
-	}
-	headActs = append(headActs, kit.SecondaryBtn("codex-refresh", "Refresh", style.ToneAuto, reload))
-	nodes := []element.Node{kit.SectionHead(t, "Codex app", "Run provider sessions through the Codex CLI", headActs...)}
+	var nodes []element.Node
 	if data.Err != "" {
 		nodes = append(nodes, kit.TintPanel(t, style.Danger, 2, 0,
 			component.Text(data.Err, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
@@ -277,6 +262,8 @@ var CodexPanel = component.New(func(c *state.Ctx, p CodexPanelProps) element.Nod
 	if st == nil {
 		if data.Loading {
 			nodes = append(nodes, kit.LoadingRow(t, "Checking Codex..."))
+		} else {
+			nodes = append(nodes, kit.EmptyState(t, "Codex app unavailable", "Connect to a server with Codex app support to configure it here.", nil))
 		}
 		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, nodes...)
 	}

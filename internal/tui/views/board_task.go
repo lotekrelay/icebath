@@ -398,13 +398,13 @@ var KanbanTaskDialog = component.New(func(c *state.Ctx, p KanbanTaskDialogProps)
 							if p.OnClose != nil {
 								p.OnClose()
 							}
-							p.OnNavigate(nav.Route{View: nav.ViewModels, Section: "providers"})
+							p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", ""))
 						}),
 						kit.SecondaryBtn("tkd-est-settings", "Settings", style.ToneAuto, func() {
 							if p.OnClose != nil {
 								p.OnClose()
 							}
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "auxiliary"})
+							p.OnNavigate(nav.ResolveConfigRoute("auxiliary", "auxiliary"))
 						}),
 					)
 				}

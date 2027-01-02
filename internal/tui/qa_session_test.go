@@ -261,14 +261,14 @@ func TestQASession(t *testing.T) {
 	waitFor("context dialog to close", func() bool { return !has("context-usage-dialog") })
 
 	// Esc over another view closes the dialog and keeps the view.
-	open("vault", "sec-vault")
+	open("vault", "set-leaf-security.vault")
 	open("session settings", "session-settings-dialog")
 	h.Press("esc")
 	waitFor("dialog to close", func() bool { return !has("session-settings-dialog") })
-	if !has("sec-vault") {
+	if !has("set-leaf-security.vault") {
 		t.Fatal("Esc also left the view behind the dialog")
 	}
-	clickID(t, h, "hdr-ws-chat")
+	clickID(t, h, "hdr-brand")
 
 	// A configured fallback answers a live check, and a missing directory is repaired.
 	if _, err := svcs.Config.Set(ctx, &configv1.SetRequest{Key: "agent.fallback_providers", Value: "['" + prov + ":gpt-5-mini']"}); err != nil {

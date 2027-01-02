@@ -22,7 +22,6 @@ var outsideLooked = []struct{ name, path, ready string }{
 	{"meetings", "meetings", `shown('.d .facts')`},
 	{"meetings-teams", "meetings?tab=teams", `shown('.d .kv')`},
 	{"spotify", "spotify", `shownAll('.o-parts .label').length > 1`},
-	{"pets", "extensions?tab=pets", `shown('.o-petsbox .empty')`},
 }
 
 // TestToolboxOutsideLook draws every page in the dark, in the light and on a phone, and looks for what is wrong with each.

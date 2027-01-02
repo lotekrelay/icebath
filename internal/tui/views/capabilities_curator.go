@@ -255,7 +255,7 @@ var curatorPanel = component.New(func(c *state.Ctx, p curatorPanelProps) element
 		case len(data.Changes.GetChanges()) == 0 && !p.State.GetLogged():
 			out = append(out, kit.EmptyState(t, "Change history is off", "Skill changes are not recorded.", kit.SecondaryBtn("cur-ledger-cfg", "Configure", style.ToneAuto, func() {
 				if p.OnNavigate != nil {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "skills.ledger"})
+					p.OnNavigate(nav.ResolveConfigRoute("skills.ledger", "skills"))
 				}
 			})))
 		case len(data.Changes.GetChanges()) == 0:
@@ -480,7 +480,7 @@ var curatorPanel = component.New(func(c *state.Ctx, p curatorPanelProps) element
 			var right []element.Node
 			if p.OnNavigate != nil {
 				right = append(right, kit.SecondaryBtn("cur-lock-hold-settings", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "skills.lock_hold", Target: "skills.lock_hold"})
+					p.OnNavigate(nav.ResolveConfigRoute("skills.lock_hold", "skills"))
 				}))
 			}
 			out = append(out, kit.GroupCard(t, "Skill lock enforcement", "", nil,
@@ -584,7 +584,7 @@ var curatorManageDialog = component.New(func(c *state.Ctx, p curatorManageDialog
 			body = append(body, component.Row(component.Props{FlexShrink: style.Off},
 				kit.PlainBtn("cur-manage-lock-settings", "Lock hold settings", t.Primary, true, func() {
 					p.OnClose()
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "skills.lock_hold", Target: "skills.lock_hold"})
+					p.OnNavigate(nav.ResolveConfigRoute("skills.lock_hold", "skills"))
 				}),
 			))
 		}

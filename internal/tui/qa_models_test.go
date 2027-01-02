@@ -336,26 +336,22 @@ providers:
 	h.Resize(style.Size{W: 144, H: 44})
 	h.Advance(80 * time.Millisecond)
 
-	// Verify Add provider (provider templates catalog excludes ACP coding agents)
-	click("models-add-prov")
-	wait("provider templates", func() bool { return has("models-spec-filter") && !has("spec-signin-acp") })
+	// Verify available providers filter & retired model replacement live directly on Providers & routing (zero tab hopping!)
+	wait("inline filter & routing", func() bool {
+		return has("models-spec-filter") && !has("spec-signin-acp") && has("retired-0") && has("models-primary-select")
+	})
 	savePNG(t, h, qaDir, "models_01c_templates.png")
-
-	// Verify ACP coding agents live cleanly under Coding agents -> ACP agents
-	h.Click(h.Find(utility.Query{Text: "ACP agents"})[0])
-	wait("acp agents", func() bool { return sees("Coding agents (ACP)") })
-	savePNG(t, h, qaDir, "models_01d_acp.png")
-
-	// Verify Model routing page holds primary model, fallbacks, and retired models
-	h.Click(h.Find(utility.Query{Text: "Routing"})[0])
-	wait("retired model", func() bool { return has("retired-0") && has("models-primary-select") })
-	savePNG(t, h, qaDir, "models_01e_routing.png")
 	click("retired-0")
 	wait("replacement", func() bool { return !has("retired-0") })
 
-	// Back to Configured providers -> Studio settings
-	h.Click(h.Find(utility.Query{Text: "Configured"})[0])
-	wait("configured back", func() bool { return has("prov-cfg-studio") })
+	// Verify Bridges combines Codex app & ACP agents cleanly on one tab
+	click("providers-tabs-bridges")
+	wait("coding agents", func() bool { return sees("Coding agents") })
+	savePNG(t, h, qaDir, "models_01d_acp.png")
+
+	// Back to Providers tab -> Studio settings
+	click("providers-tabs-providers")
+	wait("providers back", func() bool { return has("prov-cfg-studio") })
 
 	// Provider settings: general (including zero-remount resize persistence & @round_robin order)
 	h.Advance(6 * time.Second)
@@ -490,7 +486,7 @@ providers:
 	click("models-account-dialog-close")
 
 	// An account that signs in is signed out through the sign-in service
-	h.Click(h.Find(utility.Query{Text: "Configured"})[0])
+	click("providers-tabs-providers")
 	click("prov-open-openai")
 	wait("openai instance page", func() bool { return has("acc-cfg-openai-team") })
 	click("acc-cfg-openai-team")
@@ -501,7 +497,7 @@ providers:
 	wait("account removed", func() bool { return len(provider("openai").GetAccounts()) == 0 })
 
 	// Token refresh through the sign-in service
-	h.Click(h.Find(utility.Query{Text: "Configured"})[0])
+	click("providers-tabs-providers")
 	click("prov-open-minimax")
 	wait("minimax instance page", func() bool { return has("acc-cfg-minimax-plan") })
 	click("acc-cfg-minimax-plan")
@@ -511,7 +507,7 @@ providers:
 	click("models-account-dialog-close")
 
 	// Account usage and a detected credential
-	h.Click(h.Find(utility.Query{Text: "Configured"})[0])
+	click("providers-tabs-providers")
 	wait("configured providers list", func() bool { return has("prov-cfg-router") })
 	click("prov-cfg-router")
 	click("provcfg-tab-status")
@@ -555,8 +551,8 @@ providers:
 		wait("proxy dialog closed", func() bool { return !has("models-proxy-dialog") })
 	}
 
-	// Codex app
-	h.Click(h.Find(utility.Query{Text: "Codex app"})[0])
+	// Codex app (unified under Coding agents)
+	click("providers-tabs-bridges")
 	wait("codex status", func() bool { return sees("figma") && has("codex-signout") })
 	savePNG(t, h, qaDir, "models_12_codex.png")
 	h.Resize(style.Size{W: 80, H: 24})
@@ -574,9 +570,9 @@ providers:
 	click("codex-signout-confirm-confirm")
 	h.Advance(300 * time.Millisecond)
 
-	// Local runtime
+	// Local models (unified runtime + local servers + catalog)
 	h.Advance(6 * time.Second)
-	h.Click(h.Find(utility.Query{Text: "Runtime"})[0])
+	click("providers-tabs-local")
 	wait("runtime", func() bool { return has("local-srv-add-"+llamaPort) && has("local-use-tiny-llama-Q4_K_M") })
 	savePNG(t, h, qaDir, "models_14_runtime.png")
 	compact("models_14_runtime_80x24.png")

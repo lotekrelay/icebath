@@ -1,6 +1,7 @@
 package views
 
 import (
+	"github.com/lotekrelay/matrix/app"
 	"github.com/lotekrelay/matrix/component"
 	"github.com/lotekrelay/matrix/element"
 	"github.com/lotekrelay/matrix/state"
@@ -22,10 +23,53 @@ type secInputProps struct {
 	Submit      func()
 }
 
-func secInput(t style.Theme, p secInputProps) element.Node {
+// secSecretInput renders a masked secret input with a Show/Hide reveal toggle so users can verify pasted secrets.
+var secSecretInput = component.New(func(c *state.Ctx, p secInputProps) element.Node {
+	t := state.Use(c, app.Theme)
+	reveal, setReveal := state.UseState(c, false)
 	var mask rune
-	if p.Secret {
+	if !reveal {
 		mask = '•'
+	}
+	toggleLbl := "Show"
+	if reveal {
+		toggleLbl = "Hide"
+	}
+	return component.Col(component.Props{Key: p.ID, Width: style.Full, Gap: 0, FlexShrink: style.Off},
+		kit.TextOrNil(p.Label, style.Style{FG: t.FGSecondary}),
+		kit.TextOrNil(p.Hint, style.Style{FG: t.FGDisabled, TextWrap: style.WrapWord}),
+		component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
+			component.Input(component.InputProps{
+				TextField: component.TextField{
+					Field: component.Field[string]{
+						Props: component.Props{
+							ID:        p.ID,
+							FlexGrow:  1,
+							FlexBasis: style.Zero,
+							MinWidth:  style.Zero,
+							Material:  style.Panel,
+							Elevation: style.Flat,
+							AutoFocus: p.Focus,
+						},
+						Value: state.Bind(p.Value, p.Set),
+					},
+					Placeholder: p.Placeholder,
+					OnSubmit: func(string) {
+						if p.Submit != nil {
+							p.Submit()
+						}
+					},
+				},
+				Mask: mask,
+			}),
+			kit.SecondaryBtn(p.ID+"-reveal", toggleLbl, style.ToneAuto, func() { setReveal(!reveal) }),
+		),
+	)
+})
+
+func secInput(t style.Theme, p secInputProps) element.Node {
+	if p.Secret {
+		return secSecretInput(p).Key(p.ID)
 	}
 	return component.Col(component.Props{Key: p.ID, Width: style.Full, Gap: 0, FlexShrink: style.Off},
 		kit.TextOrNil(p.Label, style.Style{FG: t.FGSecondary}),
@@ -49,7 +93,6 @@ func secInput(t style.Theme, p secInputProps) element.Node {
 					}
 				},
 			},
-			Mask: mask,
 		}),
 	)
 }

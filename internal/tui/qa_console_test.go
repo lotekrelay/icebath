@@ -237,23 +237,23 @@ func TestQAConsole(t *testing.T) {
 		savePNG(t, h, qaDir, name)
 	}
 
-	clickID(t, h, "hdr-search")
-	h.Type("Live logs")
-	h.Press("enter")
-	wait("live logs", func() bool {
-		return has("logs-comp-select") && has("logs-since") && has("logs-older") && text("Rotated") && text("Real-time server and plugin logs")
+	openPalette := func(query string) {
+		t.Helper()
+		clickID(t, h, "hdr-search")
+		h.Type(query)
+		h.Press("enter")
+		h.Advance(150 * time.Millisecond)
+	}
+
+	// Live logs opens the Activity / Logs inline canvas.
+	openPalette("Live logs")
+	wait("live logs canvas", func() bool {
+		return has("act-tab-logs") && has("log-lvl-all")
 	})
 	shot("console_00_logs.png")
-	click("logs-since")
-	wait("time picker popover", func() bool { return has("logs-since-preset-30m") })
-	shot("console_00b_logs_timepicker.png")
-	click("logs-since-tab-at")
-	wait("time picker calendar", func() bool { return has("logs-since-apply") })
-	shot("console_00c_logs_calendar.png")
-	h.Press("esc")
-	h.Advance(60 * time.Millisecond)
 
-	clickID(t, h, "con-nav-status")
+	openPalette("Diagnostics")
+	click("diag-tabs-status")
 	wait("health", func() bool { return text("Server health") })
 	shot("console_01_status.png")
 	click("status-text")
@@ -262,7 +262,7 @@ func TestQAConsole(t *testing.T) {
 	shot("console_02_status_text.png")
 	click("status-text-dialog-close")
 
-	clickID(t, h, "con-nav-insights")
+	openPalette("Usage")
 	wait("session card", func() bool { return has("ins-sess-details") && has("ins-sess-prompts") })
 	wait("daily usage", func() bool { return text("By day") })
 	shot("console_03_insights.png")
@@ -278,7 +278,7 @@ func TestQAConsole(t *testing.T) {
 	shot("console_06_prompts.png")
 	click("ins-prompts-dialog-close")
 
-	clickID(t, h, "con-nav-storage")
+	openPalette("Storage")
 	reveal("prompts-check")
 	shot("console_07_storage.png")
 	click("prompts-check")
@@ -328,7 +328,8 @@ func TestQAConsole(t *testing.T) {
 		t.Errorf("sessions before prune %d, after %d (%v)", before.GetSessions(), left.GetSessions(), err)
 	}
 
-	clickID(t, h, "con-nav-rollback")
+	// File undo (Checkpoints) opens CheckpointsDialog over any view.
+	openPalette("File undo")
 	wait("checkpoints", func() bool { return text("Diff") && has("cp-prune") })
 	shot("console_11_checkpoints.png")
 	h.Click(h.Find(utility.Query{Text: "Diff"})[0])
@@ -357,12 +358,16 @@ func TestQAConsole(t *testing.T) {
 	shot("console_14_checkpoint_clear.png")
 	click("cp-clear-confirm-confirm")
 	wait("cleared", func() bool { return text("No checkpoints") })
+	h.Press("esc")
+	h.Advance(80 * time.Millisecond)
 
 	scratch := filepath.Join(profile, "profiles", "default", "scratch-report.txt")
 	if err := os.WriteFile(scratch, []byte("scratch data\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	clickID(t, h, "con-nav-cleanup")
+	// Disk cleanup lives on Data / Storage -> Cleanup tab.
+	openPalette("Storage")
+	click("storage-tabs-cleanup")
 	click("cleanup-path")
 	h.Type(scratch)
 	click("cleanup-category")
@@ -387,7 +392,7 @@ func TestQAConsole(t *testing.T) {
 	click("cleanup-delete-confirm-confirm")
 	wait("deleted", func() bool { _, err := os.Stat(scratch); return os.IsNotExist(err) })
 
-	clickID(t, h, "con-nav-monitoring")
+	openPalette("Monitoring")
 	wait("exporters", func() bool { return has("mon-token-prometheus") })
 	shot("console_17_monitoring.png")
 	click("mon-token-prometheus")
@@ -404,7 +409,8 @@ func TestQAConsole(t *testing.T) {
 	wait("events", func() bool { return !text("Loading events...") })
 	shot("console_20_events.png")
 
-	clickID(t, h, "con-nav-trajectory")
+	openPalette("Storage")
+	click("storage-tabs-trajectories")
 	wait("trajectory file", func() bool { return text("Upload") })
 	shot("console_21_trajectories.png")
 	h.Click(h.Find(utility.Query{Text: "Upload"})[0])
@@ -422,7 +428,8 @@ func TestQAConsole(t *testing.T) {
 	shot("console_23_upload_refused.png")
 	click("traj-upload-dialog-close")
 
-	clickID(t, h, "con-nav-debug")
+	openPalette("Diagnostics")
+	click("diag-tabs-debug")
 	click("debug-collect")
 	wait("bundle", func() bool { return has("debug-share") })
 	click("debug-share")
@@ -438,8 +445,10 @@ func TestQAConsole(t *testing.T) {
 		t.Error("the paste server got no delete request")
 	}
 	wait("link removed", func() bool { return !has("debug-link-delete-0") })
-	clickID(t, h, "con-nav-trajectory")
-	clickID(t, h, "con-nav-debug")
+	openPalette("Storage")
+	click("storage-tabs-trajectories")
+	openPalette("Diagnostics")
+	click("diag-tabs-debug")
 	settle()
 	if has("debug-link-delete-0") {
 		t.Error("the deleted link is listed again")
@@ -455,15 +464,19 @@ func TestQAConsole(t *testing.T) {
 	shot("console_26_debug.png")
 
 	h.Resize(style.Size{W: 80, H: 24})
-	for _, sec := range []struct{ palette, name string }{
-		{"Live logs", "logs"}, {"System status", "status"}, {"Insights", "insights"}, {"Storage", "storage"}, {"Checkpoints", "rollback"},
-		{"Disk cleanup", "cleanup"}, {"Monitoring", "monitoring"}, {"Trajectories", "trajectory"}, {"Debug", "debug"},
+	for _, sec := range []struct{ palette, tab, name string }{
+		{"Logs", "", "logs"}, {"Diagnostics", "diag-tabs-status", "status"}, {"Usage", "", "insights"}, {"Storage", "", "storage"}, {"Checkpoints", "", "rollback"},
+		{"Telemetry", "", "monitoring"}, {"Storage", "storage-tabs-trajectories", "trajectory"}, {"Diagnostics", "diag-tabs-debug", "debug"},
 	} {
-		clickID(t, h, "hdr-search")
-		h.Type(sec.palette)
-		h.Press("enter")
+		openPalette(sec.palette)
+		if sec.tab != "" {
+			click(sec.tab)
+		}
 		settle()
 		shot("console_80_" + sec.name + ".png")
+		if sec.name == "logs" || sec.name == "rollback" {
+			continue
+		}
 		for _, id := range map[string][]string{
 			"status": {"status-text"}, "insights": {"ins-sess-details"}, "storage": {"maint-task", "prune-preview", "prompts-check"},
 			"monitoring": {"mon-view-metrics"}, "debug": {"diag-cpu-record", "diag-heap-dump"},

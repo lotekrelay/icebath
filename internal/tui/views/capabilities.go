@@ -18,7 +18,6 @@ import (
 	curatorv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/curator/v1"
 	designv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/design/v1"
 	hooksv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/hooks/v1"
-	petv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/pet/v1"
 	skillsv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/skills/v1"
 	"github.com/lotekrelay/matrix/app"
 	"github.com/lotekrelay/matrix/component"
@@ -55,8 +54,6 @@ type capData struct {
 	Widgets            []*extensionsv1.Widget
 	WidgetEnabled      map[string]bool
 	WidgetHasToggle    map[string]bool
-	Pets               *petv1.ListResponse
-	PetsErr            string
 	ExtDialog          extDialog
 	ExtUpdating        bool
 	ExtUpdates         *extensionsv1.UpdateAllResponse // answer of the last Update all, shown until closed
@@ -82,6 +79,7 @@ type CapabilitiesViewProps struct {
 	NavSeq       uint64
 	RefreshRev   int
 	Embedded     bool
+	InlineFlow   bool
 	OnNavigate   func(nav.Route)
 	OnSignIn     func(engines.SignInRequest)
 	OnOpenWidget func(w *extensionsv1.Widget, arg string)
@@ -89,7 +87,6 @@ type CapabilitiesViewProps struct {
 }
 
 // CapabilitiesView manages Skills, Memory, Extensions, Hooks, Skill curator, Design system, and on-demand Widgets.
-// Companion pets & extension widgets live STRICTLY here on demand — NEVER in top-level chrome.
 var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps) element.Node {
 	t := state.Use(c, app.Theme)
 	shellSnap := state.Use(c, p.Runtime.ShellStore)
@@ -106,17 +103,11 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			return sec
 		case "journey":
 			return "memory"
-		case "pets", "hatch":
-			return "extensions"
 		default:
 			return "skills"
 		}
 	}
 	initSec := resolveSec(p.InitialSec)
-	initPetsTab := "installed"
-	if p.InitialSec == "hatch" {
-		initPetsTab = "hatch"
-	}
 	section, setSection := state.UseState(c, initSec)
 	skillFilter, setSkillFilter := state.UseState(c, "")
 	skillCategory, setSkillCategory := state.UseState(c, "")
@@ -139,14 +130,6 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 	hookDlg, setHookDlg := state.UseState[*hookDialogState](c, nil)
 	skillTab, setSkillTab := state.UseState(c, "installed")
 	skillDlg, setSkillDlg := state.UseState(c, skillDialog{})
-	petsOpen, setPetsOpen := state.UseState(c, p.InitialSec == "pets" || p.InitialSec == "hatch")
-	petsInitTab, setPetsInitTab := state.UseState(c, initPetsTab)
-	petsInitPet, setPetsInitPet := state.UseState(c, func() string {
-		if p.InitialSec == "pets" {
-			return strings.TrimSpace(p.Argument)
-		}
-		return ""
-	}())
 	removeExt, setRemoveExt := state.UseState[*extensionsv1.Extension](c, nil)
 	widgetArgTarget, setWidgetArgTarget := state.UseState[*extensionsv1.Widget](c, nil)
 	designInstallOpen, setDesignInstallOpen := state.UseState(c, false)
@@ -168,6 +151,12 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		}
 		gen := reloadGenRef.Current.Add(1)
 		cwd := p.Runtime.CWD()
+		needSkills := !p.Embedded || section == "skills"
+		needCurator := !p.Embedded || section == "skills" || section == "curator"
+		needDesign := !p.Embedded || section == "skills" || section == "design"
+		needMemory := !p.Embedded || section == "memory"
+		needExt := !p.Embedded || section == "extensions"
+
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 12*time.Second)
 			defer cancel()
@@ -181,11 +170,9 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			var dsErr error
 			var mem *memoryv1.StateResponse
 			var memErr error
-			var pets *petv1.ListResponse
-			var petsErr error
 			var cfgResp *configv1.ListResponse
 
-			if svcs.Skills != nil {
+			if needSkills && svcs.Skills != nil {
 				wg.Add(2)
 				go func() {
 					defer wg.Done()
@@ -196,35 +183,28 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 					skWrites, _ = svcs.Skills.Waiting(bg, &skillsv1.WaitingRequest{Scope: &skillsv1.Scope{Directory: cwd}})
 				}()
 			}
-			if svcs.Curator != nil {
+			if needCurator && svcs.Curator != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
 					cu, cuErr = svcs.Curator.State(bg, &curatorv1.StateRequest{})
 				}()
 			}
-			if svcs.Design != nil {
+			if needDesign && svcs.Design != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
 					ds, dsErr = svcs.Design.Status(bg, &designv1.StatusRequest{})
 				}()
 			}
-			if svcs.Memory != nil {
+			if needMemory && svcs.Memory != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
 					mem, memErr = svcs.Memory.State(bg, &memoryv1.StateRequest{})
 				}()
 			}
-			if svcs.Pet != nil {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					pets, petsErr = svcs.Pet.List(bg, &petv1.ListRequest{})
-				}()
-			}
-			if svcs.Config != nil {
+			if needExt && svcs.Config != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -258,24 +238,37 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			}
 			updateData(func(d *capData) {
 				d.Loaded = true
-				d.Skills = sk
-				d.SkillsErr = errMsg(skErr)
-				d.SkillWrites = skWrites
-				d.Curator = cu
-				d.CuratorErr = errMsg(cuErr)
-				d.Design = ds
-				d.DesignErr = errMsg(dsErr)
-				d.Memory = mem
-				d.MemoryErr = errMsg(memErr)
-				d.Pets = pets
-				d.PetsErr = errMsg(petsErr)
-				if cfgResp != nil {
-					d.WidgetEnabled = wigEnabled
-					d.WidgetHasToggle = wigHasToggle
+				if needSkills {
+					d.Skills = sk
+					d.SkillsErr = errMsg(skErr)
+					d.SkillWrites = skWrites
+				}
+				if needCurator {
+					d.Curator = cu
+					d.CuratorErr = errMsg(cuErr)
+				}
+				if needDesign {
+					d.Design = ds
+					d.DesignErr = errMsg(dsErr)
+				}
+				if needMemory {
+					d.Memory = mem
+					d.MemoryErr = errMsg(memErr)
+				}
+				if needExt {
+					if cfgResp != nil {
+						d.WidgetEnabled = wigEnabled
+						d.WidgetHasToggle = wigHasToggle
+					}
 				}
 			})
 		}()
 	}
+
+	state.UseEffect(c, func() state.Cleanup {
+		reload()
+		return nil
+	}, state.On(section))
 
 	// Live streams for Hooks, Extensions, and Widgets + cleanup of any active Curator run stream.
 	state.UseEffect(c, func() state.Cleanup {
@@ -290,7 +283,6 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			setMemDlg(nil)
 			setHookDlg(nil)
 			setSkillDlg(skillDialog{})
-			setPetsOpen(false)
 			setCurManage("")
 			setCurCompare(nil)
 			setCurChangesFor("")
@@ -341,14 +333,6 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			setMemTab("journey")
 		case "memory":
 			setMemTab("stores")
-		case "pets":
-			setPetsInitTab("installed")
-			setPetsInitPet(arg)
-			setPetsOpen(true)
-		case "hatch":
-			setPetsInitTab("hatch")
-			setPetsInitPet("")
-			setPetsOpen(true)
 		}
 		if arg != "" {
 			switch sec {
@@ -369,9 +353,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 					setSkillDlg(skillDialog{Kind: skillDialogShow, Name: arg})
 				}
 			case "extensions":
-				if p.InitialSec != "pets" && p.InitialSec != "hatch" {
-					updateData(func(d *capData) { d.ExtDialog = extDialog{Kind: "details", Name: arg} })
-				}
+				updateData(func(d *capData) { d.ExtDialog = extDialog{Kind: "details", Name: arg} })
 			case "hooks":
 				lower := strings.ToLower(arg)
 				if lower == "shell" || lower == "folders" || lower == "webhooks" {
@@ -452,7 +434,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		}
 		if p.OnNavigate != nil {
 			memHeadActs = append(memHeadActs, kit.SecondaryBtn("mem-settings", "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "memory", Target: "memory"})
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsData, "memory", "memory", ""))
 			}))
 		}
 		memHeadActs = append(memHeadActs, kit.SecondaryBtn("mem-refresh", "Refresh", style.ToneAuto, reload))
@@ -491,7 +473,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 				}
 				if p.OnNavigate != nil {
 					memActs = append(memActs, kit.PlainBtn("mem-tool-cfg", "Settings", t.Primary, true, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "memory", Target: "memory"})
+						p.OnNavigate(nav.SettingsRoute(nav.SettingsData, "memory", "memory", ""))
 					}))
 				}
 				barChildren := append([]element.Node{
@@ -586,7 +568,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 				var right []element.Node
 				if !target.GetEnabled() && p.OnNavigate != nil {
 					right = append(right, kit.PlainBtn("mem-enable-"+tname, "Settings", t.Warning, true, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "memory", Target: "memory"})
+						p.OnNavigate(nav.SettingsRoute(nav.SettingsData, "memory", "memory", ""))
 					}))
 				}
 				if len(entries) > 0 {
@@ -691,7 +673,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		}
 		if p.OnNavigate != nil {
 			hookHeadActs = append(hookHeadActs, kit.SecondaryBtn("hooks-settings", "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "hooks", Target: "hooks"})
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "hooks", "hooks", ""))
 			}))
 		}
 		hookMeta := kit.Plural(len(hks), "hook", "hooks")
@@ -918,7 +900,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		if wide {
 			if p.OnNavigate != nil {
 				extHeadActs = append(extHeadActs, kit.SecondaryBtn("ext-settings", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "extensions", Target: "extensions"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "plugins", "extensions", ""))
 				}))
 			}
 			extHeadActs = append(extHeadActs, kit.SecondaryBtn("ext-refresh", "Refresh", style.ToneAuto, reload))
@@ -962,7 +944,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 					if wide && ext.GetSettings() != "" && p.OnNavigate != nil {
 						sec := ext.GetSettings()
 						right = append(right, kit.SecondaryBtn("ext-set-"+ename, "Configure", style.ToneAuto, func() {
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: sec, Target: sec})
+							p.OnNavigate(nav.ResolveConfigRoute(sec, sec))
 						}))
 					}
 					if svcs != nil && svcs.Extensions != nil {
@@ -1076,7 +1058,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 							secKey = "widgets." + wKey
 						}
 						right = append(right, kit.SecondaryBtn("wig-cfg-"+wigID, "Settings", style.ToneAuto, func() {
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secKey, Target: secKey})
+							p.OnNavigate(nav.ResolveConfigRoute(secKey, secKey))
 						}))
 					}
 					if !isEnabled && p.Runtime.Client() != nil {
@@ -1113,20 +1095,6 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 					rows = append(rows, card)
 				}
 			}
-
-			if data.PetsErr != "" {
-				rows = append(rows, kit.TintPanel(t, style.Danger, 2, 0,
-					component.Text(data.PetsErr, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
-				))
-			}
-			rows = append(rows, PetsPanel(PetsPanelProps{
-				Runtime:    p.Runtime,
-				Pets:       data.Pets,
-				OnOpen:     func(tab string) { setPetsInitTab(tab); setPetsInitPet(""); setPetsOpen(true) },
-				OnNavigate: p.OnNavigate,
-				OnChanged:  reload,
-				OnNotice:   p.OnNotice,
-			}))
 		}
 
 	case "curator":
@@ -1437,7 +1405,7 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		var desHeadActs []element.Node
 		if p.OnNavigate != nil {
 			desHeadActs = append(desHeadActs, kit.SecondaryBtn("des-settings", "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "skills.design", Target: "skills.design"})
+				p.OnNavigate(nav.ResolveConfigRoute("skills.design", "skills"))
 			}))
 		}
 		desHeadActs = append(desHeadActs, kit.SecondaryBtn("des-refresh", "Refresh", style.ToneAuto, reload))
@@ -1630,12 +1598,39 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		}
 		skillHeadActs = append(skillHeadActs, renderSkillsHeadActions(skillProps, skillTab)...)
 		rows = append(rows, kit.SectionHead(t, "Skills", "", skillHeadActs...))
-		rows = append(rows, kit.SegmentedBar("skills-tab", []kit.SegmentOption{
+		skillTabBar := kit.SegmentedBar("skills-tab", []kit.SegmentOption{
 			{Label: "Installed", Value: "installed"},
 			{Label: "Hub", Value: "hub"},
 			{Label: "Bundles", Value: "bundles"},
 			{Label: "Sources", Value: "sources"},
-		}, skillTab, setSkillTab))
+		}, skillTab, setSkillTab)
+		if p.Embedded {
+			openSub := func(sec string) func() {
+				return func() {
+					if p.OnNavigate != nil {
+						p.OnNavigate(nav.ResolveOpenView(sec, ""))
+					} else {
+						setSection(sec)
+					}
+				}
+			}
+			rows = append(rows, component.Row(component.Props{
+				Width:          style.Full,
+				JustifyContent: style.SpaceBetween,
+				AlignItems:     style.Center,
+				FlexWrap:       style.On,
+				Gap:            1,
+				FlexShrink:     style.Off,
+			},
+				skillTabBar,
+				component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
+					kit.SecondaryBtn("skills-open-curator", "Skill maintenance", style.ToneAuto, openSub("curator")),
+					kit.SecondaryBtn("skills-open-design", "Design packs", style.ToneAuto, openSub("design")),
+				),
+			))
+		} else {
+			rows = append(rows, skillTabBar)
+		}
 		if skillTab != "installed" {
 			rows = append(rows, renderSkillsTab(skillProps, skillTab))
 			break
@@ -1831,7 +1826,9 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		{ID: "cap-design", Label: "Design system", Value: "design"},
 	}
 	var wb element.Node
-	if p.Embedded {
+	if p.InlineFlow {
+		wb = kit.InlineBody("cap-inline-"+section, rows...)
+	} else if p.Embedded {
 		wb = kit.KeyedScrollBody("cap-body-"+section, false, rows...)
 	} else {
 		wb = kit.SidebarWorkbench(t, "cap-split", p.Viewport, "Capabilities", items, section, setSection, nil, kit.KeyedScrollBody("cap-body-"+section, false, rows...))
@@ -1953,18 +1950,6 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			},
 		})
 	}
-	var petsOverlay element.Node
-	if petsOpen {
-		petsOverlay = petsDialog(petsDialogProps{
-			Runtime:    p.Runtime,
-			InitialTab: petsInitTab,
-			InitialPet: petsInitPet,
-			OnNavigate: p.OnNavigate,
-			OnClose:    func() { setPetsOpen(false) },
-			OnChanged:  reload,
-			OnNotice:   p.OnNotice,
-		})
-	}
 	var curManageOverlay element.Node
 	if curManage != "" && data.Curator != nil {
 		curManageOverlay = curatorManageDialog(curatorManageDialogProps{
@@ -2030,7 +2015,11 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 			},
 		})
 	}
-	return component.Col(component.Props{Width: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinHeight: style.Zero},
+	rootProps := component.Props{Width: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinHeight: style.Zero}
+	if p.InlineFlow {
+		rootProps = component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}
+	}
+	return component.Col(rootProps,
 		wb,
 		skillOverlay,
 		memOverlay,
@@ -2039,7 +2028,6 @@ var CapabilitiesView = component.New(func(c *state.Ctx, p CapabilitiesViewProps)
 		extDialogOverlay,
 		extRemoveOverlay,
 		widgetArgOverlay,
-		petsOverlay,
 		curManageOverlay,
 		curDiffOverlay,
 		designInstallOverlay,

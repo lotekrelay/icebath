@@ -359,9 +359,9 @@ var autoHookFormDialog = component.New(func(c *state.Ctx, p autoHookFormDialogPr
 
 	formTabs := kit.SegmentedBar("hook-form-tab", []kit.SegmentOption{
 		{Label: "Core", Value: "core"},
-		{Label: "Delivery & Agent", Value: "agent"},
+		{Label: "Delivery", Value: "agent"},
 		{Label: "Filters", Value: "filters"},
-		{Label: "Auth & Subscriptions", Value: "auth"},
+		{Label: "Auth", Value: "auth"},
 	}, tab, setTab)
 
 	var body []element.Node

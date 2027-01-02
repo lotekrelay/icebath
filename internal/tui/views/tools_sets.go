@@ -351,7 +351,9 @@ var toolGroupDialog = component.New(func(c *state.Ctx, p toolGroupDialogProps) e
 				sec, res := lk.GetConfigSection(), lk.GetResourceId()
 				refBtns = append(refBtns, kit.SecondaryBtn("tool-grp-link", lbl, style.ToneAuto, func() {
 					p.OnClose()
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: sec, Target: sec, Argument: res})
+					r := nav.ResolveConfigRoute(sec, sec)
+					r.Argument = res
+					p.OnNavigate(r)
 				}))
 			} else if lk.GetSlashCommand() != "" {
 				cmd, res := lk.GetSlashCommand(), lk.GetResourceId()
@@ -369,7 +371,7 @@ var toolGroupDialog = component.New(func(c *state.Ctx, p toolGroupDialogProps) e
 			}
 			refBtns = append(refBtns, kit.SecondaryBtn(fmt.Sprintf("tool-grp-ref-%d", i), lbl, style.ToneAuto, func() {
 				p.OnClose()
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: r.GetKey(), Target: r.GetKey()})
+				p.OnNavigate(nav.ResolveConfigRoute(r.GetKey(), r.GetKey()))
 			}))
 		}
 	}

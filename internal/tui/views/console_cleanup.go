@@ -208,7 +208,7 @@ var trackedPathsPanel = component.New(func(c *state.Ctx, p trackedPathsPanelProp
 			if sid := strings.TrimSpace(it.GetSession()); sid != "" && p.OnNavigate != nil {
 				acts = append(acts, kit.SecondaryBtn(fmt.Sprintf("cleanup-sess-%d", end), "Open conversation", style.ToneAuto, func() {
 					p.Runtime.OpenSession(sid)
-					p.OnNavigate(nav.Route{View: nav.ViewChat})
+					p.OnNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 				}))
 			}
 			acts = append(acts, kit.SecondaryBtn(fmt.Sprintf("cleanup-forget-%d", end), "Untrack", style.ToneAuto, func() {

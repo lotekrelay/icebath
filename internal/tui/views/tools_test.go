@@ -151,7 +151,7 @@ func TestToolsViewSearchCardRendersAndNavigates(t *testing.T) {
 	h.Click(btns[0])
 	h.Advance(30 * time.Millisecond)
 
-	want := nav.Route{View: nav.ViewSettings, Section: "tools.tool_search", Target: "tools.tool_search"}
+	want := nav.SettingsRoute(nav.SettingsExtensions, "tools", "tools.tool_search", "")
 	if navigated != want {
 		t.Fatalf("Configure navigated to %+v, want %+v", navigated, want)
 	}

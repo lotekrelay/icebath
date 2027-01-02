@@ -76,6 +76,7 @@ type RoomsViewProps struct {
 	Target     string
 	NavSeq     uint64
 	Embedded   bool
+	InlineFlow bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -92,7 +93,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 
 	initSec := "rooms"
 	switch p.InitialSec {
-	case "chatapps", "pairing", "bots":
+	case "chatapps", "pairing", "bots", "chatapps_all":
 		initSec = p.InitialSec
 	}
 	section, setSection := state.UseState(c, initSec)
@@ -149,6 +150,9 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 	botMsgText, setBotMsgText := state.UseState(c, "")
 	confirmRemoveBot, setConfirmRemoveBot := state.UseState[*botsv1.Bot](c, nil)
 	botOpen, setBotOpen := state.UseState(c, "")
+	pairingSecRef := state.UseRef[*element.Host](c, nil)
+	botsSecRef := state.UseRef[*element.Host](c, nil)
+	scrolledNavRef := state.UseRef(c, ^uint64(0))
 
 	updateData := func(fn func(*roomsData)) {
 		muRef.Current.Lock()
@@ -509,8 +513,10 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 	}
 
 	var rightPane element.Node
-	switch section {
-	case "chatapps":
+	var mergedRows []element.Node
+	renderScrollSec := func(sec string) {
+		switch sec {
+		case "chatapps":
 		meta := ""
 		if data.Gateway != nil && (data.Gateway.GetConnected() > 0 || data.Gateway.GetEnabled() > 0) {
 			meta = fmt.Sprintf("%d connected · %d enabled", data.Gateway.GetConnected(), data.Gateway.GetEnabled())
@@ -549,7 +555,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 				var emptyAct element.Node
 				if p.OnNavigate != nil {
 					emptyAct = kit.PrimaryBtn("chatapps-empty-cfg", "Open settings", style.Primary, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "gateway", Target: "gateway"})
+						p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "channels", "gateway", ""))
 					})
 				}
 				rows = append(rows, kit.EmptyState(t, "No chat apps configured", "Connect Telegram, Slack, Discord, or Matrix from Settings", emptyAct))
@@ -672,7 +678,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 				}
 				if secKey := a.GetSection(); secKey != "" && p.OnNavigate != nil {
 					right = append(right, kit.SecondaryBtn("gw-cfg-"+a.GetName(), "Configure", style.ToneAuto, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secKey, Target: secKey})
+						p.OnNavigate(nav.ResolveConfigRoute(secKey, secKey))
 					}))
 				}
 				if svcs != nil && svcs.Gateway != nil && (canTurnOn || canTurnOff) {
@@ -701,7 +707,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 		}
 		rows = append(rows, connectorPanel(p))
 		rows = append(rows, renderChatAppCatalog(t, data.Setup, data.InstallBusy, setChatAppOpen))
-		rightPane = kit.KeyedScrollBody("rooms-sec-chatapps", false, rows...)
+		mergedRows = append(mergedRows, rows...)
 
 	case "pairing":
 		var pending []*accessv1.Pairing
@@ -719,11 +725,18 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 		if len(accessApps) > 0 {
 			defaultPlat = accessApps[0].GetName()
 		}
-		headActs := []element.Node{
-			kit.PrimaryBtn("pair-by-code", "Approve code", style.Primary, func() {
+		approveCodeBtn := kit.PrimaryBtn("pair-by-code", "Approve code", style.Primary, func() {
+			setPairCodeVal("")
+			setPairCodeOpen(true)
+		})
+		if section == "chatapps_all" {
+			approveCodeBtn = kit.SecondaryBtn("pair-by-code", "Approve code", style.ToneAuto, func() {
 				setPairCodeVal("")
 				setPairCodeOpen(true)
-			}),
+			})
+		}
+		headActs := []element.Node{
+			approveCodeBtn,
 			kit.SecondaryBtn("pair-add-user", "+ Add user", style.ToneAuto, func() {
 				setPairAddPlat(defaultPlat)
 				setPairAddUser("")
@@ -745,7 +758,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 		}
 		if p.OnNavigate != nil {
 			headActs = append(headActs, kit.SecondaryBtn("pair-settings", "Access settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "gateway.access", Target: "gateway.access"})
+				p.OnNavigate(nav.ResolveConfigRoute("gateway.access", "gateway"))
 			}))
 		}
 		headActs = append(headActs, kit.SecondaryBtn("pair-refresh", "Refresh", style.ToneAuto, reloadMeta))
@@ -754,7 +767,9 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 			pairSub += " · codes expire after " + kit.FormatDurationShort(time.Duration(life)*time.Second)
 		}
 		rows := []element.Node{
-			kit.SectionHead(t, "Access control", pairSub, headActs...),
+			component.Box(component.Props{Width: style.Full, Ref: pairingSecRef},
+				kit.SectionHead(t, "Access control", pairSub, headActs...),
+			),
 		}
 		if data.AccessErr != "" {
 			rows = append(rows, kit.TintPanel(t, style.Danger, 2, 1,
@@ -960,7 +975,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 				}
 			}
 		}
-		rightPane = kit.KeyedScrollBody("rooms-sec-pairing", false, rows...)
+		mergedRows = append(mergedRows, rows...)
 
 	case "bots":
 		meta := ""
@@ -969,7 +984,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 		}
 		var headActs []element.Node
 		if svcs != nil && svcs.Bots != nil {
-			headActs = append(headActs, kit.PrimaryBtn("bot-add-open", "+ Register bot", style.Primary, func() {
+			openBotAdd := func() {
 				defProf := ""
 				if len(data.BotOthers) > 0 {
 					defProf = data.BotOthers[0]
@@ -977,15 +992,22 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 				setBotAddProfile(defProf)
 				setBotAddTitle("")
 				setBotAddOpen(true)
-			}))
+			}
+			if section == "chatapps_all" {
+				headActs = append(headActs, kit.SecondaryBtn("bot-add-open", "+ Register bot", style.ToneAuto, openBotAdd))
+			} else {
+				headActs = append(headActs, kit.PrimaryBtn("bot-add-open", "+ Register bot", style.Primary, openBotAdd))
+			}
 		}
 		if p.OnNavigate != nil {
 			headActs = append(headActs, kit.SecondaryBtn("bot-profiles-link", "Profiles", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "profiles", Target: "profiles"})
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsSecurity, "profiles", "profiles", ""))
 			}))
 		}
 		rows := []element.Node{
-			kit.SectionHead(t, "Bots", meta, headActs...),
+			component.Box(component.Props{Width: style.Full, Ref: botsSecRef},
+				kit.SectionHead(t, "Bots", meta, headActs...),
+			),
 		}
 		if len(data.BotUnreached) > 0 {
 			var unRows []element.Node
@@ -1002,7 +1024,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 			var emptyAct element.Node
 			if p.OnNavigate != nil {
 				emptyAct = kit.SecondaryBtn("bot-empty-profiles", "Open profiles", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "profiles", Target: "profiles"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsSecurity, "profiles", "profiles", ""))
 				})
 			}
 			rows = append(rows, kit.EmptyState(t, "No bots registered", "Profiles and teammates appear here when added to the bot roster.", emptyAct))
@@ -1125,8 +1147,25 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 				rows = append(rows, card)
 			}
 		}
-		rightPane = kit.KeyedScrollBody("rooms-sec-bots", false, rows...)
+		mergedRows = append(mergedRows, rows...)
+		}
+	}
 
+	wrapRoomBody := func(key string, children ...element.Node) element.Node {
+		if p.InlineFlow {
+			return kit.InlineBody(key, children...)
+		}
+		return kit.KeyedScrollBody(key, false, children...)
+	}
+	switch section {
+	case "chatapps_all":
+		renderScrollSec("chatapps")
+		renderScrollSec("pairing")
+		renderScrollSec("bots")
+		rightPane = wrapRoomBody("rooms-sec-chatapps-all", mergedRows...)
+	case "chatapps", "pairing", "bots":
+		renderScrollSec(section)
+		rightPane = wrapRoomBody("rooms-sec-"+section, mergedRows...)
 	default:
 		if !data.RoomsLoaded {
 			var loadRows []element.Node
@@ -1254,7 +1293,7 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 			bodyChildren = append(bodyChildren, kit.SectionHead(t, roomName, strings.Join(metaParts, " · "), roomActs...))
 
 			// Compact / embedded room selector when left rail doesn't host room items
-			if (p.Embedded || p.Viewport.W < kit.WideFrom) && (len(data.Rooms) > 1 || disbandedBtn != nil) {
+			if (p.Embedded || p.Viewport.W < kit.WideFrom) && (len(data.Rooms) > 0 || disbandedBtn != nil) {
 				var opts []component.Choice[string]
 				for _, rm := range data.Rooms {
 					lbl := rm.GetName()
@@ -2561,13 +2600,38 @@ var RoomsView = component.New(func(c *state.Ctx, p RoomsViewProps) element.Node 
 		}))
 	}
 
+	state.UseLayoutEffect(c, func() state.Cleanup {
+		if section != "chatapps_all" || !data.ChatAppsLoaded || !data.AccessLoaded || !data.BotsLoaded {
+			return nil
+		}
+		if scrolledNavRef.Current == p.NavSeq {
+			return nil
+		}
+		switch strings.ToLower(strings.TrimSpace(p.Target)) {
+		case "bots":
+			if botsSecRef.Current != nil {
+				scrolledNavRef.Current = p.NavSeq
+				botsSecRef.Current.ScrollIntoView(style.Start)
+			}
+		case "pairing":
+			if pairingSecRef.Current != nil {
+				scrolledNavRef.Current = p.NavSeq
+				pairingSecRef.Current.ScrollIntoView(style.Start)
+			}
+		}
+		return nil
+	}, state.On(section, p.Target, p.NavSeq, data.ChatAppsLoaded, data.AccessLoaded, data.BotsLoaded))
+
 	var content element.Node
-	if p.Embedded {
+	if p.Embedded || p.InlineFlow {
 		content = rightPane
 	} else {
 		content = kit.SidebarWorkbench(t, "rooms-split", p.Viewport, "Rooms", items, section, setSection, extraLeft, rightPane)
 	}
 	children := append([]element.Node{content}, overlays...)
+	if p.InlineFlow {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, children...)
+	}
 	return component.Col(component.Props{
 		Width:     style.Full,
 		Height:    style.Full,

@@ -28,14 +28,16 @@ type backupsSnapshot struct {
 	Loaded    bool
 	Busy      bool
 	Creating  string
+	Archives  *backupv1.ArchivesResponse
 	Snapshots *backupv1.SnapshotsResponse
 	Contents  *backupv1.ContentsResponse
 }
 
-// BackupsPanelProps configures the archive and snapshot lists in Settings.
+// BackupsPanelProps configures the archive and snapshot lists in Settings or Storage.
 type BackupsPanelProps struct {
 	Runtime   *rt.Runtime
 	Backups   *backupv1.ArchivesResponse
+	Compact   bool
 	OnArchive func(action ArchiveAction, target string)
 	OnReload  func()
 	OnNotice  func(string)
@@ -62,6 +64,17 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 	task, setTask := state.UseState(c, BackupTaskDialogProps{})
 	confirm, setConfirm := state.UseState(c, kit.ConfirmDialogProps{})
 	showContents, setShowContents := state.UseState(c, false)
+	archiveAct, setArchiveAct := state.UseState(c, ArchiveAction(""))
+	archiveTgt, setArchiveTgt := state.UseState(c, "")
+
+	openArchive := func(action ArchiveAction, target string) {
+		if p.OnArchive != nil {
+			p.OnArchive(action, target)
+			return
+		}
+		setArchiveAct(action)
+		setArchiveTgt(target)
+	}
 
 	// Create backup options modal state
 	createOpen, setCreateOpen := state.UseState(c, false)
@@ -105,11 +118,30 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 			defer cancel()
-			resp, err := svcs.Backup.Snapshots(bg, &backupv1.SnapshotsRequest{})
+			var wg sync.WaitGroup
+			var resp *backupv1.SnapshotsResponse
+			var arch *backupv1.ArchivesResponse
+			var err error
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				resp, err = svcs.Backup.Snapshots(bg, &backupv1.SnapshotsRequest{})
+			}()
+			if p.Backups == nil {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					arch, _ = svcs.Backup.Archives(bg, &backupv1.ArchivesRequest{})
+				}()
+			}
+			wg.Wait()
 			update(func(s *backupsSnapshot) {
 				s.Loaded = true
 				if err == nil {
 					s.Snapshots = resp
+				}
+				if arch != nil {
+					s.Archives = arch
 				}
 			})
 			if err != nil {
@@ -137,7 +169,9 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 				return
 			}
 			notice(msg)
-			p.OnReload()
+			if p.OnReload != nil {
+				p.OnReload()
+			}
 			loadSnapshots()
 		}()
 	}
@@ -194,6 +228,11 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 		setRestorePrompt(setBackupRestorePrompt{Open: true, Name: name, Path: path, Snapshot: snapshot})
 	}
 
+	archives := p.Backups
+	if archives == nil {
+		archives = snap.Archives
+	}
+
 	var headActs []element.Node
 	if snap.Busy {
 		headActs = append(headActs, component.Spinner(component.SpinnerProps{Props: component.Props{FG: t.Primary, FlexShrink: style.Off}}))
@@ -202,7 +241,7 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 		kit.SplitButton(kit.SplitButtonProps{
 			ID:        "backup-create",
 			Label:     "Create backup",
-			Primary:   true,
+			Primary:   !p.Compact,
 			Tone:      style.Primary,
 			OnDefault: func() { runCreate(&backupv1.CreateRequest{}) },
 			Options: []kit.SplitOption{
@@ -215,25 +254,26 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 				}},
 			},
 		}),
-		kit.SecondaryBtn("backup-upload", "Upload backup", style.ToneAuto, func() { p.OnArchive(ArchiveUploadBackup, "") }),
 	)
-	nodes := []element.Node{
-		kit.SectionHead(t, "Backups", "Encrypted snapshots and portable archives", headActs...),
+	headActs = append(headActs, kit.SecondaryBtn("backup-upload", "Upload backup", style.ToneAuto, func() { openArchive(ArchiveUploadBackup, "") }))
+	var nodes []element.Node
+	if !p.Compact {
+		nodes = append(nodes, kit.SectionHead(t, "Backups", "Encrypted snapshots and portable archives", headActs...))
 	}
 	if snap.Creating != "" {
 		nodes = append(nodes, kit.LoadingRow(t, snap.Creating))
 	}
 
-	if p.Backups != nil {
+	if archives != nil {
 		var statusRows []element.Node
-		if sched := strings.TrimSpace(p.Backups.GetSchedule()); sched != "" {
+		if sched := strings.TrimSpace(archives.GetSchedule()); sched != "" {
 			schedVal := strings.ToUpper(sched[:1]) + sched[1:]
-			if p.Backups.GetNext() != nil && sched != "off" {
-				schedVal += " · next " + p.Backups.GetNext().AsTime().Local().Format("Jan 2 15:04")
+			if archives.GetNext() != nil && sched != "off" {
+				schedVal += " · next " + archives.GetNext().AsTime().Local().Format("Jan 2 15:04")
 			}
 			statusRows = append(statusRows, settingsFactRow(t, "Schedule", schedVal))
 		}
-		if last := p.Backups.GetLast(); last != nil && last.GetAt() != nil {
+		if last := archives.GetLast(); last != nil && last.GetAt() != nil {
 			lastTxt := cmp.Or(last.GetWhat(), "backup") + " · " + last.GetAt().AsTime().Local().Format("Jan 2 15:04")
 			if last.GetFailure() != "" {
 				lastTxt += " · failed: " + last.GetFailure()
@@ -242,24 +282,40 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 			}
 			statusRows = append(statusRows, settingsFactRow(t, "Last run", lastTxt))
 		}
-		if folder := p.Backups.GetFolder(); folder != "" {
+		if folder := archives.GetFolder(); folder != "" {
 			statusRows = append(statusRows, settingsFactRow(t, "Folder", folder))
 		}
-		if key := p.Backups.GetKey(); key != "" {
+		if key := archives.GetKey(); key != "" {
 			statusRows = append(statusRows, settingsFactRow(t, "Signing key", key))
 		}
 		if len(statusRows) > 0 {
-			nodes = append(nodes, kit.GroupCard(t, "Backup status", "", nil,
+			var statusRight element.Node
+			if p.Compact {
+				statusRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, headActs...)
+			}
+			nodes = append(nodes, kit.GroupCard(t, "Backups", "", statusRight,
 				component.Col(component.Props{Width: style.Full, Gap: 0, FlexShrink: style.Off}, statusRows...),
 			))
 		}
 	}
 
-	if len(p.Backups.GetArchives()) == 0 {
-		nodes = append(nodes, kit.EmptyState(t, "No backup archives yet", "Create a backup or upload an existing archive.", nil))
+	if !snap.Loaded && archives == nil {
+		nodes = append(nodes, kit.LoadingRow(t, "Loading backups..."))
+	} else if len(archives.GetArchives()) == 0 {
+		var emptyRight element.Node
+		if p.Compact && archives == nil {
+			emptyRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, headActs...)
+		}
+		if p.Compact {
+			nodes = append(nodes, kit.GroupCard(t, "Backup archives", "None yet", emptyRight,
+				component.Text("Create a backup archive or take a quick snapshot below.", style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+			))
+		} else {
+			nodes = append(nodes, kit.EmptyState(t, "No backup archives yet", "Create a backup or upload an existing archive.", nil))
+		}
 	} else {
 		var rows []element.Node
-		for _, a := range p.Backups.GetArchives() {
+		for _, a := range archives.GetArchives() {
 			arch := a
 			corrupt := arch.GetProblem() != ""
 			var metaParts []string
@@ -314,19 +370,19 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 					})
 				})
 			}})
-			rows = append(rows, kit.ListRow(t, arch.GetName(), strings.Join(metaParts, " · "), strings.Join(descParts, " · "),
-				setActionBtn("backup-dl-"+arch.GetName(), "Download", false, style.ToneAuto, corrupt, func() {
-					p.OnArchive(ArchiveSaveBackup, arch.GetName())
-				}),
-				kit.SplitButton(kit.SplitButtonProps{
-					ID:    "backup-verify-" + arch.GetName(),
-					Label: "Verify",
-					OnDefault: func() {
-						setTask(BackupTaskDialogProps{Task: BackupVerify, Name: arch.GetName(), Path: arch.GetPath()})
-					},
-					Options: splitOpts,
-				}),
-			))
+			var rowActs []element.Node
+			rowActs = append(rowActs, setActionBtn("backup-dl-"+arch.GetName(), "Download", false, style.ToneAuto, corrupt, func() {
+				openArchive(ArchiveSaveBackup, arch.GetName())
+			}))
+			rowActs = append(rowActs, kit.SplitButton(kit.SplitButtonProps{
+				ID:    "backup-verify-" + arch.GetName(),
+				Label: "Verify",
+				OnDefault: func() {
+					setTask(BackupTaskDialogProps{Task: BackupVerify, Name: arch.GetName(), Path: arch.GetPath()})
+				},
+				Options: splitOpts,
+			}))
+			rows = append(rows, kit.ListRow(t, arch.GetName(), strings.Join(metaParts, " · "), strings.Join(descParts, " · "), rowActs...))
 		}
 		pruneBtn := kit.SecondaryBtn("backup-prune", "Prune", style.ToneAuto, func() {
 			setPruneKeep("")
@@ -702,7 +758,9 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 			setTask(BackupTaskDialogProps{Task: BackupRestore, Name: "Undo (" + undoSnapshot + ")", Snapshot: undoSnapshot})
 		}
 		task.OnDone = func() {
-			p.OnReload()
+			if p.OnReload != nil {
+				p.OnReload()
+			}
 			loadSnapshots()
 		}
 		// Keyed so a list change above it never restarts the task.
@@ -710,6 +768,23 @@ var BackupsPanel = component.New(func(c *state.Ctx, p BackupsPanelProps) element
 	}
 	if confirm.ID != "" {
 		nodes = append(nodes, kit.ConfirmDialog(t, confirm))
+	}
+	if archiveAct != "" {
+		nodes = append(nodes, ArchiveDialog(ArchiveDialogProps{
+			Runtime: p.Runtime,
+			Action:  archiveAct,
+			Target:  archiveTgt,
+			OnClose: func() { setArchiveAct(""); setArchiveTgt("") },
+			OnDone: func(msg string) {
+				setArchiveAct("")
+				setArchiveTgt("")
+				notice(msg)
+				if p.OnReload != nil {
+					p.OnReload()
+				}
+				loadSnapshots()
+			},
+		}).Key("backup-archive-dlg"))
 	}
 	return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, nodes...)
 })

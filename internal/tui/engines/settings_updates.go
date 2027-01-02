@@ -74,6 +74,7 @@ func setUpdateChoiceProto(ch updateChoice, yes bool) *updatev1.Options {
 type UpdatesPanelProps struct {
 	Runtime  *rt.Runtime
 	Offer    *updatev1.Offer
+	Compact  bool
 	OnNotice func(string)
 }
 
@@ -373,9 +374,12 @@ var UpdatesPanel = component.New(func(c *state.Ctx, p UpdatesPanelProps) element
 	}
 
 	// Every block keeps its slot, nil when hidden, so focus and scroll stay put as blocks come and go.
-	head := kit.SectionHead(t, "Updates", "Server releases and binary upgrades",
-		kit.SecondaryBtn("upd-check", "Check now", style.ToneAuto, check),
-	)
+	var head element.Node
+	if !p.Compact {
+		head = kit.SectionHead(t, "Updates", "Server releases and binary upgrades",
+			kit.SecondaryBtn("upd-check", "Check now", style.ToneAuto, check),
+		)
+	}
 	var errRow, busyRow, saidBar, unfinishedBar, serverCard, historyCard, historyMore, dialog element.Node
 	if data.Err != "" {
 		errRow = kit.TintPanel(t, style.Danger, 2, 0,
@@ -535,7 +539,13 @@ var UpdatesPanel = component.New(func(c *state.Ctx, p UpdatesPanelProps) element
 			cardRows = append(cardRows, kit.StatusRow(t.Warning, t.Warning, prob))
 		}
 	}
-	offerCard := kit.GroupCard(t, "", "", nil, cardRows...)
+	offerTitle := ""
+	var offerAct element.Node
+	if p.Compact {
+		offerTitle = "Updates"
+		offerAct = kit.SecondaryBtn("upd-check", "Check now", style.ToneAuto, check)
+	}
+	offerCard := kit.GroupCard(t, offerTitle, "", offerAct, cardRows...)
 
 	// Running servers
 	stale := st.GetStale()

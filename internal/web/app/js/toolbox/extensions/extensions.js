@@ -1,4 +1,4 @@
-// The page Extensions: what is installed, the catalog, the widgets, packs, what projects bring, what runs while nothing happens, what extensions send, and pets.
+// The page Extensions: what is installed, the catalog, the widgets, packs, what projects bring, what runs while nothing happens, and what extensions send.
 
 import { h } from '../../core/dom.js'
 import { address } from '../../core/router.js'
@@ -16,7 +16,6 @@ import { events } from './events.js'
 import { idleTasks } from './idle.js'
 import { installed } from './installed.js'
 import { packs } from './packs.js'
-import { petsPart } from './pets/pets.js'
 import { projects } from './projects.js'
 import { reviewExtension } from './review.js'
 import { known, wants } from './shared.js'
@@ -36,7 +35,6 @@ export function extensionsPage(visit) {
       { value: 'installed', title: 'Installed', count: () => { const n = all.value?.extensions.filter(wants).length; return n ? h('span.need', `${n} of ${all.value?.extensions.length}`) : all.value?.extensions.length || null }, view: () => installed(visit, { install, look, chosen: visit.item }) },
       { value: 'catalog', title: 'Catalog', view: () => catalog(visit, () => {}) },
       { value: 'widgets', title: 'Widgets', view: () => widgetsPart(visit, look) },
-      { value: 'pets', title: 'Pets', view: () => petsPart(visit) },
       { value: 'packs', title: 'Packs', view: () => packs(visit) },
       { value: 'projects', title: 'Projects', view: () => projects(visit) },
       { value: 'idle', title: 'Idle tasks', view: () => idleTasks('') },
@@ -46,10 +44,9 @@ export function extensionsPage(visit) {
   })
 }
 
-/** What the argument of /extensions, /pets and /hatch leads to. @param {string} argument @param {string} target @returns {{ item?: string, more?: Record<string, string> }} */
+/** What the argument of /extensions leads to. @param {string} argument @param {string} target @returns {{ item?: string, more?: Record<string, string> }} */
 export function openExtensions(argument, target) {
   const words = argument.trim().split(/\s+/).filter((w) => w && !w.startsWith('@') && !w.startsWith('-')), [verb = '', ...rest] = words, what = rest.join(' ')
-  if (target === 'pets' || target === 'hatch') return { more: { tab: 'pets', ...(words.length ? { pet: words.join(' ') } : {}) } }
   switch (verb) {
     case '': case 'list': case 'updates': case 'doctor': case 'help': return {}
     case 'show': case 'update': case 'on': case 'off': case 'remove': case 'verify': case 'restart': return { item: rest[0] === 'all' ? '' : rest[0] ?? '' }

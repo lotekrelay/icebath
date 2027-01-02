@@ -12,6 +12,7 @@ import (
 	"time"
 
 	icebath "github.com/lotekrelay/icebath-server/v2"
+	configv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/config/v1"
 	extensionsv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/extensions/v1"
 	agentv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/agent/v1"
 	browserv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/browser/v1"
@@ -34,10 +35,12 @@ import (
 
 	"github.com/lotekrelay/icebath/v3/internal/tui/chat"
 	"github.com/lotekrelay/icebath/v3/internal/tui/engines"
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
 	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/prompts"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
+	"github.com/lotekrelay/icebath/v3/internal/tui/settings"
 	"github.com/lotekrelay/icebath/v3/internal/tui/theme"
 	"github.com/lotekrelay/icebath/v3/internal/tui/views"
 )
@@ -65,58 +68,67 @@ func Root(r *rt.Runtime) element.Node {
 var rootHost = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 	t := state.Use(c, app.Theme)
 	vp := state.Use(c, app.Viewport)
+	keySvc := r.Keys
+	if keySvc == nil {
+		keySvc = state.UseMemo(c, func() *keys.Service { return keys.New("") }, state.OnMount)
+	}
+	km := state.Use(c, keySvc.Store)
 	roomy := vp.H >= kit.RoomyFrom && vp.W >= kit.WideFrom
-	topMargin := 1
 	maxVis := 1
 	if roomy {
-		topMargin = 3
 		maxVis = 2
 	}
-	return component.ToastProvider(component.ToastProviderProps{
-		Style:      style.Style{Margin: style.Edges{Top: style.Cells(topMargin)}},
-		Side:       style.Top,
-		MaxVisible: maxVis,
-		Render: func(toast component.Toast, dismiss func()) element.Node {
-			dotCol := t.Primary
-			switch toast.Tone {
-			case style.Success:
-				dotCol = t.Success
-			case style.Warning:
-				dotCol = t.Warning
-			case style.Danger:
-				dotCol = t.Danger
-			}
-			msg := strings.Join(strings.Fields(strings.TrimSpace(toast.Title)), " ")
-			if msg == "" {
-				msg = strings.Join(strings.Fields(strings.TrimSpace(toast.Body)), " ")
-			}
-			if msg == "" {
-				msg = "Notice"
-			}
-			toastMaxW := max(28, min(vp.W-6, 76))
-			return component.Row(component.Props{
-				ID:         "toast-" + toast.ID,
-				Label:      msg,
-				Role:       "status",
-				Material:   style.Panel,
-				Elevation:  2,
-				Padding:    style.XY(2, 0),
-				Gap:        1,
-				MaxWidth:   style.Cells(toastMaxW),
-				AlignItems: style.Start,
-				MouseShape: style.MouseShapePointer,
-				OnClick: func(*event.MouseEvent) {
-					if dismiss != nil {
-						dismiss()
+	return element.Provide(component.KeyBindings, km,
+		element.Provide(keys.Current, keySvc,
+			component.ToastProvider(component.ToastProviderProps{
+				Style:      style.Style{Margin: style.Edges{Right: 2, Bottom: 1}},
+				Side:       style.Bottom | style.Right,
+				MaxVisible: maxVis,
+				Render: func(toast component.Toast, dismiss func()) element.Node {
+					dotCol := t.Primary
+					switch toast.Tone {
+					case style.Success:
+						dotCol = t.Success
+					case style.Warning:
+						dotCol = t.Warning
+					case style.Danger:
+						dotCol = t.Danger
 					}
+					msg := strings.Join(strings.Fields(strings.TrimSpace(toast.Title)), " ")
+					if msg == "" {
+						msg = strings.Join(strings.Fields(strings.TrimSpace(toast.Body)), " ")
+					}
+					if msg == "" {
+						msg = "Notice"
+					}
+					toastMaxW := max(28, min(vp.W-6, 48))
+					return component.Row(component.Props{
+						ID:         "toast-" + toast.ID,
+						Label:      msg,
+						Role:       "status",
+						Material:   style.Panel,
+						Elevation:  2,
+						Padding:    style.XY(2, 0),
+						Gap:        1,
+						MaxWidth:   style.Cells(toastMaxW),
+						MaxHeight:  style.Cells(4),
+						Overflow:   style.OverflowHidden,
+						AlignItems: style.Start,
+						MouseShape: style.MouseShapePointer,
+						OnClick: func(*event.MouseEvent) {
+							if dismiss != nil {
+								dismiss()
+							}
+						},
+					},
+						component.Text("●", style.Style{FG: dotCol, TextWrap: style.WrapNone, FlexShrink: style.Off}),
+						component.Text(msg, style.Style{FG: t.FGHighlight, FlexShrink: style.On, TextWrap: style.WrapWord}),
+						component.Text("×", style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone, FlexShrink: style.Off}),
+					)
 				},
-			},
-				component.Text("●", style.Style{FG: dotCol, TextWrap: style.WrapNone, FlexShrink: style.Off}),
-				component.Text(msg, style.Style{FG: t.FGHighlight, FlexShrink: style.On, TextWrap: style.WrapWord}),
-				component.Text("×", style.Style{FG: t.FGSecondary, TextWrap: style.WrapNone, FlexShrink: style.Off}),
-			)
-		},
-	}, shell(r))
+			}, shell(r)),
+		),
+	)
 })
 
 type widgetLaunch struct {
@@ -247,10 +259,11 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		}
 	}
 
-	route, setRouteRaw := state.UseState(c, nav.Route{View: nav.ViewChat})
-	navSeqRef := state.UseRef[uint64](c, 0)
-	curViewRef := state.UseRef(c, nav.ViewChat)
-	curViewRef.Current = route.View
+	chatHome := nav.CanvasRoute(nav.ViewConversations, "chat", "", "", "")
+	navStack, setNavStack := state.UseState(c, nav.NewStack(chatHome))
+	navStackRef := state.UseRef(c, navStack)
+	navStackRef.Current = navStack
+	route := navStack.Current()
 	transientMu := state.UseRef(c, &sync.Mutex{})
 	transientIDs := state.UseRef(c, []string(nil))
 	clearTransientToasts := func() {
@@ -262,13 +275,50 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			toasts.Dismiss(id)
 		}
 	}
-	setRoute := func(next nav.Route) {
-		if next.View != "" && next.View != curViewRef.Current {
+	navPush := func(next nav.Route) {
+		cur := navStackRef.Current.Current()
+		if next.EffectiveView() != cur.EffectiveView() {
 			clearTransientToasts()
 		}
-		navSeqRef.Current++
-		next.NavSeq = navSeqRef.Current
-		setRouteRaw(next)
+		updated := navStackRef.Current.Push(next)
+		navStackRef.Current = updated
+		setNavStack(updated)
+	}
+	navReplace := func(next nav.Route) {
+		cur := navStackRef.Current.Current()
+		if next.EffectiveView() != cur.EffectiveView() {
+			clearTransientToasts()
+		}
+		updated := navStackRef.Current.Replace(next)
+		navStackRef.Current = updated
+		setNavStack(updated)
+	}
+	navReset := func(next nav.Route) {
+		clearTransientToasts()
+		updated := navStackRef.Current.Reset(next)
+		navStackRef.Current = updated
+		setNavStack(updated)
+	}
+	navPop := func() bool {
+		cur := navStackRef.Current.Current()
+		updated, ok := navStackRef.Current.Pop()
+		if !ok {
+			return false
+		}
+		if updated.Current().EffectiveView() != cur.EffectiveView() {
+			clearTransientToasts()
+		}
+		navStackRef.Current = updated
+		setNavStack(updated)
+		return true
+	}
+	warmCanvasRef := state.UseRef[*nav.Route](c, nil)
+	if !route.IsPrimaryChat() && route.EffectiveView() != nav.ViewSettings {
+		rCopy := route
+		warmCanvasRef.Current = &rCopy
+	}
+	if route.IsPrimaryChat() {
+		warmCanvasRef.Current = nil
 	}
 	sessionsOpen, setSessionsOpen := state.UseState(c, false)
 	modelsOpen, setModelsOpen := state.UseState(c, false)
@@ -293,15 +343,21 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 	sessDialog, setSessDialog := state.UseState[*sessionDialog](c, nil)
 	lastSessionID := state.UseRef(c, "")
 	treesOpen, setTreesOpen := state.UseState(c, false)
+	profilesOpen, setProfilesOpen := state.UseState(c, false)
+	voiceOpen, setVoiceOpen := state.UseState(c, false)
+	checkpointsOpen, setCheckpointsOpen := state.UseState(c, false)
+	lastWorkRoute := state.UseRef[*nav.Route](c, nil)
 	composerTools := useComposerTools(c, r, state.Bind(composer, setComposer))
-	turns := useChatTurns(c, r, func() { setRoute(nav.Route{View: nav.ViewChat}) })
+	turns := useChatTurns(c, r, func() { navPush(chatHome) })
 	sessionSettingsOpen, setSessionSettingsOpen := state.UseState(c, false)
 	contextUsageOpen, setContextUsageOpen := state.UseState(c, false)
 	useSessionSize(c, r, sessSnap, vp, sessionsOpen, modelsOpen)
 	forceQuit := state.UseRef(c, false)
 	refreshRev, setRefreshRev := state.UseState(c, 0)
 	refreshRef := state.UseRef(c, 0)
+	dictating, setDictating := state.UseState(c, false)
 	dictatingRef := state.UseRef(c, false)
+	dictatingRef.Current = dictating
 
 	sentHistory, setSentHistory := state.UseState(c, []string{})
 	expandedTools, setExpandedTools := state.UseState(c, map[string]bool{})
@@ -384,8 +440,8 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 	}, state.On(shellSnap.Notice))
 
 	// Animate floating 3D ice cubes on Welcome hero AND inline water/ice wave in composer during activity (zero idle CPU elsewhere).
-	inWelcome := route.View == nav.ViewChat && sessSnap.SessionID == "" && sessSnap.Transcript == nil
-	inActiveWave := route.View == nav.ViewChat && sessSnap.Busy
+	inWelcome := route.IsPrimaryChat() && sessSnap.SessionID == "" && sessSnap.Transcript == nil
+	inActiveWave := route.IsPrimaryChat() && sessSnap.Busy
 	phaseRef := state.UseRef(c, phase)
 	var tickDur time.Duration
 	if inWelcome || inActiveWave {
@@ -419,32 +475,42 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		}()
 	}
 
-	// Unified navigation router handling every ViewChat modal/dialog section from slash actions,
-	// Command Palette, Settings domain links, HeaderBar clicks, and Widgets.
-	navigate := func(dest nav.Route) {
-		if dest.View == nav.ViewChat {
-			switch dest.Section {
+	// Unified navigation router handling every Conversations:Chat inline target, overlay shortcut,
+	// Command Palette jump, Settings deep-link, and server UiAction via nav.Stack.
+	navigateWith := func(dest nav.Route, replace bool) {
+		commit := navPush
+		if replace {
+			commit = navReplace
+		}
+		if dest.EffectiveView() == nav.ViewSettings && dest.Category == nav.SettingsExtensions && dest.EffectiveLeaf() == "mcp" && dest.Tab == "connections" {
+			for _, it := range promptSnap.Items {
+				if it.Kind == rt.PromptConnection {
+					navPush(chatHome)
+					r.Prompts.SelectByKey(it.Key)
+					return
+				}
+			}
+		}
+		if dest.IsPrimaryChat() {
+			if navStackRef.Current.Current().EffectiveView() == nav.ViewWork {
+				rCopy := navStackRef.Current.Current()
+				lastWorkRoute.Current = &rCopy
+			} else if !navStackRef.Current.Current().IsPrimaryChat() {
+				lastWorkRoute.Current = nil
+			}
+			switch strings.ToLower(strings.TrimSpace(dest.Target)) {
 			case "pause":
 				setStopOpen(true)
 				return
 			case "context":
 				setContextUsageOpen(true)
 				return
-			case "session-settings", "reasoning":
+			case "reasoning":
 				setSessionSettingsOpen(true)
 				return
-			case "aliases":
-				setLibraryTab(engines.LibraryAliases)
-				return
-			case "personalities", "personality":
-				setLibraryTab(engines.LibraryPersonalities)
-				return
-			case "quick-commands":
-				setLibraryTab(engines.LibraryCommands)
-				return
-			case "agents":
-				setRoute(nav.Route{View: nav.ViewChat})
-				turns.openSubagents()
+			case "model":
+				commit(chatHome)
+				setModelsOpen(true)
 				return
 			case "history":
 				curID := r.ActiveSessionID()
@@ -462,11 +528,11 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 					setSessDialog(&sessionDialog{Kind: "details", Session: curSess})
 					return
 				}
-				setRoute(nav.Route{View: nav.ViewChat})
+				commit(chatHome)
 				setSessionsOpen(true)
 				return
 			case "resume":
-				setRoute(nav.Route{View: nav.ViewChat})
+				commit(chatHome)
 				if arg := strings.TrimSpace(dest.Argument); arg != "" {
 					svcs := r.Services()
 					if svcs != nil && svcs.Sessions != nil {
@@ -497,19 +563,20 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 				setPaletteOpen(true)
 				return
 			case "queue":
-				setRoute(nav.Route{View: nav.ViewChat})
-				return
-			case "usage":
-				setRoute(nav.Route{View: nav.ViewConsole, Section: "insights", Target: "usage", Argument: dest.Argument})
+				commit(chatHome)
 				return
 			}
+		} else if dest.EffectiveView() != nav.ViewWork {
+			lastWorkRoute.Current = nil
 		}
-		setRoute(dest)
+		commit(dest)
 	}
+	navigate := func(dest nav.Route) { navigateWith(dest, false) }
+	navigateReplace := func(dest nav.Route) { navigateWith(dest, true) }
 	navigateRef := state.UseRef(c, navigate)
 	navigateRef.Current = navigate
 
-	// Register server slash UiAction dispatcher (OPEN_VIEW, OPEN_AREA, OPEN_SETTING, CLIENT_ACTION).
+	// Register server slash UiAction dispatcher (OPEN_VIEW, OPEN_AREA, OPEN_SETTING, OPEN_WIDGET, CLIENT_ACTION).
 	state.UseEffect(c, func() state.Cleanup {
 		r.SetActionHandler(func(act *slashv1.UiAction) {
 			if act == nil {
@@ -520,9 +587,13 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 				dest := nav.ResolveOpenView(act.GetTarget(), act.GetArgument())
 				navigateRef.Current(dest)
 			case slashv1.UiActionKind_UI_ACTION_KIND_OPEN_AREA:
-				navigateRef.Current(nav.Route{View: nav.ViewSettings, Section: act.GetTarget(), Target: act.GetTarget(), Argument: act.GetArgument()})
+				dest := nav.ResolveConfigRoute(act.GetTarget(), act.GetTarget())
+				dest.Argument = act.GetArgument()
+				navigateRef.Current(dest)
 			case slashv1.UiActionKind_UI_ACTION_KIND_OPEN_SETTING:
-				navigateRef.Current(nav.Route{View: nav.ViewSettings, Section: "config", Target: act.GetTarget(), Argument: act.GetArgument()})
+				dest := nav.ResolveConfigRoute(act.GetTarget(), "")
+				dest.Argument = act.GetArgument()
+				navigateRef.Current(dest)
 			case slashv1.UiActionKind_UI_ACTION_KIND_OPEN_WIDGET:
 				openWidgetByKey(act.GetExtension(), act.GetTarget(), act.GetArgument())
 			case slashv1.UiActionKind_UI_ACTION_KIND_CLIENT_ACTION:
@@ -618,8 +689,10 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			return
 		}
 		dictatingRef.Current = true
+		setDictating(true)
 		err := r.Voice.Dictate(r.Ctx(), r.Client(), shellSnap.Profile, sessSnap.SessionID, func(tr *speechv1.Transcript, derr error) {
 			dictatingRef.Current = false
+			setDictating(false)
 			if derr != nil {
 				pushNotice(rt.DescribeError(derr).Message)
 				return
@@ -636,235 +709,177 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 				cur += " "
 			}
 			setComposer(cur + heard)
-			setRoute(nav.Route{View: nav.ViewChat})
+			navPush(chatHome)
 		})
 		if err != nil {
 			dictatingRef.Current = false
+			setDictating(false)
 			pushNotice(rt.DescribeError(err).Message)
 		}
 	}
 
-	// Track last Work route so opening a chat from Boards/Projects/Goals/Worktrees shows a clean "← Back" return pill.
-	lastWorkRoute := state.UseRef[*nav.Route](c, nil)
-	if route.View == nav.ViewTasks {
-		rCopy := route
-		lastWorkRoute.Current = &rCopy
-	}
-
-	// Track last visited Route per workspace so switching workspaces restores context cleanly.
-	wsRoutes := state.UseRef(c, map[nav.WorkspaceID]nav.Route{})
-	if route.View != "" {
-		wsRoutes.Current[nav.WorkspaceFor(route)] = route
-	}
-	selectWorkspace := func(wsID nav.WorkspaceID) {
-		curWS := nav.WorkspaceFor(route)
-		spec := nav.WorkspaceByID(wsID)
-		if wsID == curWS {
-			// Clicking the active workspace returns to its default section if deep inside a sub-view.
-			if route.View != spec.DefaultRoute.View || route.Section != spec.DefaultRoute.Section {
-				navigate(spec.DefaultRoute)
-			}
-			return
-		}
-		if prev, ok := wsRoutes.Current[wsID]; ok && prev.View != "" {
-			navigate(prev)
-			return
-		}
-		navigate(spec.DefaultRoute)
-	}
-
+	// All command keybindings resolve centrally via component.KeyBindings (r.Keys); zero hardcoded Keys here.
 	canCreateSession := shellSnap.Connected && chat.HasModel(shellSnap, sessSnap)
-	baseCmds := []component.Command{
-		{
-			Item:   component.Item{ID: "search", Label: "Jump to view, session, or command", Group: "Navigation"},
-			Keys:   []string{"ctrl+k"},
-			Global: true,
-			Run: func() {
-				setPaletteQuery("")
-				setPaletteOpen(!paletteOpen)
+	shellCmd := func(id string, disabled bool, run func()) component.Command {
+		spec, _ := keys.SpecByID(id)
+		return component.Command{
+			Item: component.Item{
+				ID:          id,
+				Label:       spec.Label,
+				Description: spec.Description,
+				Group:       spec.Group,
+				Disabled:    disabled,
 			},
-		},
-		{
-			Item:   component.Item{ID: "notifications", Label: "Open notifications", Group: "Navigation"},
-			Keys:   []string{"alt+n"},
-			Global: true,
-			Run:    toggleNotifs,
-		},
-		{
-			Item:   component.Item{ID: "back", Label: "Back to chat or close overlay", Group: "Navigation"},
-			Keys:   []string{"esc"},
-			Global: false,
-			Run: func() {
-				if stopOpen {
-					setStopOpen(false)
-					return
-				}
-				if notifOpen {
-					setNotifOpen(false)
-					return
-				}
-				if shortcutsOpen {
-					setShortcutsOpen(false)
-					return
-				}
-				if signInReq != nil {
-					postSignInRetry.Current = nil
-					setSignInReq(nil)
-					return
-				}
-				if activeWidget != nil {
-					setActiveWidget(nil)
-					return
-				}
-				if paletteOpen {
-					setPaletteOpen(false)
-					setPaletteQuery("")
-					return
-				}
-				if exportSessionID != "" {
-					setExportSessionID("")
-					return
-				}
-				if deletePromptState != nil {
-					setDeletePrompt(nil)
-					return
-				}
-				if discardLostOpen {
-					setDiscardLostOpen(false)
-					return
-				}
-				if quitMsg != "" {
-					setQuitMsg("")
-					return
-				}
-				if libraryTab != "" {
-					setLibraryTab("")
-					return
-				}
-				if shellLine != nil {
-					setShellLine(nil)
-					return
-				}
-				if sessDialog != nil {
-					setSessDialog(nil)
-					return
-				}
-				if treesOpen {
-					setTreesOpen(false)
-					return
-				}
-				if chatModels.CloseOverlay() {
-					return
-				}
-				if sessionSettingsOpen {
-					setSessionSettingsOpen(false)
-					return
-				}
-				if contextUsageOpen {
-					setContextUsageOpen(false)
-					return
-				}
-				if turns.hasOverlay() {
-					turns.close()
-					return
-				}
-				if composerTools.closeOverlay() {
-					return
-				}
-				if route.View != nav.ViewChat {
-					setRoute(nav.Route{View: nav.ViewChat})
-					return
-				}
-				if voiceSnap.Active && voiceSnap.Stage == "SPEAKING" {
-					r.Voice.Interrupt()
-					return
-				}
-				if dictatingRef.Current {
-					r.Voice.FinishDictation()
-					return
-				}
-				if sessSnap.Busy {
-					go func() { _ = r.Stop(r.Ctx()) }()
-				}
-			},
-		},
-		{
-			Item:   component.Item{ID: "sessions", Label: "Toggle sessions sidebar", Group: "Session"},
-			Keys:   []string{"ctrl+b"},
-			Global: true,
-			Run: func() {
-				setRoute(nav.Route{View: nav.ViewChat})
-				setSessionsOpen(!sessionsOpen)
-			},
-		},
-		{
-			Item:   component.Item{ID: "models-sidebar", Label: "Toggle models sidebar", Group: "Session"},
-			Keys:   []string{"alt+m"},
-			Global: true,
-			Run: func() {
-				setRoute(nav.Route{View: nav.ViewChat})
-				setModelsOpen(!modelsOpen)
-			},
-		},
-		{
-			Item:   component.Item{ID: "new-chat", Label: "New chat", Group: "Session", Disabled: !canCreateSession},
-			Keys:   []string{"ctrl+n"},
-			Global: true,
-			Run: func() {
-				setRoute(nav.Route{View: nav.ViewChat})
-				r.OpenSession("")
-			},
-		},
-		{
-			Item:   component.Item{ID: "voice", Label: "Toggle hands-free voice", Group: "Session"},
-			Keys:   []string{"alt+v"},
-			Global: true,
-			Run: func() {
-				if err := r.Voice.Toggle(r.Ctx(), r.Client(), shellSnap.Profile, sessSnap.SessionID); err != nil {
-					pushNotice(rt.DescribeError(err).Message)
-				}
-			},
-		},
-		{
-			Item:   component.Item{ID: "dictate", Label: "Dictate message", Description: "Dictate speech into composer", Group: "Session"},
-			Keys:   []string{"alt+d"},
-			Global: true,
-			Run:    startOrFinishDictation,
-		},
-		{
-			Item:   component.Item{ID: "emergency-stop", Label: "Emergency stop", Group: "General"},
-			Keys:   []string{"alt+."},
-			Global: true,
-			Run:    func() { setStopOpen(true) },
-		},
-		{
-			Item:   component.Item{ID: "theme", Label: "Toggle dark or light theme", Group: "General"},
-			Keys:   []string{"alt+t"},
-			Global: true,
-			Run:    toggleTheme,
-		},
-		{
-			Item:   component.Item{ID: "shortcuts", Label: "Keyboard shortcuts", Group: "General"},
-			Keys:   []string{"?"},
-			Global: false,
-			Run:    func() { setShortcutsOpen(!shortcutsOpen) },
-		},
-		{
-			Item:   component.Item{ID: "quit", Label: "Quit icebath", Group: "General"},
-			Keys:   []string{"ctrl+q"},
-			Global: true,
-			Run:    requestQuit,
-		},
+			Global:       spec.Global,
+			AllowInInput: spec.AllowInInput,
+			Run:          run,
+		}
 	}
-	// Global Alt+1..7 workspace switching shortcuts.
-	for _, ws := range nav.Workspaces {
-		w := ws
-		baseCmds = append(baseCmds, component.Command{
-			Item:   component.Item{ID: "ws-" + string(w.ID), Label: "Workspace: " + w.Label, Description: w.Description, Group: "Workspaces"},
-			Keys:   []string{w.KeyBinding},
-			Global: true,
-			Run:    func() { selectWorkspace(w.ID) },
-		})
+	baseCmds := []component.Command{
+		shellCmd(keys.CmdPalette, false, func() {
+			setPaletteQuery("")
+			setPaletteOpen(!paletteOpen)
+		}),
+		shellCmd(keys.CmdNotifications, false, toggleNotifs),
+		shellCmd(keys.CmdBack, false, func() {
+			// Exact Esc precedence ladder (TUI_SPEC.md Section 3):
+			// (1) Confirms
+			if deletePromptState != nil {
+				setDeletePrompt(nil)
+				return
+			}
+			if discardLostOpen {
+				setDiscardLostOpen(false)
+				return
+			}
+			if quitMsg != "" {
+				setQuitMsg("")
+				return
+			}
+			// (2) Modals & drawers
+			if stopOpen {
+				setStopOpen(false)
+				return
+			}
+			if notifOpen {
+				setNotifOpen(false)
+				return
+			}
+			if shortcutsOpen {
+				setShortcutsOpen(false)
+				return
+			}
+			if signInReq != nil {
+				postSignInRetry.Current = nil
+				setSignInReq(nil)
+				return
+			}
+			if activeWidget != nil {
+				setActiveWidget(nil)
+				return
+			}
+			if paletteOpen {
+				setPaletteOpen(false)
+				setPaletteQuery("")
+				return
+			}
+			if exportSessionID != "" {
+				setExportSessionID("")
+				return
+			}
+			if libraryTab != "" {
+				setLibraryTab("")
+				return
+			}
+			if shellLine != nil {
+				setShellLine(nil)
+				return
+			}
+			if sessDialog != nil {
+				setSessDialog(nil)
+				return
+			}
+			if treesOpen {
+				setTreesOpen(false)
+				return
+			}
+			if profilesOpen {
+				setProfilesOpen(false)
+				return
+			}
+			if voiceOpen {
+				setVoiceOpen(false)
+				return
+			}
+			if checkpointsOpen {
+				setCheckpointsOpen(false)
+				return
+			}
+			if chatModels.CloseOverlay() {
+				return
+			}
+			if sessionSettingsOpen {
+				setSessionSettingsOpen(false)
+				return
+			}
+			if contextUsageOpen {
+				setContextUsageOpen(false)
+				return
+			}
+			if turns.hasOverlay() {
+				turns.close()
+				return
+			}
+			if composerTools.closeOverlay() {
+				return
+			}
+			// (4) Navigation stack Pop (or return to Conversations:Chat)
+			if navPop() {
+				return
+			}
+			if !route.IsPrimaryChat() {
+				navReset(chatHome)
+				return
+			}
+			// (6) Conversations root: interrupt Voice -> finish Dictation -> stop turn
+			if voiceSnap.Active && voiceSnap.Stage == "SPEAKING" {
+				r.Voice.Interrupt()
+				return
+			}
+			if dictatingRef.Current {
+				r.Voice.FinishDictation()
+				return
+			}
+			if sessSnap.Busy {
+				go func() { _ = r.Stop(r.Ctx()) }()
+			}
+		}),
+		shellCmd(keys.CmdSessions, false, func() {
+			if !route.IsPrimaryChat() {
+				navPush(chatHome)
+			}
+			setSessionsOpen(!sessionsOpen)
+		}),
+		shellCmd(keys.CmdModels, false, func() {
+			if !route.IsPrimaryChat() {
+				navPush(chatHome)
+			}
+			setModelsOpen(!modelsOpen)
+		}),
+		shellCmd(keys.CmdNewChat, !canCreateSession, func() {
+			navPush(chatHome)
+			r.OpenSession("")
+		}),
+		shellCmd(keys.CmdVoice, false, func() {
+			if err := r.Voice.Toggle(r.Ctx(), r.Client(), shellSnap.Profile, sessSnap.SessionID); err != nil {
+				pushNotice(rt.DescribeError(err).Message)
+			}
+		}),
+		shellCmd(keys.CmdDictate, false, startOrFinishDictation),
+		shellCmd(keys.CmdEmergencyStop, false, func() { setStopOpen(true) }),
+		shellCmd(keys.CmdTheme, false, toggleTheme),
+		shellCmd(keys.CmdShortcuts, false, func() { setShortcutsOpen(!shortcutsOpen) }),
+		shellCmd(keys.CmdQuit, false, requestQuit),
 	}
 	baseCmds = append(baseCmds,
 		component.Command{
@@ -884,14 +899,13 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		lastSessionID.Current = sessSnap.SessionID
 	}
 	openSessionInChat := func(id string) {
-		setRoute(nav.Route{View: nav.ViewChat})
+		navPush(chatHome)
 		r.OpenSession(id)
 	}
 	useSessionNotices(c, r, shellSnap, pushNotice)
-	// Keep all Session-group commands contiguous so the Command Palette never splits "Session" into two sections.
 	var sessCmds []component.Command
 	sessCmds = append(sessCmds, component.Command{
-		Item: component.Item{ID: "shell-command", Label: "Run shell command", Group: "Session", Keywords: []string{"!", "terminal", "exec"}},
+		Item: component.Item{ID: "shell-command", Label: "Run shell command", Group: "Conversations", Keywords: []string{"!", "terminal", "exec"}},
 		Run:  func() { setShellLine(new(string)) },
 	})
 	sessCmds = append(sessCmds, sessionCommands(
@@ -900,26 +914,25 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		func() { continueSession(r, lastSessionID.Current, openSessionInChat, pushNotice) },
 	)...)
 	sessCmds = append(sessCmds, component.Command{
-		Item: component.Item{ID: "spawn-trees", Label: "Spawn trees", Group: "Session", Keywords: []string{"subagents", "replay", "compare"}},
+		Item: component.Item{ID: "spawn-trees", Label: "Spawn trees", Group: "Conversations", Keywords: []string{"subagents", "replay", "compare"}},
 		Run:  func() { setTreesOpen(true) },
 	})
 	composerTools.notice = pushNotice
-	sessCmds = append(sessCmds, composerTools.commands(func() { setRoute(nav.Route{View: nav.ViewChat}) })...)
+	sessCmds = append(sessCmds, composerTools.commands(func() { navPush(chatHome) })...)
 	sessCmds = append(sessCmds, turns.commands(sessSnap, state.Bind(composer, setComposer), pushNotice)...)
 	sessCmds = append(sessCmds,
 		component.Command{
-			Item: component.Item{ID: "session-settings", Label: "Session settings", Group: "Session", Keywords: []string{"model", "effort", "speed", "account", "mixture", "approval", "directory"}},
+			Item: component.Item{ID: "session-settings", Label: "Session settings", Group: "Conversations", Keywords: []string{"model", "effort", "speed", "account", "mixture", "approval", "directory"}},
 			Run:  func() { setSessionSettingsOpen(true) },
 		},
 		component.Command{
-			Item: component.Item{ID: "context-usage", Label: "Context usage", Group: "Session", Keywords: []string{"tokens", "window"}},
+			Item: component.Item{ID: "context-usage", Label: "Context usage", Group: "Conversations", Keywords: []string{"tokens", "window"}},
 			Run:  func() { setContextUsageOpen(true) },
 		},
 	)
-	// Insert session commands right after the existing Session block in baseCmds.
 	insertAt := len(baseCmds)
 	for i := len(baseCmds) - 1; i >= 0; i-- {
-		if baseCmds[i].Group == "Session" {
+		if baseCmds[i].Group == "Conversations" {
 			insertAt = i + 1
 			break
 		}
@@ -945,6 +958,17 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			setShellLine(&line)
 			return
 		}
+		low := strings.ToLower(txt)
+		if low == "/clear" || low == "/new" || low == "/reset" {
+			setComposer("")
+			lastWorkRoute.Current = nil
+			navReset(chatHome)
+			if sessSnap.SessionID == "" {
+				r.OpenSession("")
+				pushNotice("Started a new conversation")
+				return
+			}
+		}
 		setComposer("")
 		if len(sentHistory) == 0 || sentHistory[len(sentHistory)-1] != txt {
 			nextHist := append(append([]string(nil), sentHistory...), txt)
@@ -953,7 +977,9 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			}
 			setSentHistory(nextHist)
 		}
-		setRoute(nav.Route{View: nav.ViewChat})
+		if !route.IsPrimaryChat() {
+			navPush(chatHome)
+		}
 		go func() {
 			if stop, err := r.Voice.StopPhrase(r.Ctx(), txt); err == nil && stop {
 				return
@@ -1128,7 +1154,7 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		OnNext: r.Prompts.Next,
 	}
 
-	// Active top-level header (razor-minimal, ZERO bottom footer bar, unified bell notifications)
+	// Minimal zero-tab Top Bar (TUI_SPEC.md Section 2)
 	notifTip := "Notifications"
 	if n := len(promptSnap.Items); n == 1 {
 		notifTip = "Notifications (1 action required)"
@@ -1136,48 +1162,60 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		notifTip = fmt.Sprintf("Notifications (%d actions required)", n)
 	}
 	toggleVoice := func() {
+		if dictatingRef.Current {
+			r.Voice.FinishDictation()
+			return
+		}
 		if err := r.Voice.Toggle(r.Ctx(), r.Client(), shellSnap.Profile, sessSnap.SessionID); err != nil {
 			pushNotice(rt.DescribeError(err).Message)
 		}
 	}
-	wsTabs := make([]kit.WorkspaceTab, 0, len(nav.Workspaces))
-	for _, ws := range nav.Workspaces {
-		wsTabs = append(wsTabs, kit.WorkspaceTab{
-			ID:          string(ws.ID),
-			Label:       ws.Label,
-			Description: ws.Description,
-			Shortcut:    ws.Shortcut,
-		})
-	}
-	activeTasks := len(shellSnap.Live) + len(shellSnap.Roster)
+	activeTasks := len(shellSnap.Live) + len(shellSnap.Roster) + shellSnap.RunningProcesses + shellSnap.RunningJobs + shellSnap.DegradedServices
 	if activeTasks == 0 && sessSnap.RunningSubagents > 0 {
 		activeTasks = sessSnap.RunningSubagents
 	}
+	crumbLabel, crumbMuted := route.ContextCrumb(sessSnap.Title)
+	crumbTip := "Switch canvas or settings"
+	onContextClick := func() {
+		setPaletteQuery("")
+		setPaletteOpen(true)
+	}
+	if route.IsPrimaryChat() && sessSnap.SessionID != "" {
+		crumbTip = "Session details"
+		onContextClick = func() {
+			for _, s := range shellSnap.Sessions {
+				if s != nil && s.GetId() == sessSnap.SessionID {
+					setSessDialog(&sessionDialog{Kind: string(chat.SessionActionDetails), Session: s})
+					return
+				}
+			}
+			setSessionSettingsOpen(true)
+		}
+	}
 	header := kit.HeaderBar(t, vp, kit.HeaderProps{
-		ViewTitle:         route.Title(),
-		SessionTitle:      sessSnap.Title,
-		Workspaces:        wsTabs,
-		ActiveWorkspace:   string(nav.WorkspaceFor(route)),
-		OnSelectWorkspace: func(id string) { selectWorkspace(nav.WorkspaceID(id)) },
-		ActiveTasks:       activeTasks,
-		OnActivity:        func() { turns.show(turnOpen{Kind: turnRunning}) },
-		ServerName:        shellSnap.ServerName,
-		ProfileName:       shellSnap.Profile,
-		Paused:            shellSnap.Paused,
-		VoiceEnabled:      voiceSnap.Enabled,
-		VoiceActive:       voiceSnap.Active,
-		VoiceWakeArmed:    voiceSnap.WakeArmed,
-		VoiceWakePhrase:   voiceSnap.WakePhrase,
-		UpdateVersion:     shellSnap.UpdateVersion,
-		HasUnread:         hasUnread,
-		NotifTooltip:      notifTip,
-		OnBackChat:        func() { selectWorkspace(nav.WorkspaceChat) },
-		OnToggleVoice:     toggleVoice,
-		OnOpenVoice:       func() { navigate(nav.Route{View: nav.ViewSettings, Section: "voice"}) },
-		OnServer:          func() { navigate(nav.Route{View: nav.ViewSettings, Section: "server"}) },
-		OnProfile:         func() { navigate(nav.Route{View: nav.ViewSettings, Section: "profiles"}) },
-		OnPaused:          func() { setStopOpen(true) },
-		OnUpdate:          func() { navigate(nav.Route{View: nav.ViewSettings, Section: "update"}) },
+		ContextLabel:    crumbLabel,
+		ContextTooltip:  crumbTip,
+		ContextMuted:    crumbMuted,
+		OnContext:       onContextClick,
+		ActiveTasks:     activeTasks,
+		OnActivity:      func() { navigate(nav.CanvasRoute(nav.ViewActivity, "overview", "", "runs", "")) },
+		ServerName:      shellSnap.ServerName,
+		ProfileName:     shellSnap.Profile,
+		Paused:          shellSnap.Paused,
+		VoiceActive:     voiceSnap.Active,
+		VoiceDictating:  dictating,
+		VoiceWakeArmed:  voiceSnap.WakeArmed,
+		VoiceWakePhrase: voiceSnap.WakePhrase,
+		UpdateVersion:   shellSnap.UpdateVersion,
+		HasUnread:       hasUnread,
+		BlockingPrompts: len(promptSnap.Items),
+		NotifTooltip:    notifTip,
+		OnBrand:         func() { navReset(chatHome) },
+		OnVoice:         toggleVoice,
+		OnServer:        func() { navigate(nav.SettingsRoute(nav.SettingsSystem, "server", "server", "")) },
+		OnProfile:       func() { setProfilesOpen(true) },
+		OnPaused:        func() { setStopOpen(true) },
+		OnUpdate:        func() { navigate(nav.SettingsRoute(nav.SettingsSystem, "updates", "update", "")) },
 		OnSearch: func() {
 			setPaletteQuery("")
 			setPaletteOpen(true)
@@ -1310,9 +1348,12 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		}
 	}
 
-	// Primary workspace body: Chat (default) or any on-demand Domain View
-	var body element.Node
-	if route.View == nav.ViewChat || route.View == "" {
+	// Primary workspace body: Chat (default) or any on-demand Domain View.
+	// Keeping the last non-Chat workspace mounted in DisplayNone inside a constant parent Col preserves
+	// scroll position and loaded RPC state when hopping to Chat and back.
+	var body, chatSurface, warmCanvasSurface, wsSurface element.Node
+	isChatView := route.IsPrimaryChat()
+	if isChatView {
 		var promptDeck element.Node
 		if len(promptSnap.Items) > 0 {
 			promptDeck = prompts.Dock(prompts.DockProps{
@@ -1324,7 +1365,7 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			})
 		}
 
-		body = chat.View(t, vp, chat.ViewProps{
+		chatSurface = chat.View(t, vp, chat.ViewProps{
 			Shell:          shellSnap,
 			Session:        sessSnap,
 			Voice:          voiceSnap,
@@ -1352,6 +1393,7 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			},
 			OnNewSession: func() {
 				if canCreateSession {
+					lastWorkRoute.Current = nil
 					r.OpenSession("")
 				}
 			},
@@ -1370,6 +1412,7 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			OnOpenContext:    func() { setContextUsageOpen(true) },
 			OnOpenSessCfg:    func() { setSessionSettingsOpen(true) },
 			OnOpenFiles:      func() { composerTools.setFiles(true) },
+			OnOpenUndo:       func() { setCheckpointsOpen(true) },
 			OnOpenDetails: func() {
 				for _, s := range shellSnap.Sessions {
 					if s != nil && s.GetId() == sessSnap.SessionID {
@@ -1736,13 +1779,13 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 						Account: rem.GetAccount(),
 					})
 				case agentv1.RemedyKind_REMEDY_KIND_RUN_DOCTOR:
-					navigate(nav.Route{View: nav.ViewSettings, Section: "doctor"})
+					navigate(nav.SettingsRoute(nav.SettingsSystem, "diagnostics", "doctor", ""))
 				case agentv1.RemedyKind_REMEDY_KIND_CHANGE_KEY,
 					agentv1.RemedyKind_REMEDY_KIND_CHECK_ENDPOINT,
 					agentv1.RemedyKind_REMEDY_KIND_ADD_CREDIT,
 					agentv1.RemedyKind_REMEDY_KIND_OPEN_PROVIDERS,
 					agentv1.RemedyKind_REMEDY_KIND_CONNECT_PROVIDER:
-					navigate(nav.Route{View: nav.ViewModels, Section: "providers", Argument: prov})
+					navigate(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", prov))
 				case agentv1.RemedyKind_REMEDY_KIND_PICK_MODEL, agentv1.RemedyKind_REMEDY_KIND_CHOOSE_EFFORT:
 					setSessionSettingsOpen(true)
 				case agentv1.RemedyKind_REMEDY_KIND_COMPRESS:
@@ -1786,37 +1829,111 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 			OnDismissSide: turns.dismissSide,
 			OnMessageMenu: turns.openMenu,
 			OnSubagents:   turns.openSubagents,
-		})
-	} else {
-		body = views.Render(views.RouterProps{
-			Runtime:      r,
-			Viewport:     vp,
-			Route:        route,
-			RefreshRev:   refreshRev,
-			OnNavigate:   navigate,
-			OnSignIn:     func(req engines.SignInRequest) { reqCp := req; setSignInReq(&reqCp) },
-			OnOpenWidget: func(w *extensionsv1.Widget, arg string) { setActiveWidget(&widgetLaunch{Widget: w, Arg: arg}) },
-			OnNotice:     pushNotice,
+			OnOpenPalette: func() { setPaletteOpen(true) },
 		})
 	}
+	// Keep originating non-Chat Canvas warm behind DisplayNone while inspecting Settings so Esc / Return preserves state.
+	if route.EffectiveView() == nav.ViewSettings && warmCanvasRef.Current != nil {
+		wc := *warmCanvasRef.Current
+		warmCanvasSurface = component.Box(component.Props{
+			Key:     "warm-canvas-" + string(wc.EffectiveView()),
+			Display: style.DisplayNone,
+		}, views.Render(views.RouterProps{
+			Runtime:      r,
+			Viewport:     vp,
+			Route:        wc,
+			RefreshRev:   refreshRev,
+			OnNavigate:   navigate,
+			OnReplace:    navigateReplace,
+			OnSignIn:     func(req engines.SignInRequest) { reqCp := req; setSignInReq(&reqCp) },
+			OnOpenWidget:  func(w *extensionsv1.Widget, arg string) { setActiveWidget(&widgetLaunch{Widget: w, Arg: arg}) },
+			OnOpenSession: func(id string) { r.OpenSession(id); navReset(chatHome) },
+			OnNotice:      pushNotice,
+		}))
+	}
+	if !isChatView {
+		var activeContent element.Node
+		if route.EffectiveView() == nav.ViewSettings {
+			activeContent = settings.View(settings.ViewProps{
+				Runtime:      r,
+				Viewport:     vp,
+				Route:        route,
+				ReturnLabel:  navStack.OriginLabel(),
+				OnReturn:     func() { navPop() },
+				RefreshRev:   refreshRev,
+				OnNavigate:   navigate,
+				OnReplace:    navigateReplace,
+				OnSignIn:     func(req engines.SignInRequest) { reqCp := req; setSignInReq(&reqCp) },
+				OnOpenWidget: func(w *extensionsv1.Widget, arg string) { setActiveWidget(&widgetLaunch{Widget: w, Arg: arg}) },
+				OnNotice:     pushNotice,
+			})
+		} else {
+			activeContent = views.Render(views.RouterProps{
+				Runtime:       r,
+				Viewport:      vp,
+				Route:         route,
+				ReturnLabel:   navStack.OriginLabel(),
+				OnReturn:      func() { navPop() },
+				RefreshRev:    refreshRev,
+				OnNavigate:    navigate,
+				OnReplace:     navigateReplace,
+				OnSignIn:      func(req engines.SignInRequest) { reqCp := req; setSignInReq(&reqCp) },
+				OnOpenWidget:  func(w *extensionsv1.Widget, arg string) { setActiveWidget(&widgetLaunch{Widget: w, Arg: arg}) },
+				OnOpenSession: func(id string) { r.OpenSession(id); navReset(chatHome) },
+				OnNotice:      pushNotice,
+			})
+		}
+		wsSurface = component.Box(component.Props{
+			Key:       "active-view-" + string(route.EffectiveView()),
+			Width:     style.Full,
+			Height:    style.Full,
+			FlexGrow:  1,
+			FlexBasis: style.Zero,
+			MinWidth:  style.Zero,
+			MinHeight: style.Zero,
+		}, activeContent)
+	}
+	body = component.Col(component.Props{
+		Width:     style.Full,
+		Height:    style.Full,
+		FlexGrow:  1,
+		FlexBasis: style.Zero,
+		MinWidth:  style.Zero,
+		MinHeight: style.Zero,
+	}, chatSurface, warmCanvasSurface, wsSurface)
 
-	// Global modals: Ctrl+K Palette, ? Keyboard Shortcuts Dialog, Universal SignIn, On-Demand Widget, Parting Quit Confirm
+	// Global modals: Command Palette, Keyboard Shortcuts, Universal SignIn, On-Demand Widget, Parting Quit Confirm
 	var overlays []element.Node
+
+	var onFindConfig func(context.Context, string) ([]*configv1.Hit, error)
+	if svcs != nil && svcs.Config != nil {
+		cfgSvc := svcs.Config
+		onFindConfig = func(ctx context.Context, q string) ([]*configv1.Hit, error) {
+			resp, err := cfgSvc.Find(ctx, &configv1.FindRequest{Query: q})
+			if err != nil {
+				return nil, err
+			}
+			return resp.GetHits(), nil
+		}
+	}
 
 	overlays = append(overlays, nav.CommandPalette(nav.PaletteProps{
 		Open:         state.Bind(paletteOpen, setPaletteOpen),
 		InitialQuery: paletteQuery,
 		CurrentRoute: route,
+		ReturnLabel:  navStack.OriginLabel(),
+		OnReturn:     func() { navPop() },
 		Shell:        shellSnap,
 		BaseCmds:     baseCmds,
+		OnFindConfig: onFindConfig,
 		OnRoute:      navigate,
 		OnSession: func(sid string) {
-			setRoute(nav.Route{View: nav.ViewChat})
+			navPush(chatHome)
 			r.OpenSession(sid)
 		},
 		OnSlashRun: sendText,
 		OnSlashPrefill: func(prefix string) {
-			setRoute(nav.Route{View: nav.ViewChat})
+			navPush(chatHome)
 			setComposer(prefix)
 		},
 		OnClose: func() {
@@ -1828,7 +1945,7 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 	if notifOpen {
 		openPrompt := func(it rt.PromptItem) {
 			setNotifOpen(false)
-			setRoute(nav.Route{View: nav.ViewChat})
+			navPush(chatHome)
 			if it.SessionID != "" && it.SessionID != sessSnap.SessionID {
 				r.OpenSession(it.SessionID)
 			}
@@ -1850,10 +1967,15 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		overlays = append(overlays, kit.ModalDialog(t, kit.ModalDialogProps{
 			ID:       "shortcuts-dialog",
 			Title:    "Keyboard shortcuts",
-			MaxWidth: 62,
+			MaxWidth: 66,
 			Open:     state.Bind(shortcutsOpen, setShortcutsOpen),
 			OnClose:  func() { setShortcutsOpen(false) },
-		}, renderShortcutsBody(t, baseCmds)))
+		}, component.ScrollView(component.ScrollViewProps{
+			Props: component.Props{
+				Width:     style.Full,
+				MaxHeight: style.Cells(max(vp.H-10, 10)),
+			},
+		}, renderShortcutsBody(c, t))))
 	}
 
 	if signInReq != nil {
@@ -2045,15 +2167,6 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		}))
 	}
 
-	if shellLine != nil {
-		overlays = append(overlays, engines.ShellLineDialog(engines.ShellLineDialogProps{
-			Runtime:  r,
-			Line:     *shellLine,
-			OnClose:  func() { setShellLine(nil) },
-			OnNotice: pushNotice,
-		}))
-	}
-
 	if sessDialog != nil {
 		overlays = append(overlays, renderSessionDialog(
 			r,
@@ -2069,16 +2182,26 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		))
 	}
 
+	overlays = append(overlays, composerTools.overlays(t)...)
+
+	// Place turns (including ActivityDialog) before Shell/Trees/Header drawers so dialogs launched
+	// from ActivityDialog or HeaderBar always render cleanly on top with deterministic z-order.
+	if dlg := turns.overlay(t, curApp, sessSnap, state.Bind(composer, setComposer), func() { sendText("/retry") }, pushNotice, func() { setShellLine(new(string)) }, func() { setTreesOpen(true) }); dlg != nil {
+		overlays = append(overlays, dlg)
+	}
+	if shellLine != nil {
+		overlays = append(overlays, engines.ShellLineDialog(engines.ShellLineDialogProps{
+			Runtime:  r,
+			Line:     *shellLine,
+			OnClose:  func() { setShellLine(nil) },
+			OnNotice: pushNotice,
+		}))
+	}
 	if treesOpen {
 		overlays = append(overlays, engines.TreesDialog(engines.TreesDialogProps{
 			Runtime: r,
 			OnClose: func() { setTreesOpen(false) },
 		}))
-	}
-	overlays = append(overlays, composerTools.overlays(t)...)
-
-	if dlg := turns.overlay(t, curApp, sessSnap, state.Bind(composer, setComposer), func() { sendText("/retry") }, pushNotice, func() { setShellLine(new(string)) }, func() { setTreesOpen(true) }); dlg != nil {
-		overlays = append(overlays, dlg)
 	}
 	if dlg := chatModels.Overlay(t); dlg != nil {
 		overlays = append(overlays, dlg)
@@ -2093,6 +2216,28 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		overlays = append(overlays, engines.ContextUsageDialog(engines.ContextUsageDialogProps{
 			Runtime: r,
 			OnClose: func() { setContextUsageOpen(false) },
+		}))
+	}
+	if profilesOpen {
+		overlays = append(overlays, engines.ProfilesDialog(engines.ProfilesDialogProps{
+			Runtime:  r,
+			OnClose:  func() { setProfilesOpen(false) },
+			OnNotice: pushNotice,
+		}))
+	}
+	if voiceOpen {
+		overlays = append(overlays, engines.VoiceDialog(engines.VoiceDialogProps{
+			Runtime:    r,
+			OnNavigate: navigate,
+			OnClose:    func() { setVoiceOpen(false) },
+			OnNotice:   pushNotice,
+		}))
+	}
+	if checkpointsOpen {
+		overlays = append(overlays, views.CheckpointsDialog(views.CheckpointsDialogProps{
+			Runtime:  r,
+			OnClose:  func() { setCheckpointsOpen(false) },
+			OnNotice: pushNotice,
 		}))
 	}
 
@@ -2118,7 +2263,7 @@ var shell = component.New(func(c *state.Ctx, r *rt.Runtime) element.Node {
 		FlexShrink: style.Off,
 	}, header)
 	bodyPad := style.Edges{Left: style.Cells(padX), Right: style.Cells(padX - 1)}
-	if route.View == nav.ViewChat {
+	if route.IsPrimaryChat() {
 		// Chat owns its own symmetric content margins so the full-width composer bar runs 0-gap edge to edge.
 		bodyPad = style.Edges{}
 	}
@@ -2616,23 +2761,19 @@ func describePromptNotice(it rt.PromptItem) (kindLabel, title, detail string, to
 	return "Action", "Pending request", "", style.Warning
 }
 
-// renderShortcutsBody renders a crisp, zero-touching, zero-0-pad-BG grouped shortcuts list
-// using consistent "Ctrl+K" notation matching the top bar.
-func renderShortcutsBody(t style.Theme, cmds []component.Command) element.Node {
+// renderShortcutsBody renders every bindable command and editor shortcut dynamically from component.KeyBindings.
+func renderShortcutsBody(c *state.Ctx, t style.Theme) element.Node {
+	km := component.UseKeyMap(c)
+	keySvc := state.Use(c, keys.Current)
+
 	var groups []string
-	byGroup := map[string][]component.Command{}
-	for _, cmd := range cmds {
-		if len(cmd.Keys) == 0 {
-			continue
-		}
-		g := cmd.Group
-		if g == "" {
-			g = "General"
-		}
+	byGroup := map[string][]keys.Spec{}
+	for _, spec := range keys.Catalog {
+		g := cmp.Or(spec.Group, "General")
 		if _, seen := byGroup[g]; !seen {
 			groups = append(groups, g)
 		}
-		byGroup[g] = append(byGroup[g], cmd)
+		byGroup[g] = append(byGroup[g], spec)
 	}
 
 	var sections []element.Node
@@ -2642,38 +2783,26 @@ func renderShortcutsBody(t style.Theme, cmds []component.Command) element.Node {
 		}
 		var rows []element.Node
 		rows = append(rows, component.Text(g, style.Style{FG: t.FGSecondary, Attrs: style.Bold}))
-		for _, cmd := range byGroup[g] {
-			key := formatShortcutKey(cmd.Keys[0])
+		for _, spec := range byGroup[g] {
+			keyLabel := keys.Format(km.First(spec.ID, spec.Default...))
+			keyFG := t.Primary
+			if keyLabel == "" {
+				keyLabel = "Unbound"
+				keyFG = t.FGDisabled
+			}
+			var customBadge element.Node
+			if keySvc != nil && keySvc.IsCustom(spec.ID) {
+				customBadge = component.Text("custom", style.Style{FG: t.FGDisabled, TextWrap: style.WrapNone, FlexShrink: style.Off})
+			}
 			rows = append(rows, component.Row(component.Props{Width: style.Full, Gap: 2, AlignItems: style.Center},
-				component.Text(key, style.Style{FG: t.Primary, Attrs: style.Bold, Width: style.Cells(10), TextWrap: style.WrapNone, FlexShrink: style.Off}),
-				component.Text(cmd.Label, style.Style{FG: t.FG, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapWord}),
+				component.Text(keyLabel, style.Style{FG: keyFG, Attrs: style.Bold, Width: style.Cells(14), TextWrap: style.WrapNone, FlexShrink: style.Off}),
+				component.Text(spec.Label, style.Style{FG: t.FG, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapWord}),
+				customBadge,
 			))
 		}
 		sections = append(sections, component.Col(component.Props{Width: style.Full, Gap: 0}, rows...))
 	}
 	return component.Col(component.Props{Width: style.Full, Gap: 1}, sections...)
-}
-
-func formatShortcutKey(raw string) string {
-	parts := strings.Split(raw, "+")
-	for i, part := range parts {
-		if len(part) == 0 {
-			continue
-		}
-		switch strings.ToLower(part) {
-		case "ctrl":
-			parts[i] = "Ctrl"
-		case "alt":
-			parts[i] = "Alt"
-		case "shift":
-			parts[i] = "Shift"
-		case "esc":
-			parts[i] = "Esc"
-		default:
-			parts[i] = strings.ToUpper(part)
-		}
-	}
-	return strings.Join(parts, "+")
 }
 
 func formatTranscriptMarkdown(sess *sessionsv1.Session, transcripts []*sessionsv1.Transcript) string {

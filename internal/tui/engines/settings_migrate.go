@@ -27,17 +27,20 @@ import (
 )
 
 type migrateSnapshot struct {
-	Rev       uint64
-	Busy      string
-	Imports   []*migratev1.Imported
-	Cleaned   []*migratev1.Aside
-	Standings []*migratev1.Standing
+	Rev           uint64
+	Busy          string
+	SourcesLoaded bool
+	Sources       []*migratev1.Source
+	Imports       []*migratev1.Imported
+	Cleaned       []*migratev1.Aside
+	Standings     []*migratev1.Standing
 }
 
-// MigratePanelProps configures the import sources and import history in Settings.
+// MigratePanelProps configures the import sources and import history in Settings or Storage.
 type MigratePanelProps struct {
 	Runtime  *rt.Runtime
 	Sources  []*migratev1.Source
+	Compact  bool
 	OnReload func()
 	OnNotice func(string)
 }
@@ -68,6 +71,27 @@ var MigratePanel = component.New(func(c *state.Ctx, p MigratePanelProps) element
 	svcs := p.Runtime.Services()
 	ready := svcs != nil && svcs.Migrate != nil
 
+	loadSources := func() {
+		if p.Sources != nil || svcs == nil || svcs.Migrate == nil {
+			return
+		}
+		go func() {
+			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+			defer cancel()
+			var srcs []*migratev1.Source
+			if resp, err := svcs.Migrate.Sources(bg, &migratev1.SourcesRequest{}); err == nil {
+				srcs = resp.GetSources()
+			}
+			update(func(s *migrateSnapshot) { s.SourcesLoaded = true; s.Sources = srcs })
+		}()
+	}
+	reloadAll := func() {
+		if p.OnReload != nil {
+			p.OnReload()
+		}
+		loadSources()
+	}
+
 	state.UseEffect(c, func() state.Cleanup {
 		cli := p.Runtime.Client()
 		if cli == nil {
@@ -85,6 +109,7 @@ var MigratePanel = component.New(func(c *state.Ctx, p MigratePanelProps) element
 			icebath.FollowOptions{})
 		ptr.Store(f)
 		refresh()
+		loadSources()
 		return func() { f.Stop() }
 	}, state.On(p.Runtime, shell.Profile, shell.ServerAddress))
 
@@ -136,7 +161,7 @@ var MigratePanel = component.New(func(c *state.Ctx, p MigratePanelProps) element
 			default:
 				notice(importSummary(done, res, failed))
 			}
-			p.OnReload()
+			reloadAll()
 		}()
 	}
 	ask := func(props kit.ConfirmDialogProps, then func()) {
@@ -208,23 +233,36 @@ var MigratePanel = component.New(func(c *state.Ctx, p MigratePanelProps) element
 						return
 					}
 					notice("Archived to " + resp.GetTo())
-					p.OnReload()
+					reloadAll()
 				}()
 			})
 		}()
 	}
 
-	nodes := []element.Node{
-		kit.SectionHead(t, "Other agents", "Import credentials, sessions, and settings from compatible agents"),
+	sources := p.Sources
+	if sources == nil {
+		sources = snap.Sources
+	}
+	var nodes []element.Node
+	if !p.Compact {
+		nodes = append(nodes, kit.SectionHead(t, "Other agents", "Import credentials, sessions, and settings from compatible agents"))
 	}
 	if snap.Busy != "" {
 		nodes = append(nodes, kit.LoadingRow(t, snap.Busy))
 	}
-	if len(p.Sources) == 0 {
-		nodes = append(nodes, kit.EmptyState(t, "No external agent profiles detected", "Compatible installations appear here automatically.", nil))
+	if len(sources) == 0 {
+		if p.Compact {
+			if snap.SourcesLoaded || p.Sources != nil {
+				nodes = append(nodes, kit.GroupCard(t, "Import from other agents", "None detected", nil,
+					component.Text("Compatible agent profiles appear here automatically when detected.", style.Style{FG: t.FGSecondary, TextWrap: style.WrapWord}),
+				))
+			}
+		} else {
+			nodes = append(nodes, kit.EmptyState(t, "No external agent profiles detected", "Compatible installations appear here automatically.", nil))
+		}
 	}
 	var rows []element.Node
-	for _, s := range p.Sources {
+	for _, s := range sources {
 		src := s
 		meta := ""
 		if src.GetPasted() && len(src.GetPlaces()) == 0 {
@@ -271,11 +309,11 @@ var MigratePanel = component.New(func(c *state.Ctx, p MigratePanelProps) element
 		}
 		if detected {
 			acts = append(acts,
-				kit.PrimaryBtn("mig-review-"+src.GetName(), "Review & import", style.Primary, func() { setReviewing(src) }),
+				kit.PrimaryBtn("mig-review-"+src.GetName(), "Import", style.Primary, func() { setReviewing(src) }),
 			)
 		} else {
 			acts = append(acts,
-				kit.SecondaryBtn("mig-review-"+src.GetName(), "Review & import", style.ToneAuto, func() { setReviewing(src) }),
+				kit.SecondaryBtn("mig-review-"+src.GetName(), "Import", style.ToneAuto, func() { setReviewing(src) }),
 			)
 		}
 		rows = append(rows, kit.ListRow(t, src.GetTitle(), meta, src.GetAbout(), acts...))
@@ -382,7 +420,7 @@ var MigratePanel = component.New(func(c *state.Ctx, p MigratePanelProps) element
 			Runtime:  p.Runtime,
 			Source:   reviewing,
 			OnClose:  func() { setReviewing(nil) },
-			OnReload: p.OnReload,
+			OnReload: reloadAll,
 		}).Key("mig-plan"))
 	}
 	if confirm.ID != "" {

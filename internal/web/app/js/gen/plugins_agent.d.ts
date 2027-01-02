@@ -3060,7 +3060,7 @@ export interface ChangesRequest {
   /** Profile whose changes to send. Empty sends the changes of every profile. */
   profile: string
   /**
-   * Topics to send, such as "cron", "projects", "skills", "platforms", "pairing", "pet", "hatches", "webhooks", "webhook_deliveries",
+   * Topics to send, such as "cron", "projects", "skills", "platforms", "pairing", "webhooks", "webhook_deliveries",
    * "languages", "memory" and "readiness". Empty sends every topic.
    */
   topics: string[]
@@ -3070,7 +3070,7 @@ export const ChangesRequest: $.Message<ChangesRequest>
 /** Signal that something a client lists changed, so the client fetches it again. */
 export interface Change {
   /**
-   * What changed: "cron", "projects", "skills", "platforms", "pairing", "pet", "hatches", "webhooks", "webhook_deliveries",
+   * What changed: "cron", "projects", "skills", "platforms", "pairing", "webhooks", "webhook_deliveries",
    * "languages" (the catalogs a client carries through LanguageService.Carry changed, the id is the client name), "readiness" (whether
    * a new message of the profile can be answered changed: ChatResponse.ready, the id is empty), "memory" (the agent's notes changed, the
    * ids are the note files that did, or a note change started or stopped waiting for approval, without ids. A note file another program

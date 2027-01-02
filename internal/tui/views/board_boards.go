@@ -106,6 +106,7 @@ type boardSectionProps struct {
 	OnOpenPlan       func()
 	OnSection        func(string)
 	OnNotice         func(string)
+	HideHead         bool
 }
 
 var boardDialog = component.New(func(c *state.Ctx, p boardDialogProps) element.Node {
@@ -182,14 +183,14 @@ var boardDialog = component.New(func(c *state.Ctx, p boardDialogProps) element.N
 		},
 	}
 
-	// Focused board-management modal (Swarms, Workers, Activity, and Diagnostics now live directly in Work → Swarms).
+	// Focused board-management modal (Swarms, Workers, Activity, and Diagnostics live in Work → Swarms).
 	opts := []kit.SegmentOption{
 		{Label: "Boards", Value: "boards"},
 		{Label: "Overview", Value: "overview"},
 		{Label: "Subscriptions", Value: "subscriptions"},
 	}
-	if section == "workers" || section == "swarms" || section == "activity" || section == "diagnostics" {
-		opts = append(opts, kit.SegmentOption{Label: strings.ToUpper(section[:1]) + section[1:], Value: section})
+	if section != "boards" && section != "overview" && section != "subscriptions" {
+		section = "boards"
 	}
 	var tabs element.Node
 	if p.Viewport.W < kit.WideFrom {
@@ -206,14 +207,6 @@ var boardDialog = component.New(func(c *state.Ctx, p boardDialogProps) element.N
 	switch section {
 	case "overview":
 		body = boardOverview(sp)
-	case "activity":
-		body = boardActivity(sp)
-	case "workers":
-		body = boardWorkers(sp)
-	case "diagnostics":
-		body = boardDiagnostics(sp)
-	case "swarms":
-		body = boardSwarms(sp)
 	case "subscriptions":
 		body = boardSubscriptions(sp)
 	default:
@@ -820,7 +813,7 @@ var boardOverview = component.New(func(c *state.Ctx, p boardSectionProps) elemen
 				if p.OnCloseDialog != nil {
 					p.OnCloseDialog()
 				}
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "kanban"})
+				p.OnNavigate(nav.ResolveConfigRoute("kanban", "kanban"))
 			})
 		}
 		rows = append(rows, kit.GroupCard(t, "Details", "", detailsAct, boardFacts(t,

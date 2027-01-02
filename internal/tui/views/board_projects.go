@@ -1021,7 +1021,7 @@ var projectSessions = component.New(func(c *state.Ctx, p projectSessionsProps) e
 			sessRows = append(sessRows, kit.ListRow(t, title, meta, "", kit.SecondaryBtn("proj-sess-"+sid, "Open", style.ToneAuto, func() {
 				p.Runtime.OpenSession(sid)
 				if p.OnNavigate != nil {
-					p.OnNavigate(nav.Route{View: nav.ViewChat})
+					p.OnNavigate(nav.CanvasRoute(nav.ViewConversations, "chat", "", "", ""))
 				} else if p.OnNotice != nil {
 					p.OnNotice("Opened " + title)
 				}
@@ -1201,7 +1201,7 @@ var projectReposDialog = component.New(func(c *state.Ctx, p projectReposProps) e
 	if p.OnNavigate != nil {
 		actions = append(actions, kit.SecondaryBtn("proj-repos-settings", "Scan settings", style.ToneAuto, func() {
 			closeDialog()
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "projects.roots"})
+			p.OnNavigate(nav.ResolveConfigRoute("projects.roots", "projects"))
 		}))
 	}
 	if policy := resp.GetPolicy(); policy != nil {

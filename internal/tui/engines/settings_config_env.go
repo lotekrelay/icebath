@@ -58,6 +58,8 @@ type environmentData struct {
 type EnvironmentPanelProps struct {
 	Runtime   *rt.Runtime
 	Editing   bool // the raw file editor is open
+	Compact   bool
+	Embedded  bool
 	OnEdit    func(kind string)
 	OnChanged func()
 	OnNotice  func(string)
@@ -80,6 +82,7 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 	varReveal, setVarReveal := state.UseState(c, false)
 	removing, setRemoving := state.UseState(c, "")
 	lookupKey, setLookupKey := state.UseState(c, "")
+	rawEditKind, setRawEditKind := state.UseState(c, "")
 
 	updateData := func(fn func(*environmentData)) {
 		muRef.Current.Lock()
@@ -118,12 +121,13 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 		}()
 	}
 
+	editing := p.Editing || rawEditKind != ""
 	state.UseEffect(c, func() state.Cleanup {
-		if !p.Editing {
+		if !editing {
 			reload()
 		}
 		return nil
-	}, state.On(p.Runtime, shell.Profile, shell.ServerAddress, p.Editing))
+	}, state.On(p.Runtime, shell.Profile, shell.ServerAddress, editing))
 
 	// run executes one change and asks for consent when the server requires it.
 	// When inlineErr is true (modal open displaying data.Err), errors render inline without a duplicate top toast.
@@ -233,10 +237,24 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 		headActs = append(headActs, component.Spinner(component.SpinnerProps{Props: component.Props{FG: t.Primary, FlexShrink: style.Off}}))
 	}
 	headActs = append(headActs, kit.SecondaryBtn("env-check", "Check", style.ToneAuto, reload))
-	rows := []element.Node{kit.SectionHead(t, "Environment", "Settings files, saved keys, and variables", headActs...)}
+	var rows []element.Node
+	if !p.Compact && !p.Embedded {
+		rows = append(rows, kit.SectionHead(t, "Environment", "Settings files, saved keys, and variables", headActs...))
+	} else if len(headActs) > 0 {
+		rows = append(rows, component.Row(component.Props{Width: style.Full, JustifyContent: style.End, Gap: 1, FlexShrink: style.Off}, headActs...))
+	}
 	if !data.Loaded {
 		return component.Col(component.Props{Width: style.Full, Gap: 1}, append(rows, kit.LoadingRow(t, "Checking settings..."))...)
 	}
+
+	openEdit := func(kind string) {
+		if p.OnEdit != nil {
+			p.OnEdit(kind)
+			return
+		}
+		setRawEditKind(kind)
+	}
+	canEdit := p.OnEdit != nil || (svcs != nil && svcs.Config != nil)
 
 	var fileRows []element.Node
 	ownPath := data.Files.GetOwn()
@@ -250,8 +268,11 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 		if !data.Files.GetOwnExists() {
 			meta = "Not created yet"
 		}
-		fileRows = append(fileRows, kit.ListRow(t, lbl, meta, ownPath,
-			kit.SecondaryBtn("env-edit-yaml", "Edit", style.ToneAuto, func() { p.OnEdit("yaml") })))
+		var editBtn element.Node
+		if canEdit {
+			editBtn = kit.SecondaryBtn("env-edit-yaml", "Edit", style.ToneAuto, func() { openEdit("yaml") })
+		}
+		fileRows = append(fileRows, kit.ListRow(t, lbl, meta, ownPath, editBtn))
 	}
 	if sharedPath != "" && sharedPath != ownPath {
 		meta := "All profiles"
@@ -264,8 +285,11 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 			btnID = "env-edit-yaml"
 			kind = "yaml"
 		}
-		fileRows = append(fileRows, kit.ListRow(t, "Shared config.yaml", meta, sharedPath,
-			kit.SecondaryBtn(btnID, "Edit", style.ToneAuto, func() { p.OnEdit(kind) })))
+		var sharedBtn element.Node
+		if canEdit {
+			sharedBtn = kit.SecondaryBtn(btnID, "Edit", style.ToneAuto, func() { openEdit(kind) })
+		}
+		fileRows = append(fileRows, kit.ListRow(t, "Shared config.yaml", meta, sharedPath, sharedBtn))
 	}
 	if data.Files.GetRemote() != "" {
 		fileRows = append(fileRows, kit.ListRow(t, "Remote config", "", data.Files.GetRemote()))
@@ -275,8 +299,11 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 		if !data.Files.GetEnvExists() {
 			meta = "Not created yet"
 		}
-		fileRows = append(fileRows, kit.ListRow(t, ".env", meta, env,
-			kit.SecondaryBtn("env-edit-env", "Edit", style.ToneAuto, func() { p.OnEdit("env") })))
+		var envBtn element.Node
+		if canEdit {
+			envBtn = kit.SecondaryBtn("env-edit-env", "Edit", style.ToneAuto, func() { openEdit("env") })
+		}
+		fileRows = append(fileRows, kit.ListRow(t, ".env", meta, env, envBtn))
 	}
 	if backups := data.Files.GetBackups(); backups != "" {
 		fileRows = append(fileRows, kit.ListRow(t, "Config backups", "", backups))
@@ -288,8 +315,14 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 	if h := strings.TrimSpace(data.Files.GetHost()); h != "" {
 		hostSub = "Host: " + h
 	}
-	if card := kit.GroupCard(t, "Files", hostSub, nil, fileRows...); card != nil {
+	var filesAct element.Node
+	if p.Compact {
+		filesAct = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, headActs...)
+	}
+	if card := kit.GroupCard(t, "Files", hostSub, filesAct, fileRows...); card != nil {
 		rows = append(rows, card)
+	} else if p.Compact {
+		rows = append(rows, component.Row(component.Props{Width: style.Full, JustifyContent: style.End, FlexShrink: style.Off}, headActs...))
 	}
 
 	var managedRows []element.Node
@@ -546,8 +579,9 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 				}),
 			))
 		}
+		// Keep the widget type stable across name edits and Show/Hide toggles so focus never drops mid-keystroke.
 		var valInput element.Node
-		if !isSecret || varReveal {
+		if varTarget != nil && !varTarget.GetSecret() {
 			valInput = component.Box(component.Props{FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
 				kit.AutoTextArea(kit.AutoTextAreaProps{
 					ID:            "env-var-value",
@@ -555,7 +589,7 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 					MinRows:       1,
 					MaxRows:       6,
 					SubmitOnEnter: true,
-					AutoFocus:     varTarget != nil,
+					AutoFocus:     true,
 					InModal:       true,
 					OnSubmit:      func(string) { saveVar() },
 				}),
@@ -601,6 +635,20 @@ var EnvironmentPanel = component.New(func(c *state.Ctx, p EnvironmentPanelProps)
 				kit.PrimaryBtn("env-var-save", "Save", style.Primary, saveVar),
 			},
 		}, component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, body...)))
+	case rawEditKind != "":
+		rows = append(rows, RawFileDialog(RawFileDialogProps{
+			Runtime: p.Runtime,
+			Kind:    rawEditKind,
+			Files:   data.Files,
+			OnClose: func() { setRawEditKind("") },
+			OnSaved: func() {
+				reload()
+				if p.OnChanged != nil {
+					p.OnChanged()
+				}
+			},
+			OnNotice: notice,
+		}))
 	}
 	return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, rows...)
 })

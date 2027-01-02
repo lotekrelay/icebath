@@ -2,6 +2,7 @@ package kit_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/lotekrelay/matrix/style"
 	"github.com/lotekrelay/matrix/utility"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
 	"github.com/lotekrelay/icebath/v3/internal/tui/theme"
 )
@@ -117,18 +119,21 @@ func TestResponsiveWorkbenchZeroRemountAcrossBreakpoint(t *testing.T) {
 	}
 }
 
-func TestHeaderBarInteractiveCallbacks(t *testing.T) {
-	var serverClicks, profileClicks, pausedClicks, updateClicks int
+func TestHeaderBarInteractiveCallbacksAndZeroPUA(t *testing.T) {
+	var serverClicks, profileClicks, pausedClicks, updateClicks, brandClicks, contextClicks int
 
 	root := component.New(func(c *state.Ctx, _ struct{}) element.Node {
 		th := state.Use(c, app.Theme)
 		vp := state.Use(c, app.Viewport)
 		return kit.HeaderBar(th, vp, kit.HeaderProps{
+			ContextLabel:  "Work / Boards",
 			ServerName:    "local",
 			ProfileName:   "work",
 			Paused:        true,
 			UpdateVersion: "v3.2.1",
 			HasUnread:     true,
+			OnBrand:       func() { brandClicks++ },
+			OnContext:     func() { contextClicks++ },
 			OnServer:      func() { serverClicks++ },
 			OnProfile:     func() { profileClicks++ },
 			OnPaused:      func() { pausedClicks++ },
@@ -136,27 +141,50 @@ func TestHeaderBarInteractiveCallbacks(t *testing.T) {
 		})
 	})
 
-	h := utility.Render(t, root(struct{}{}), &utility.Options{
+	km := keys.DefaultMap().With(component.KeyMap{keys.CmdPalette: {"ctrl+p"}})
+	h := utility.Render(t, element.Provide(component.KeyBindings, km, root(struct{}{})), &utility.Options{
 		Options: app.Options{
 			Size:  style.Size{W: 144, H: 40},
 			Theme: theme.Dark,
 		},
 	})
 
-	for _, id := range []string{"hdr-server", "hdr-profile", "hdr-paused", "hdr-update"} {
+	// Palette trigger dynamically reflects rebound KeyBindings ("Ctrl+P", never hardcoded "Ctrl+K").
+	scrWide := h.Screen().String()
+	if !strings.Contains(scrWide, "Ctrl+P") {
+		t.Fatalf("expected wide header palette trigger to display rebound Ctrl+P:\n%s", scrWide)
+	}
+	// Zero Nerd Font PUA glyphs anywhere in HeaderBar.
+	for _, r := range scrWide {
+		if r >= 0xE000 && r <= 0xF8FF {
+			t.Fatalf("HeaderBar rendered Nerd Font PUA glyph U+%04X:\n%s", r, scrWide)
+		}
+	}
+	// Voice indicator MUST be 0 cells when idle.
+	if len(h.Find(utility.Query{ID: "hdr-voice"})) > 0 {
+		t.Fatalf("idle header must not render hdr-voice")
+	}
+
+	for _, id := range []string{"hdr-brand", "hdr-context", "hdr-server", "hdr-profile", "hdr-paused", "hdr-update"} {
 		h.Click(h.Get(utility.Query{ID: id}))
 		h.Advance(16 * time.Millisecond)
 	}
-	if serverClicks != 1 || profileClicks != 1 || pausedClicks != 1 || updateClicks != 1 {
-		t.Fatalf("header clicks = (server:%d profile:%d paused:%d update:%d), want all 1",
-			serverClicks, profileClicks, pausedClicks, updateClicks)
+	if brandClicks != 1 || contextClicks != 1 || serverClicks != 1 || profileClicks != 1 || pausedClicks != 1 || updateClicks != 1 {
+		t.Fatalf("header clicks = (brand:%d ctx:%d server:%d profile:%d paused:%d update:%d), want all 1",
+			brandClicks, contextClicks, serverClicks, profileClicks, pausedClicks, updateClicks)
 	}
 
-	// Compact header should not glue "·" onto the bell icon.
+	// Compact header (80x24): Palette trigger remains legible ("Jump · ^P", never collapses to bare icon) and zero PUA.
 	h.Resize(style.Size{W: 80, H: 24})
 	h.Advance(30 * time.Millisecond)
-	if len(h.Find(utility.Query{Text: "·\uf49a"})) > 0 {
-		t.Fatalf("compact unread bell must not concatenate '·' directly onto bell glyph")
+	scrCompact := h.Screen().String()
+	if !strings.Contains(scrCompact, "Jump · ^P") {
+		t.Fatalf("compact header must show legible 'Jump · ^P' trigger:\n%s", scrCompact)
+	}
+	for _, r := range scrCompact {
+		if r >= 0xE000 && r <= 0xF8FF {
+			t.Fatalf("compact HeaderBar rendered Nerd Font PUA glyph U+%04X:\n%s", r, scrCompact)
+		}
 	}
 }
 
@@ -472,5 +500,37 @@ func TestActionMenuSkipsDisabledItems(t *testing.T) {
 	h.Advance(20 * time.Millisecond)
 	if len(picked) != 1 || picked[0] != "second" {
 		t.Fatalf("keyboard nav did not skip disabled items: got %v, want [second]", picked)
+	}
+}
+
+func TestSegmentedBarClickInModal(t *testing.T) {
+	var cur string
+	root := component.New(func(c *state.Ctx, _ struct{}) element.Node {
+		th := state.Use(c, app.Theme)
+		choice, setChoice := state.UseState(c, "")
+		cur = choice
+		return kit.ModalDialog(th, kit.ModalDialogProps{
+			ID:       "seg-modal",
+			Title:    "Worktree",
+			MaxWidth: 76,
+			OnClose:  func() {},
+		}, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center, JustifyContent: style.SpaceBetween, FlexWrap: style.On, FlexShrink: style.Off},
+			kit.SegmentedBar("wt-choice", []kit.SegmentOption{
+				{ID: "wt-choice-auto", Label: "Auto", Value: ""},
+				{Label: "Keep", Value: "keep"},
+				{Label: "Archive", Value: "archive"},
+				{Label: "Discard", Value: "discard"},
+			}, choice, setChoice),
+			kit.SecondaryBtn("wt-settle", "Apply", style.Primary, func() {}),
+		))
+	})
+	h := utility.Render(t, root(struct{}{}), &utility.Options{
+		Options: app.Options{Size: style.Size{W: 144, H: 44}, Theme: theme.Dark},
+	})
+	h.Advance(30 * time.Millisecond)
+	h.Click(h.Get(utility.Query{ID: "wt-choice-archive"}))
+	h.Advance(30 * time.Millisecond)
+	if cur != "archive" {
+		t.Fatalf("clicking wt-choice-archive selected %q, want archive", cur)
 	}
 }

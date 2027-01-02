@@ -201,7 +201,7 @@ func TestQAAutomation(t *testing.T) {
 	// Cron: scheduler status, suggestions, tabbed form, preview, address check
 	waitText("Disk report")
 	waitText("Scheduler")
-	waitText("Inbox (1)")
+	waitText("1 unread")
 	shot("01_cron")
 	scrollClickID("cron-sug-more")
 	waitText("No new suggestions")
@@ -223,8 +223,9 @@ func TestQAAutomation(t *testing.T) {
 	h.Press("esc")
 	h.Advance(100 * time.Millisecond)
 
-	// Templates
-	clickID(t, h, "cron-tpl-btn")
+	// Templates (inside + New schedule split menu)
+	clickID(t, h, "cron-new-btn-more")
+	clickText("From template...")
 	waitText("Create a cron job from a template")
 	shot("03_templates")
 	bps, err := svcs.Cron.Blueprints(ctx, &cronv1.BlueprintsRequest{})
@@ -310,26 +311,25 @@ func TestQAAutomation(t *testing.T) {
 	waitText("every 3 hours")
 	compact("01_cron")
 
-	// Inbox: Details now shows the full agent reply inline
-	clickID(t, h, "auto-inbox")
+	// Inbox: inline on Schedules & loops — Details shows the full agent reply inline
 	waitText("1 unread")
 	shot("11_inbox")
 	inbox, err := svcs.Cron.Inbox(ctx, &cronv1.InboxRequest{})
 	must("inbox", err)
 	inboxSess := inbox.GetItems()[0].GetSession()
-	clickID(t, h, "inbox-run-"+inboxSess)
+	scrollClickID("inbox-run-" + inboxSess)
 	waitText("Two meetings today, both before noon.")
 	waitText("Attempt 1")
 	shot("11_inbox_run")
 	clickID(t, h, "run-detail-done")
-	clickID(t, h, "inbox-open-"+inboxSess+"-more")
+	scrollClickID("inbox-open-" + inboxSess + "-more")
 	clickText("Mark read")
 	waitText("0 unread")
 	compact("11_inbox")
 
-	// Loops: session picker, heartbeat, status, newline writable folders
-	clickID(t, h, "auto-loops")
-	clickID(t, h, "beat-new-btn")
+	// Loops: dedicated Loops sub-view in Automations canvas.
+	clickID(t, h, "auto-tab-loops")
+	scrollClickID("beat-new-btn")
 	clickID(t, h, "loop-new-sess")
 	clickText("Deploy watch")
 	fill("loop-new-every", "45m")
@@ -337,7 +337,7 @@ func TestQAAutomation(t *testing.T) {
 	shot("12_heartbeat_new")
 	clickID(t, h, "loop-new-submit")
 	h.WaitFor(func() bool { return !hasID("loop-new-modal") }, 5*time.Second)
-	clickID(t, h, "loop-detail-"+sessID+"-heartbeat")
+	scrollClickID("loop-detail-" + sessID + "-heartbeat")
 	waitText("Check the deploy")
 	if hasID("loop-detail-save") {
 		t.Fatalf("Save folders must stay hidden while writable folders are clean")
@@ -353,7 +353,7 @@ func TestQAAutomation(t *testing.T) {
 	compact("14_loops")
 
 	// Webhooks: listener banner, create, test modal, details, edit, rotate
-	clickID(t, h, "auto-webhooks")
+	clickID(t, h, "auto-tab-webhooks")
 	waitText("Turn on listener")
 	clickID(t, h, "hook-new-btn")
 	fill("hook-new-name", "ci")
@@ -380,12 +380,13 @@ func TestQAAutomation(t *testing.T) {
 	shot("17_webhooks")
 	compact("17_webhooks")
 
-	// Unattended runs and deliveries
-	clickID(t, h, "auto-runs")
+	// Unattended runs & deliveries (Activity -> Overview runs)
+	clickID(t, h, "hdr-search")
+	h.Type("runs")
+	h.Press("enter")
 	h.Advance(200 * time.Millisecond)
 	shot("18_runs")
 	compact("18_runs")
-	clickID(t, h, "auto-deliveries")
 	waitText("Targets")
 	waitText("Sending")
 	if hasText("Target: ") {
@@ -393,39 +394,42 @@ func TestQAAutomation(t *testing.T) {
 	}
 	shot("19_deliveries")
 	compact("19_deliveries")
-	clickID(t, h, "dlv-subtab-targets")
+	scrollClickID("dlv-subtab-targets")
 	waitText("Delivery targets")
 	fill("dlv-check-addr", "notice")
 	waitText("→ Notice")
-	clickID(t, h, "dlv-subtab-deliveries")
+	scrollClickID("dlv-subtab-deliveries")
 	waitText("Sending")
-	clickID(t, h, "dlv-filter-waiting")
+	scrollClickID("dlv-filter-waiting")
 	queue, err := svcs.Runner.Deliveries(ctx, &runnerv1.DeliveriesRequest{States: []string{"waiting"}})
 	must("deliveries", err)
 	stuckID := queue.GetDeliveries()[0].GetId()
-	h.WaitFor(func() bool { return hasID("dlv-drop-"+stuckID) && !hasText("Morning briefing") }, 5*time.Second)
+	h.WaitFor(func() bool { return hasID("dlv-drop-" + stuckID) }, 5*time.Second)
 	shot("19_deliveries_waiting")
-	clickID(t, h, "dlv-drop-"+stuckID)
+	scrollClickID("dlv-drop-" + stuckID)
 	clickID(t, h, "dlv-drop-confirm-confirm")
 	waitText("No waiting deliveries")
 	settle()
-	clickID(t, h, "dlv-filter-failed")
+	scrollClickID("dlv-filter-failed")
 	h.WaitFor(func() bool { return hasID("dlv-resend-" + stuckID) }, 5*time.Second)
 	shot("19_deliveries_failed")
-	clickID(t, h, "dlv-run-"+stuckID)
+	scrollClickID("dlv-run-" + stuckID)
 	waitText("Attempt 1")
 	shot("19_deliveries_run")
 	clickID(t, h, "run-detail-done")
 	h.Advance(200 * time.Millisecond)
-	if hasText("Morning briefing") {
+	if !hasID("dlv-resend-" + stuckID) {
 		t.Fatalf("the Failed filter must survive opening run details")
 	}
-	clickID(t, h, "dlv-resend-"+stuckID)
+	scrollClickID("dlv-resend-" + stuckID)
 	clickID(t, h, "dlv-resend-confirm-confirm")
 	waitText("No failed deliveries")
 
-	// Batches: full options form, JobsPanel OnOpen, rows, log
-	clickID(t, h, "auto-batch")
+	// Batches: Automations -> Batches sub-view
+	clickID(t, h, "hdr-search")
+	h.Type("Batches")
+	h.Press("enter")
+	h.Advance(150 * time.Millisecond)
 	clickID(t, h, "batch-new-btn")
 	clickID(t, h, "batch-form-tab-execution")
 	waitText("Default (4)")
@@ -513,7 +517,7 @@ func TestQAAutomationOpenChat(t *testing.T) {
 		OnNavigate: func(r nav.Route) { went = r },
 	}), &utility.Options{Options: app.Options{Size: style.Size{W: 144, H: 44}, Theme: theme.Dark}})
 	clickID(t, h, "inbox-open-"+sess)
-	if went.View != nav.ViewChat || runtime.ActiveSessionID() != sess {
+	if went.View != nav.ViewConversations || runtime.ActiveSessionID() != sess {
 		t.Fatalf("Open chat went to %q with session %q, want %q", went.View, runtime.ActiveSessionID(), sess)
 	}
 }

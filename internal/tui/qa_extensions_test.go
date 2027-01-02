@@ -195,7 +195,7 @@ func TestQAExtensions(t *testing.T) {
 	}
 
 	clickID(t, h, "hdr-search")
-	h.Type("Extensions")
+	h.Type("Plugins")
 	h.Press("enter")
 	waitID("wig-enable-weather")
 	shot("ext_01_section.png")

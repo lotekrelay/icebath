@@ -897,6 +897,7 @@ type deliveriesPanelProps struct {
 	Runtime        *rt.Runtime
 	Live           *runnerv1.ListResponse
 	Compact        bool
+	Inline         bool
 	Filter         string
 	OnFilter       func(string)
 	OnOpenRun      func(autoRunRef)
@@ -1007,17 +1008,19 @@ var deliveriesPanel = component.New(func(c *state.Ctx, p deliveriesPanelProps) e
 	}
 
 	var headActs []element.Node
-	if p.OnOpenSettings != nil {
-		headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
-			ID:        "dlv-refresh",
-			Label:     "Refresh",
-			OnDefault: func() { bumpRev(0) },
-			Options: []kit.SplitOption{
-				{ID: "dlv-settings", Label: "Delivery settings", Run: p.OnOpenSettings},
-			},
-		}))
-	} else {
-		headActs = append(headActs, kit.SecondaryBtn("dlv-refresh", "Refresh", style.ToneAuto, func() { bumpRev(0) }))
+	if !p.Inline {
+		if p.OnOpenSettings != nil {
+			headActs = append(headActs, kit.SplitButton(kit.SplitButtonProps{
+				ID:        "dlv-refresh",
+				Label:     "Refresh",
+				OnDefault: func() { bumpRev(0) },
+				Options: []kit.SplitOption{
+					{ID: "dlv-settings", Label: "Delivery settings", Run: p.OnOpenSettings},
+				},
+			}))
+		} else {
+			headActs = append(headActs, kit.SecondaryBtn("dlv-refresh", "Refresh", style.ToneAuto, func() { bumpRev(0) }))
+		}
 	}
 
 	subBar := kit.SegmentedBar("dlv-subtab", []kit.SegmentOption{
@@ -1027,7 +1030,9 @@ var deliveriesPanel = component.New(func(c *state.Ctx, p deliveriesPanelProps) e
 
 	var header element.Node
 	var rows []element.Node
-	if p.Compact {
+	if p.Inline {
+		header = kit.SectionHead(t, "Deliveries", "Queued outputs and delivery targets", subBar)
+	} else if p.Compact {
 		header = component.Row(component.Props{
 			Width:          style.Full,
 			JustifyContent: style.SpaceBetween,
@@ -1124,9 +1129,14 @@ var deliveriesPanel = component.New(func(c *state.Ctx, p deliveriesPanelProps) e
 		}
 	}
 
-	nodes := []element.Node{
-		autoPinnedSection(header, kit.KeyedScrollBody("auto-body-deliveries-"+subTab, false, rows...)),
+	var bodyNode element.Node
+	if p.Inline {
+		inlineItems := append([]element.Node{header}, rows...)
+		bodyNode = component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, inlineItems...)
+	} else {
+		bodyNode = autoPinnedSection(header, kit.KeyedScrollBody("auto-body-deliveries-"+subTab, false, rows...))
 	}
+	nodes := []element.Node{bodyNode}
 	if resending != nil {
 		q := resending
 		nodes = append(nodes, autoResendDeliveryConfirm(t, q, func() { setResending(nil) }, func() {

@@ -755,7 +755,7 @@ var ProviderDialog = component.New(func(c *state.Ctx, p ProviderDialogProps) ele
 								return "Loading " + mdl, nil
 							})
 						}),
-						modelsCompactBtn("provcfg-unload-"+mdl, "Unload", t.FGDisabled, data.Busy, func() {
+						modelsCompactBtn("provcfg-unload-"+mdl, "Unload", t.FGDisabled, data.Busy || !isLoaded, func() {
 							run(func(bg context.Context) (string, error) {
 								resp, err := svcs.Providers.Unload(bg, &providerv1.UnloadRequest{Provider: pname, Model: mdl})
 								return resp.GetSaid(), err
@@ -907,7 +907,7 @@ var ProviderDialog = component.New(func(c *state.Ctx, p ProviderDialogProps) ele
 			loadUsage()
 		}))
 		if data.Status == nil {
-			body = append(body, kit.LoadingRow(t, "Loading status..."))
+			body = append(body, kit.DotListRow(t, t.FGDisabled, "Authentication", "Not checked yet", "", acts...))
 			break
 		}
 		body = append(body, kit.DotListRow(t, dot, "Authentication", meta, data.Status.GetError(), acts...))

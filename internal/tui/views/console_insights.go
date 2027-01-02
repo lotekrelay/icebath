@@ -51,11 +51,13 @@ func renderUsageCards(t style.Theme, a *sessionsv1.AnalyticsResponse, narrow boo
 		if day, err := time.Parse(time.DateOnly, label); err == nil {
 			label = day.Format("Mon Jan 2")
 		}
-		days = append(days, component.Row(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off},
+		days = append(days, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
 			component.Text(label, style.Style{FG: t.FGSecondary, Width: style.Cells(11), TextWrap: style.WrapNone, FlexShrink: style.Off}),
 			component.Text(strings.Repeat("█", filled), style.Style{FG: t.Primary, Width: style.Cells(barW), TextWrap: style.WrapNone, FlexShrink: style.Off}),
-			component.Text(fmt.Sprintf("%s tokens · %s · $%.2f", formatTokens(tokens), kit.Plural64(d.GetApiCalls(), "call", "calls"), d.GetEstimatedCost()),
-				style.Style{FG: t.FG, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapTruncate}),
+			component.Text(fmt.Sprintf("%s · %s", formatTokens(tokens), kit.Plural64(d.GetApiCalls(), "call", "calls")),
+				style.Style{FG: t.FGSecondary, FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero, TextWrap: style.WrapTruncate}),
+			component.Text(fmt.Sprintf("$%.2f", d.GetEstimatedCost()),
+				style.Style{FG: t.FG, TextWrap: style.WrapNone, FlexShrink: style.Off}),
 		))
 	}
 	if len(days) > 0 {

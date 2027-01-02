@@ -315,6 +315,10 @@ var AccountDialog = component.New(func(c *state.Ctx, p AccountDialogProps) eleme
 								if err != nil {
 									return "", err
 								}
+								p.Runtime.RefreshProviders()
+								if p.OnChanged != nil {
+									p.OnChanged()
+								}
 								p.OnClose()
 								if p.OnNotice != nil {
 									p.OnNotice(resp.GetSaid())
@@ -324,7 +328,7 @@ var AccountDialog = component.New(func(c *state.Ctx, p AccountDialogProps) eleme
 						},
 					})
 				}), false))
-		} else if has(providerv1.AccountAction_ACCOUNT_ACTION_REMOVE) || !acc.GetSignsIn() {
+		} else if has(providerv1.AccountAction_ACCOUNT_ACTION_REMOVE) {
 			body = append(body, kit.Hairline(t, 1), kit.SettingRow(t, "Remove account", "", "Deletes saved credentials for this account.",
 				kit.SecondaryBtn("acccfg-remove", "Remove", style.Danger, func() {
 					p.OnConfirm(&confirmModelAction{
@@ -337,6 +341,10 @@ var AccountDialog = component.New(func(c *state.Ctx, p AccountDialogProps) eleme
 								resp, err := svcs.Providers.RemoveAccount(bg, &providerv1.RemoveAccountRequest{Provider: pname, Account: aname})
 								if err != nil {
 									return "", err
+								}
+								p.Runtime.RefreshProviders()
+								if p.OnChanged != nil {
+									p.OnChanged()
 								}
 								p.OnClose()
 								if p.OnNotice != nil {

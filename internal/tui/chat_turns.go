@@ -418,9 +418,13 @@ func (ct *chatTurns) overlay(t style.Theme, curApp *app.App, sess rt.SessionSnap
 			Runtime: ct.r, SessionID: sid, OnClose: ct.close, OnNotice: notice, OnOpenSession: ct.openSession,
 		})
 	case turnRunning:
+		initTab := strings.TrimSpace(open.Text)
+		if initTab == "" {
+			initTab = "running"
+		}
 		return engines.ActivityDialog(engines.ActivityDialogProps{
 			Runtime:       ct.r,
-			InitialTab:    "running",
+			InitialTab:    initTab,
 			OnClose:       ct.close,
 			OnNotice:      notice,
 			OnOpenSession: ct.openSession,
@@ -969,10 +973,16 @@ var turnCommandDialog = component.New(func(c *state.Ctx, p turnCommandProps) ele
 		go func() {
 			resp, err := p.Runtime.RunCommand(p.Runtime.Ctx(), val)
 			next := turnCommandState{Line: val, Output: strings.TrimSpace(resp.GetOutput())}
+			outcome := strings.ToLower(strings.TrimSpace(resp.GetOutcome()))
+			isFailedOutcome := false
+			switch outcome {
+			case "failed", "error", "denied", "refused", "rejected", "unknown", "invalid":
+				isFailedOutcome = true
+			}
 			switch {
 			case err != nil:
 				next.Failed, next.Output = true, rt.DescribeError(err).Message
-			case resp.GetOutcome() != "ran":
+			case isFailedOutcome:
 				next.Failed = true
 			case resp.GetReleased():
 				next.Output = strings.TrimSpace(next.Output + "\nSession is now controlled by another client.")
@@ -980,7 +990,11 @@ var turnCommandDialog = component.New(func(c *state.Ctx, p turnCommandProps) ele
 				next.Output = strings.TrimSpace(next.Output + "\nSent to the model")
 			}
 			if next.Output == "" {
-				next.Output = "Done"
+				if next.Failed {
+					next.Output = "Command did not run"
+				} else {
+					next.Output = "Done"
+				}
 			}
 			if err == nil && strings.TrimSpace(p.Composer.Get()) == p.Line {
 				p.Composer.Set("")

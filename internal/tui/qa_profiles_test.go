@@ -97,7 +97,7 @@ func (q *qaProfiles) click(id string) {
 	q.t.Helper()
 	q.wait(id, func() bool { return q.has(id) })
 	q.h.Act(func() { q.h.Get(utility.Query{ID: id}).ScrollIntoView(style.Center) })
-	q.h.Advance(50 * time.Millisecond)
+	q.h.Advance(500 * time.Millisecond)
 	clickID(q.t, q.h, id)
 }
 
@@ -231,7 +231,9 @@ func TestQAProfiles(t *testing.T) {
 	q.wait("renamed row", func() bool { return q.has("prof-detail-papers") && !q.has("prof-detail-research") })
 	q.wait("renamed dialog", func() bool { return q.has("prof-name-input") })
 	q.shot("profiles_08_renamed_dark.png")
+	q.h.Advance(9 * time.Second) // let any rename warning toast expire before clicking modal footer
 	q.click("prof-dialog-done")
+	q.wait("profile dialog closed", func() bool { return !q.has("prof-dialog") })
 
 	// Rename and delete the active profile too: this client has to follow.
 	q.click("prof-use-papers")

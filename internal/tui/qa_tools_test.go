@@ -462,7 +462,7 @@ func TestQATools(t *testing.T) {
 	wait("the subscription to go", func() bool { return !has(utility.Query{Text: "note.created"}) })
 
 	step = "language servers"
-	click("tools-nav-lsp")
+	click("set-leaf-extensions.lsp")
 	click("lsp-add")
 	click("lsp-add-submit")
 	waitText("Provide a server name")
@@ -534,7 +534,8 @@ func TestQATools(t *testing.T) {
 		return list.GetPlaces()[0]
 	}
 	name := place().GetName()
-	click("tools-nav-places")
+	click("set-leaf-extensions.tools")
+	click("tools-tabs-access")
 	waitID("place-edit-" + name)
 	shot("tools_places.png")
 	click("place-edit-" + name)
@@ -560,7 +561,7 @@ func TestQATools(t *testing.T) {
 	click("place-done")
 
 	step = "tool search"
-	click("tools-nav-tools")
+	click("tools-tabs-groups")
 	click("tools-search")
 	fill("tool-search-input", "find notes")
 	h.Press("enter")
@@ -602,11 +603,5 @@ func TestQATools(t *testing.T) {
 	waitID("lsp-manage-ty")
 	waitText("Off")
 	shot("tools_80x24_lsp_changed.png")
-	click("tools-split-compact-sec")
-	h.Press("up")
-	h.Press("up")
-	h.Press("up")
-	h.Press("enter")
-	h.Advance(200 * time.Millisecond)
-	shot("tools_80x24_places.png")
+	compact("Toolsets", "tools_80x24_places.png")
 }

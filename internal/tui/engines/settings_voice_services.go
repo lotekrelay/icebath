@@ -152,7 +152,7 @@ var voiceServicesDialog = component.New(func(c *state.Ctx, p voiceServicesProps)
 			}
 			opts = append(opts, kit.SplitOption{ID: "signin", Label: signLabel, Run: func() {
 				p.OnClose()
-				p.OnNavigate(nav.Route{View: nav.ViewModels, Section: "providers", Target: signTarget})
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "providers", signTarget, ""))
 			}})
 		}
 		for _, ch := range svc.GetChoices() {
@@ -190,14 +190,14 @@ var voiceServicesDialog = component.New(func(c *state.Ctx, p voiceServicesProps)
 			hasSettingsOpt = true
 			opts = append(opts, kit.SplitOption{ID: "settings", Label: "Settings", Run: func() {
 				p.OnClose()
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: section, Target: section})
+				p.OnNavigate(nav.ResolveConfigRoute(section, section))
 			}})
 		} else if extraSettings := svc.GetSettings(); len(extraSettings) > 0 && !svc.GetProgram() && p.OnNavigate != nil {
 			hasSettingsOpt = true
 			firstKey := extraSettings[0]
 			opts = append(opts, kit.SplitOption{ID: "settings", Label: "Settings", Run: func() {
 				p.OnClose()
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: firstKey})
+				p.OnNavigate(nav.ResolveConfigRoute(firstKey, ""))
 			}})
 		}
 

@@ -23,6 +23,7 @@ import (
 
 type webClientSnapshot struct {
 	Rev     uint64
+	Loaded  bool
 	Status  *webappv1.GetResponse
 	Busy    bool
 	Err     string
@@ -64,18 +65,19 @@ var WebClientPanel = component.New(func(c *state.Ctx, p WebClientPanelProps) ele
 	state.UseEffect(c, func() state.Cleanup {
 		svcs := p.Runtime.Services()
 		if svcs == nil || svcs.Webapp == nil {
+			update(func(s *webClientSnapshot) { s.Loaded = true; s.Status = nil; s.Err = "" })
 			return nil
 		}
 		f := icebath.Follow(p.Runtime.Ctx(), icebath.Course[webappv1.GetRequest, webappv1.GetResponse]{
 			Open:    icebath.Opens[webappv1.GetRequest, webappv1.GetResponse](svcs.Webapp.Watch),
 			Request: func(icebath.Opening) *webappv1.GetRequest { return &webappv1.GetRequest{} },
 			Take: func(resp *webappv1.GetResponse) bool {
-				update(func(s *webClientSnapshot) { s.Status, s.Err = resp, "" })
+				update(func(s *webClientSnapshot) { s.Loaded = true; s.Status, s.Err = resp, "" })
 				return true
 			},
 		}, icebath.FollowOptions{Events: func(ev icebath.FollowEvent) {
 			if ev.Kind == icebath.FollowEnded && ev.Err != nil && p.Runtime.Ctx().Err() == nil {
-				update(func(s *webClientSnapshot) { s.Err = rt.DescribeError(ev.Err).Message })
+				update(func(s *webClientSnapshot) { s.Loaded = true; s.Err = rt.DescribeError(ev.Err).Message })
 			}
 		}})
 		return func() { f.Stop() }
@@ -195,6 +197,9 @@ var WebClientPanel = component.New(func(c *state.Ctx, p WebClientPanelProps) ele
 	if web == nil {
 		if snap.Err != "" {
 			return kit.GroupCard(t, "Icebath Web Interface", "", nil, kit.StatusRow(t.Danger, t.Danger, snap.Err))
+		}
+		if snap.Loaded {
+			return kit.GroupCard(t, "Icebath Web Interface", "", nil, kit.StatusRow(t.FGDisabled, t.FGSecondary, "Server not connected — start or connect to a server to manage browser access."))
 		}
 		return kit.GroupCard(t, "Icebath Web Interface", "", nil, kit.LoadingRow(t, "Loading web interface..."))
 	}

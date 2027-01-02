@@ -63,6 +63,7 @@ type ToolsViewProps struct {
 	NavSeq     uint64
 	RefreshRev int
 	Embedded   bool
+	InlineFlow bool
 	OnNavigate func(nav.Route)
 	OnSignIn   func(engines.SignInRequest)
 	OnNotice   func(string)
@@ -145,15 +146,27 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 			})
 			return
 		}
+		needTools := !p.Embedded || section == "tools" || section == "places"
+		needMCP := !p.Embedded || section == "mcp"
+		needSandbox := !p.Embedded || section == "sandbox"
+		needLSP := !p.Embedded || section == "lsp"
 		updateData(func(d *toolsData) {
-			d.ToolsLoading = true
-			d.MCPLoading = true
-			d.LSPLoading = true
-			d.SandboxLoading = true
-			d.ToolsErr = ""
-			d.MCPErr = ""
-			d.LSPErr = ""
-			d.SandboxErr = ""
+			d.ToolsLoading = needTools
+			d.MCPLoading = needMCP
+			d.LSPLoading = needLSP
+			d.SandboxLoading = needSandbox
+			if needTools {
+				d.ToolsErr = ""
+			}
+			if needMCP {
+				d.MCPErr = ""
+			}
+			if needLSP {
+				d.LSPErr = ""
+			}
+			if needSandbox {
+				d.SandboxErr = ""
+			}
 		})
 		cwd := p.Runtime.CWD()
 		go func() {
@@ -161,7 +174,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 			defer cancel()
 			var wg sync.WaitGroup
 
-			if svcs.Tools != nil {
+			if needTools && svcs.Tools != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -178,11 +191,11 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 						}
 					})
 				}()
-			} else {
+			} else if needTools {
 				updateData(func(d *toolsData) { d.ToolsLoading = false })
 			}
 
-			if svcs.MCP != nil {
+			if needMCP && svcs.MCP != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -205,11 +218,11 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 						}
 					})
 				}()
-			} else {
+			} else if needMCP {
 				updateData(func(d *toolsData) { d.MCPLoading = false })
 			}
 
-			if svcs.Backend != nil {
+			if needSandbox && svcs.Backend != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -226,11 +239,11 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 						}
 					})
 				}()
-			} else {
+			} else if needSandbox {
 				updateData(func(d *toolsData) { d.SandboxLoading = false })
 			}
 
-			if svcs.LSP != nil {
+			if needLSP && svcs.LSP != nil {
 				wg.Add(1)
 				go func() {
 					defer wg.Done()
@@ -255,7 +268,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 						}
 					})
 				}()
-			} else {
+			} else if needLSP {
 				updateData(func(d *toolsData) { d.LSPLoading = false })
 			}
 
@@ -297,7 +310,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 		}
 		reload()
 		return nil
-	}, state.On(p.Runtime, p.RefreshRev, shellSnap.Profile))
+	}, state.On(p.Runtime, p.RefreshRev, shellSnap.Profile, section))
 
 	state.UseEffect(c, func() state.Cleanup {
 		sec := resolveSec(p.InitialSec)
@@ -462,7 +475,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 			}
 			if p.OnNavigate != nil {
 				moreOpts = append(moreOpts, kit.SplitOption{ID: "settings", Label: "Settings", DividerBefore: len(moreOpts) > 0, Run: func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "tools.mcp", Target: "tools.mcp"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "mcp", "tools.mcp", ""))
 				}})
 			}
 			if len(moreOpts) > 0 {
@@ -495,7 +508,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 			}
 			if p.OnNavigate != nil {
 				mcpHeadActs = append(mcpHeadActs, kit.SecondaryBtn("mcp-settings", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "tools.mcp", Target: "tools.mcp"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "mcp", "tools.mcp", ""))
 				}))
 			}
 			mcpHeadActs = append(mcpHeadActs, kit.SecondaryBtn("mcp-refresh", "Refresh", style.ToneAuto, func() {
@@ -567,7 +580,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 				var whBtn element.Node
 				if p.OnNavigate != nil {
 					whBtn = kit.SecondaryBtn("mcp-events-webhook-settings", "Open settings", style.ToneAuto, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "webhook_listener.enabled"})
+						p.OnNavigate(nav.ResolveConfigRoute("webhook_listener.enabled", "webhook_listener"))
 					})
 				}
 				evRows = append(evRows, kit.DotListRow(t, t.Warning, "Webhook listener is off", "", unreach, whBtn))
@@ -827,7 +840,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 			}
 			if p.OnNavigate != nil {
 				moreOpts = append(moreOpts, kit.SplitOption{ID: "settings", Label: "Settings", DividerBefore: len(moreOpts) > 0, Run: func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "tools.lsp", Target: "tools.lsp"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "lsp", "tools.lsp", ""))
 				}})
 			}
 			if len(moreOpts) > 0 {
@@ -857,7 +870,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 			}
 			if p.OnNavigate != nil {
 				lspHeadActs = append(lspHeadActs, kit.SecondaryBtn("lsp-settings", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "tools.lsp", Target: "tools.lsp"})
+					p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "lsp", "tools.lsp", ""))
 				}))
 			}
 			lspHeadActs = append(lspHeadActs, kit.SecondaryBtn("lsp-refresh", "Refresh", style.ToneAuto, reload))
@@ -895,7 +908,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 				}
 				if p.OnNavigate != nil {
 					lspActs = append(lspActs, kit.SecondaryBtn("lsp-checking-cfg", "Settings", style.ToneAuto, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "tools.lsp", Target: "tools.lsp"})
+						p.OnNavigate(nav.SettingsRoute(nav.SettingsExtensions, "lsp", "tools.lsp", ""))
 					}))
 				}
 				rows = append(rows, kit.TintPanel(t, style.Warning, 2, 1,
@@ -906,7 +919,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 				var cfgBtn element.Node
 				if p.OnNavigate != nil {
 					cfgBtn = kit.SecondaryBtn("lsp-exclude-roots-cfg", "Open settings", style.ToneAuto, func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "tools.lsp.exclude_roots"})
+						p.OnNavigate(nav.ResolveConfigRoute("tools.lsp.exclude_roots", "tools.lsp"))
 					})
 				}
 				rows = append(rows, kit.TintPanel(t, style.Danger, 2, 1,
@@ -1121,7 +1134,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 		var sbHeadActs []element.Node
 		if p.OnNavigate != nil {
 			sbHeadActs = append(sbHeadActs, kit.SecondaryBtn("sb-settings", "Settings", style.ToneAuto, func() {
-				p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "terminal", Target: "terminal"})
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsSecurity, "sandbox", "terminal", ""))
 			}))
 		}
 		sbHeadActs = append(sbHeadActs, kit.SecondaryBtn("sb-refresh", "Refresh", style.ToneAuto, reload))
@@ -1176,9 +1189,9 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 					sec, key := bk.GetSection(), cfgSetting
 					right = append(right, kit.SecondaryBtn("sb-cfg-"+bname, "Configure", style.ToneAuto, func() {
 						if key != "" {
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: key})
+							p.OnNavigate(nav.ResolveConfigRoute(key, ""))
 						} else {
-							p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: sec, Target: sec})
+							p.OnNavigate(nav.ResolveConfigRoute(sec, sec))
 						}
 					}))
 				}
@@ -1279,7 +1292,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 				var onSearchConfig func()
 				if p.OnNavigate != nil {
 					onSearchConfig = func() {
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "tools.tool_search", Target: "tools.tool_search"})
+						p.OnNavigate(nav.ResolveConfigRoute("tools.tool_search", "tools"))
 					}
 				}
 				if card := toolsSearchCard(t, srch, onSearchConfig); card != nil {
@@ -1382,7 +1395,9 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 						case lk != nil && lk.GetConfigSection() != "":
 							secTarget, resID := lk.GetConfigSection(), lk.GetResourceId()
 							right = append(right, kit.SecondaryBtn("tool-ext-"+gTitle, linkLbl, style.ToneAuto, func() {
-								p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secTarget, Target: secTarget, Argument: resID})
+								r := nav.ResolveConfigRoute(secTarget, secTarget)
+								r.Argument = resID
+								p.OnNavigate(r)
 							}))
 						case lk != nil && lk.GetSlashCommand() != "":
 							cmd, resID := lk.GetSlashCommand(), lk.GetResourceId()
@@ -1392,7 +1407,7 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 						case len(grp.GetSectionRefs()) > 0:
 							secTarget := grp.GetSectionRefs()[0].GetKey()
 							right = append(right, kit.SecondaryBtn("tool-ext-"+gTitle, linkLbl, style.ToneAuto, func() {
-								p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: secTarget, Target: secTarget})
+								p.OnNavigate(nav.ResolveConfigRoute(secTarget, secTarget))
 							}))
 						}
 						if lk != nil && strings.TrimSpace(lk.GetGuidance()) != "" && lk.GetConfigSection() == "" && lk.GetSlashCommand() == "" {
@@ -1440,7 +1455,9 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 		{ID: "tools-nav-lsp", Label: "Language servers", Value: "lsp"},
 	}
 	var wb element.Node
-	if p.Embedded {
+	if p.InlineFlow {
+		wb = kit.InlineBody("tools-inline-"+section, rows...)
+	} else if p.Embedded {
 		wb = kit.KeyedScrollBody("tools-body-"+section, false, rows...)
 	} else {
 		wb = kit.SidebarWorkbench(t, "tools-split", p.Viewport, "Tools", items, section, func(next string) {
@@ -1763,6 +1780,9 @@ var ToolsView = component.New(func(c *state.Ctx, p ToolsViewProps) element.Node 
 		)))
 	}
 
+	if p.InlineFlow {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, append([]element.Node{wb}, overlays...)...)
+	}
 	return component.Col(component.Props{Width: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinHeight: style.Zero}, append([]element.Node{wb}, overlays...)...)
 })
 

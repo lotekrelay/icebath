@@ -232,7 +232,7 @@ var WidgetDialog = component.New(func(c *state.Ctx, p WidgetDialogProps) element
 					if p.OnClose != nil {
 						p.OnClose()
 					}
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: targetSec, Target: targetKey})
+					p.OnNavigate(nav.ResolveConfigRoute(targetKey, targetSec))
 				}))
 			}
 			if strings.HasSuffix(settingKey, ".enabled") {

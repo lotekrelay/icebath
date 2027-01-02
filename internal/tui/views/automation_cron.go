@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	cronv1 "github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/cron/v1"
@@ -215,6 +216,7 @@ type cronInboxPanelProps struct {
 	Runtime       *rt.Runtime
 	Live          *cronv1.ListResponse
 	Compact       bool
+	Inline        bool
 	OnOpenRun     func(autoRunRef)
 	OnOpenSession func(string)
 	OnOpenJob     func(string)
@@ -303,17 +305,32 @@ var cronInboxPanel = component.New(func(c *state.Ctx, p cronInboxPanelProps) ele
 			defer setMarkingAll(false)
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 20*time.Second)
 			defer cancel()
+			var mu sync.Mutex
+			var wg sync.WaitGroup
+			sem := make(chan struct{}, 6)
 			var firstErr error
 			marked := 0
 			for _, sid := range sessions {
-				if _, err := cronSvc.MarkInbox(bg, &cronv1.MarkInboxRequest{Session: sid, Read: true}); err != nil {
-					if firstErr == nil {
-						firstErr = err
+				id := sid
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					if _, err := cronSvc.MarkInbox(bg, &cronv1.MarkInboxRequest{Session: id, Read: true}); err != nil {
+						mu.Lock()
+						if firstErr == nil {
+							firstErr = err
+						}
+						mu.Unlock()
+					} else {
+						mu.Lock()
+						marked++
+						mu.Unlock()
 					}
-				} else {
-					marked++
-				}
+				}()
 			}
+			wg.Wait()
 			if firstErr != nil && p.OnNotice != nil {
 				p.OnNotice(rt.DescribeError(firstErr).Message)
 			} else if p.OnNotice != nil && marked > 0 {
@@ -331,7 +348,9 @@ var cronInboxPanel = component.New(func(c *state.Ctx, p cronInboxPanelProps) ele
 		}
 		headActs = append(headActs, kit.SecondaryBtn("inbox-mark-all", lbl, style.ToneAuto, markAllRead))
 	}
-	headActs = append(headActs, kit.SecondaryBtn("inbox-refresh", "Refresh", style.ToneAuto, func() { bumpRev(0) }))
+	if !p.Inline {
+		headActs = append(headActs, kit.SecondaryBtn("inbox-refresh", "Refresh", style.ToneAuto, func() { bumpRev(0) }))
+	}
 
 	filterBar := kit.SegmentedBar("inbox-filter", []kit.SegmentOption{
 		{Label: "All", Value: "all"},
@@ -439,6 +458,28 @@ var cronInboxPanel = component.New(func(c *state.Ctx, p cronInboxPanelProps) ele
 		if card := kit.GroupCard(t, "", "", nil, cardRows...); card != nil {
 			rows = append(rows, card)
 		}
+	}
+	if p.Inline {
+		if !loaded && loadErr == "" {
+			return nil
+		}
+		if len(inbox.GetItems()) == 0 && loadErr == "" {
+			return nil
+		}
+		if len(visible) == 0 {
+			rows = nil
+			if loadErr != "" {
+				rows = append(rows, autoErrorPanel(t, loadErr))
+			}
+			rows = append(rows, component.Text("No unread inbox items.", style.Style{FG: t.FGSecondary}))
+		}
+		var cardRight element.Node
+		if len(headActs) > 0 {
+			cardRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, append([]element.Node{filterBar}, headActs...)...)
+		} else {
+			cardRight = filterBar
+		}
+		return kit.GroupCard(t, "Inbox", fmt.Sprintf("%d unread", inbox.GetUnread()), cardRight, rows...)
 	}
 	return autoPinnedSection(header, kit.KeyedScrollBody("auto-body-inbox", false, rows...))
 })
@@ -1727,7 +1768,7 @@ var cronJobDialog = component.New(func(c *state.Ctx, p cronJobDialogProps) eleme
 				}
 				sParts = append(sParts, fmt.Sprintf("triage >= %d (%s)", thresh, format))
 			}
-			infoRows = append(infoRows, kit.ListRow(t, "Script & monitor", "", strings.Join(sParts, " · ")))
+			infoRows = append(infoRows, kit.ListRow(t, "Monitor", "", strings.Join(sParts, " · ")))
 		}
 		var toolParts []string
 		if len(jb.GetSkills()) > 0 {
@@ -1753,7 +1794,7 @@ var cronJobDialog = component.New(func(c *state.Ctx, p cronJobDialogProps) eleme
 			toolParts = append(toolParts, "writable: "+strings.Join(jb.GetWritable(), ", "))
 		}
 		if len(toolParts) > 0 {
-			infoRows = append(infoRows, kit.ListRow(t, "Tools & workspace", "", strings.Join(toolParts, "\n")))
+			infoRows = append(infoRows, kit.ListRow(t, "Workspace", "", strings.Join(toolParts, "\n")))
 		}
 		var limParts []string
 		if jb.GetRepeatTimes() > 0 {
@@ -1772,7 +1813,7 @@ var cronJobDialog = component.New(func(c *state.Ctx, p cronJobDialogProps) eleme
 			limParts = append(limParts, "created "+autoTime(jb.GetCreated()))
 		}
 		if len(limParts) > 0 {
-			infoRows = append(infoRows, kit.ListRow(t, "Limits & history", "", strings.Join(limParts, " · ")))
+			infoRows = append(infoRows, kit.ListRow(t, "Limits", "", strings.Join(limParts, " · ")))
 		}
 		if rowsNode := autoDialogRows(t, infoRows...); rowsNode != nil {
 			body = append(body, rowsNode)

@@ -291,7 +291,7 @@ var hookForm = component.New(func(c *state.Ctx, p hookDialogProps) element.Node 
 		}
 		hasDetails := point.GetExample() != "" || len(point.GetAnswers()) > 0 || len(point.GetSites()) > 0
 		if hasDetails {
-			lbl := "Show event payload & responses"
+			lbl := "Show event payload"
 			if showPointInfo {
 				lbl = "Hide event details"
 			}
@@ -916,7 +916,7 @@ func renderHooksPanel(t style.Theme, p hooksPanelProps) []element.Node {
 			component.Text("Hook folders are turned off", style.Style{FG: t.Warning}),
 			kit.PlainBtn("hf-configure", "Configure", t.Primary, true, func() {
 				if p.OnNavigate != nil {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "hooks.shell.folders"})
+					p.OnNavigate(nav.ResolveConfigRoute("hooks.shell.folders", "hooks"))
 				}
 			}),
 		))

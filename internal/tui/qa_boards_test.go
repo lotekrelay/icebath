@@ -182,10 +182,10 @@ func TestQABoards(t *testing.T) {
 	click("kb-remove-confirm-confirm")
 	waitFor("the deleted board", func() bool { return boards()["old"] == nil && !has("kb-delete-old") })
 
-	// Swarms: top-level Work tab — create one and read its shared notes (blackboard).
+	// Swarms: Kanban | Swarms switcher inside Work / Boards.
 	h.Press("esc")
 	waitFor("board modal closed", func() bool { return !has("kb-sec-boards") })
-	click("board-mode-swarms")
+	click("boards-kind-swarms")
 	waitFor("the swarms section", func() bool { return sees("No swarms yet") })
 	click("kb-swarm-new")
 	waitFor("the swarm form", func() bool { return has("kb-swarm-goal") })
@@ -308,7 +308,7 @@ func TestQABoards(t *testing.T) {
 	click("kb-blackboard-close")
 
 	// Overview: facts, counts, cleanup and database check (inside Board modal).
-	click("board-mode-kanban")
+	click("boards-kind-kanban")
 	waitFor("the board button", func() bool { return has("kanban-board-btn") })
 	click("kanban-board-btn")
 	waitFor("board modal", func() bool { return has("kb-sec-overview") })
@@ -327,7 +327,7 @@ func TestQABoards(t *testing.T) {
 	// Activity: event list and kind filter (under top-level Swarms & workers).
 	h.Press("esc")
 	waitFor("board modal closed", func() bool { return !has("kb-sec-overview") })
-	click("board-mode-swarms")
+	click("boards-kind-swarms")
 	waitFor("swarms sub-tabs", func() bool { return has("work-swarms-tab-activity") })
 	click("work-swarms-tab-activity")
 	waitFor("the activity", func() bool { return has("kb-event-3") && sees("Created") })
@@ -414,7 +414,7 @@ func TestQABoards(t *testing.T) {
 		}
 		return resp.GetSubscriptions()
 	}
-	click("board-mode-kanban")
+	click("boards-kind-kanban")
 	waitFor("the board button", func() bool { return has("kanban-board-btn") })
 	click("kanban-board-btn")
 	waitFor("board modal", func() bool { return has("kb-sec-subscriptions") })
@@ -530,9 +530,7 @@ func TestQABoards(t *testing.T) {
 	}
 	h.Press("esc")
 	waitFor("board modal closed", func() bool { return !has("kb-sec") })
-	click("board-mode-compact")
-	h.Press("down")
-	h.Press("enter")
+	click("boards-kind-swarms")
 	waitFor("compact swarms", func() bool { return has("kb-swarm-new") })
 	savePNG(t, h, qaDir, "boards_80_swarms.png")
 	click("kb-swarm-new")

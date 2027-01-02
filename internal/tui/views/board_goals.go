@@ -46,6 +46,7 @@ type goalsPanelProps struct {
 	Viewport       style.Size
 	RefreshRev     uint64
 	InitialSession string
+	Inline         bool
 	OnClearInitial func()
 	OnNavigate     func(nav.Route)
 	OnNotice       func(string)
@@ -161,11 +162,11 @@ var goalsPanel = component.New(func(c *state.Ctx, p goalsPanelProps) element.Nod
 	}
 	if p.OnNavigate != nil {
 		acts = append(acts, kit.SecondaryBtn("goals-settings", "Settings", style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "agent.goals"})
+			p.OnNavigate(nav.ResolveConfigRoute("agent.goals", "agent"))
 		}))
 	}
 	if svcs != nil && svcs.Agent != nil {
-		acts = append(acts, kit.PrimaryBtn("goals-set", "Set goal", style.Primary, func() {
+		openGoalForm := func() {
 			sid := p.Runtime.ActiveSessionID()
 			title := p.Runtime.SessionStore.Get().Title
 			if sid == "" && len(shellSnap.Sessions) > 0 {
@@ -190,7 +191,12 @@ var goalsPanel = component.New(func(c *state.Ctx, p goalsPanelProps) element.Nod
 				}
 			}
 			setForm(next)
-		}))
+		}
+		if p.Inline {
+			acts = append(acts, kit.SecondaryBtn("goals-set", "+ Set goal", style.ToneAuto, openGoalForm))
+		} else {
+			acts = append(acts, kit.PrimaryBtn("goals-set", "Set goal", style.Primary, openGoalForm))
+		}
 	}
 
 	rows := []element.Node{kit.SectionHead(t, "Goals", fmt.Sprintf("%d active · %d paused", active, paused), acts...)}
@@ -234,7 +240,13 @@ var goalsPanel = component.New(func(c *state.Ctx, p goalsPanelProps) element.Nod
 		rows = append(rows, kit.EmptyState(t, "No goals", "The agent keeps working in a session until its goal is met.", nil))
 	}
 
-	nodes := []element.Node{kit.ScrollBody(false, rows...)}
+	var mainNode element.Node
+	if p.Inline {
+		mainNode = component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, rows...)
+	} else {
+		mainNode = kit.ScrollBody(false, rows...)
+	}
+	nodes := []element.Node{mainNode}
 	if open != nil {
 		nodes = append(nodes, goalDialog(goalDialogProps{
 			Runtime:  p.Runtime,

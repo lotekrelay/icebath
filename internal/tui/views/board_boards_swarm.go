@@ -33,8 +33,13 @@ var boardSwarms = component.New(func(c *state.Ctx, p boardSectionProps) element.
 	creating, setCreating := state.UseState(c, false)
 	reading, setReading := state.UseState[*kanbanv1.Row](c, nil)
 
-	rows := []element.Node{kit.SectionHead(t, "Active swarms", "Run parallel workers, verify results, and combine output",
-		kit.PrimaryBtn("kb-swarm-new", "+ New swarm", style.Primary, func() { setCreating(true) }))}
+	var rows []element.Node
+	newSwarmBtn := kit.PrimaryBtn("kb-swarm-new", "+ New swarm", style.Primary, func() { setCreating(true) })
+	if !p.HideHead {
+		rows = append(rows, kit.SectionHead(t, "Active swarms", "Run parallel workers, verify results, and combine output", newSwarmBtn))
+	} else {
+		rows = append(rows, component.Row(component.Props{Width: style.Full, JustifyContent: style.End, AlignItems: style.Center, FlexShrink: style.Off}, newSwarmBtn))
+	}
 	var found []element.Node
 	for _, tk := range p.Tasks.GetTasks() {
 		if tk.GetRole() != "swarm_root" {
@@ -846,7 +851,7 @@ var boardSubscriptions = component.New(func(c *state.Ctx, p boardSectionProps) e
 				if p.OnCloseDialog != nil {
 					p.OnCloseDialog()
 				}
-				p.OnNavigate(nav.Route{View: nav.ViewRooms, Section: "chatapps"})
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsIntegrations, "channels", "chatapps", ""))
 			})
 		}
 		homes = append(homes, kit.ListRow(t, "No home chats", "", "Mark a chat as home in Chat apps or a chat session.", openAppsBtn))

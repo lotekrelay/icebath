@@ -87,10 +87,11 @@ func TestQAConfig(t *testing.T) {
 	}
 	openPage := func(query, control string) {
 		t.Helper()
-		typeIn("settings-search", query)
+		click("hdr-search")
+		h.Type(query)
 		h.Advance(250 * time.Millisecond)
-		waitFor("search hit for "+query, func() bool { return has("cfg-hit-0") && !hasText("Searching...") })
-		click("cfg-hit-0")
+		h.Press("enter")
+		h.Advance(150 * time.Millisecond)
 		waitFor(control, func() bool { return has(control) })
 	}
 	stored := func(key string) string {
@@ -103,12 +104,12 @@ func TestQAConfig(t *testing.T) {
 	}
 
 	click("hdr-search")
-	h.Type("Settings")
+	h.Type("Preferences")
 	h.Press("enter")
-	waitFor("General settings", func() bool { return has("lang-open") })
+	waitFor("General settings", func() bool { return has("pref-open-language") })
 
 	// Languages: pick for this window, browse, export, and go back to the profile's language.
-	click("lang-open")
+	click("pref-open-language")
 	waitFor("language list", func() bool { return has("lang-use-de") })
 	savePNG(t, h, qaDir, "config_01_languages.png")
 	click("lang-use-de")
@@ -137,8 +138,8 @@ func TestQAConfig(t *testing.T) {
 	waitFor("window back to English", func() bool { return runtime.Client().Language() == "en" })
 
 	// Tables: add, reject a taken name, edit, rename, remove.
-	openPage("peers.list", "set-table-peers.list")
-	click("set-table-peers.list")
+	openPage("peers.list", "cfg-tbl-peers.list")
+	click("cfg-tbl-peers.list")
 	waitFor("peer list", func() bool { return has("set-table-add") })
 	savePNG(t, h, qaDir, "config_04_table_empty.png")
 	addPeer := func(name string) {
@@ -175,8 +176,8 @@ func TestQAConfig(t *testing.T) {
 
 	// Validate: a bad value is flagged while typing. Watch: an outside change replaces the shown value.
 	attempts := "context.compression.max_attempts"
-	openPage(attempts, "set-input-"+attempts)
-	typeIn("set-input-"+attempts, "many")
+	openPage(attempts, "cfg-in-"+attempts)
+	typeIn("cfg-in-"+attempts, "many")
 	h.Advance(400 * time.Millisecond)
 	waitFor("inline problem", func() bool { return hasText("Enter a number") })
 	savePNG(t, h, qaDir, "config_07_validate.png")
@@ -184,14 +185,14 @@ func TestQAConfig(t *testing.T) {
 	if _, err := cfg.Set(ctx, &configv1.SetRequest{Key: tail, Value: "7"}); err != nil {
 		t.Fatalf("Set %s: %v", tail, err)
 	}
-	waitFor("outside change", func() bool { return has("set-reset-" + tail) })
+	waitFor("outside change", func() bool { return has("cfg-reset-" + tail) })
 
 	// Lists show what they hold and save edits.
-	openPage("voice.stop_phrases", "set-input-voice.stop_phrases")
+	openPage("voice.stop_phrases", "cfg-in-voice.stop_phrases")
 	if !hasText("[stop]") {
 		t.Fatalf("the stop phrases row does not show its value")
 	}
-	typeIn("set-input-voice.stop_phrases", "[stop, all done]")
+	typeIn("cfg-in-voice.stop_phrases", "[stop, all done]")
 	h.Press("enter")
 	waitFor("saved list", func() bool { return strings.Contains(stored("voice.stop_phrases"), "all done") })
 
@@ -204,36 +205,36 @@ func TestQAConfig(t *testing.T) {
 		t.Fatalf("add provider: %v", err)
 	}
 	fallbacks := "agent.fallback_providers"
-	openPage(fallbacks, "set-pick-"+fallbacks)
-	click("set-pick-" + fallbacks)
-	waitFor("multi picker", func() bool { return has("picker-save") && has("picker-custom") })
-	typeIn("picker-custom", "standin:alpha-1")
-	click("picker-custom-save")
-	waitFor("first selected", func() bool { return has("pick-sel-rm-0") })
-	typeIn("picker-custom", "standin:beta-2")
-	click("picker-custom-save")
-	waitFor("second selected", func() bool { return has("pick-sel-up-1") })
-	click("pick-sel-up-1")
+	openPage(fallbacks, "cfg-pick-"+fallbacks)
+	click("cfg-pick-" + fallbacks)
+	waitFor("multi picker", func() bool { return has("cfg-picker-apply") && has("cfg-picker-custom") })
+	typeIn("cfg-picker-custom", "standin:alpha-1")
+	click("cfg-picker-add")
+	waitFor("first selected", func() bool { return has("cfg-pick-rm-0") })
+	typeIn("cfg-picker-custom", "standin:beta-2")
+	click("cfg-picker-add")
+	waitFor("second selected", func() bool { return has("cfg-pick-up-1") })
+	click("cfg-pick-up-1")
 	h.Advance(100 * time.Millisecond)
 	savePNG(t, h, qaDir, "config_07b_multi_picker.png")
 	h.Advance(6 * time.Second) // let toasts clear the dialog footer
-	click("picker-save")
+	click("cfg-picker-apply")
 	waitFor("fallback list saved", func() bool {
-		if has("settings-picker-dialog") || !has("set-reset-"+fallbacks) {
+		if has("cfg-picker-dialog") || !has("cfg-reset-"+fallbacks) {
 			return false
 		}
 		v := stored(fallbacks)
 		a, b := strings.Index(v, "standin:beta-2"), strings.Index(v, "standin:alpha-1")
 		return a >= 0 && b > a
 	})
-	click("set-pick-" + fallbacks)
-	waitFor("reopened multi picker", func() bool { return has("pick-sel-rm-0") && has("pick-sel-rm-1") })
-	click("pick-sel-rm-0")
-	waitFor("one removed", func() bool { return has("pick-sel-rm-0") && !has("pick-sel-rm-1") })
+	click("cfg-pick-" + fallbacks)
+	waitFor("reopened multi picker", func() bool { return has("cfg-pick-rm-0") && has("cfg-pick-rm-1") })
+	click("cfg-pick-rm-0")
+	waitFor("one removed", func() bool { return has("cfg-pick-rm-0") && !has("cfg-pick-rm-1") })
 	h.Advance(6 * time.Second)
-	click("picker-save")
+	click("cfg-picker-apply")
 	waitFor("fallback list trimmed", func() bool {
-		if has("settings-picker-dialog") {
+		if has("cfg-picker-dialog") {
 			return false
 		}
 		v := stored(fallbacks)
@@ -254,19 +255,14 @@ func TestQAConfig(t *testing.T) {
 	h.Advance(100 * time.Millisecond)
 	savePNG(t, h, qaDir, "config_08_prompt_size.png")
 
-	// Environment: set and remove a key.
+	// Environment & raw files live exclusively in System / Config.
 	openEnv := func() {
 		t.Helper()
 		click("hdr-search")
-		h.Type("Settings")
+		h.Type("Config")
 		h.Press("enter")
 		h.Advance(100 * time.Millisecond)
-		nodes := h.Find(utility.Query{Text: "Environment"})
-		if len(nodes) == 0 {
-			t.Fatalf("Environment is missing from the settings tree")
-		}
-		h.Click(nodes[0])
-		waitFor("environment page", func() bool { return has("env-filter") })
+		waitFor("environment page", func() bool { return has("env-filter") && has("env-edit-env") })
 	}
 	openEnv()
 	// The .env file does not exist yet, so opening it creates it.
@@ -305,8 +301,7 @@ func TestQAConfig(t *testing.T) {
 	click("env-check")
 	waitFor("diagnostics", func() bool { return hasText("no_such_section") })
 	savePNG(t, h, qaDir, "config_12_problems.png")
-	click("ws-sys-config")
-	click("cfg-raw-yaml")
+	click("env-edit-yaml")
 	waitFor("raw editor", func() bool { return has("settings-raw-editor") })
 	savePNG(t, h, qaDir, "config_13_raw_notes.png")
 	click("settings-raw-editor")
@@ -316,13 +311,15 @@ func TestQAConfig(t *testing.T) {
 	click("raw-save")
 	waitFor("syntax error", func() bool { return hasText("YAML is invalid") && has("settings-raw-dialog") })
 	savePNG(t, h, qaDir, "config_14_raw_error.png")
+	h.Advance(20 * time.Second) // let corrupt-YAML toast clear before closing modal
 	click("raw-cancel")
+	waitFor("raw dialog closed", func() bool { return !has("settings-raw-dialog") })
 
 	// Raw YAML that lowers a protection asks first.
 	if _, err := cfg.Write(ctx, &configv1.WriteRequest{Path: files.GetOwn(), Text: "approvals:\n"}); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	click("cfg-raw-yaml")
+	click("env-edit-yaml")
 	waitFor("raw editor", func() bool { return has("settings-raw-editor") && !hasText("YAML is invalid") })
 	click("settings-raw-editor")
 	h.Press("ctrl+end")
@@ -341,8 +338,7 @@ func TestQAConfig(t *testing.T) {
 	}
 
 	// 80x24.
-	click("ws-sys-env")
-	waitFor("environment page", func() bool { return has("env-filter") })
+	openEnv()
 	h.Advance(30 * time.Second)
 	h.Resize(style.Size{W: 80, H: 24})
 	waitFor("environment page", func() bool { return has("env-filter") })
@@ -350,18 +346,18 @@ func TestQAConfig(t *testing.T) {
 	show("env-filter")
 	savePNG(t, h, qaDir, "config_17_variables_80x24.png")
 	click("hdr-search")
-	h.Type("Settings")
+	h.Type("Preferences")
 	h.Press("enter")
-	waitFor("compact settings", func() bool { return has("settings-search") })
-	openPage("language.use", "lang-open")
-	show("lang-open")
+	waitFor("compact settings", func() bool { return has("settings-compact-filter") })
+	openPage("language.use", "pref-open-language")
+	show("pref-open-language")
 	savePNG(t, h, qaDir, "config_18_general_80x24.png")
-	click("lang-open")
+	click("pref-open-language")
 	waitFor("language list", func() bool { return has("lang-use-de") })
 	savePNG(t, h, qaDir, "config_19_languages_80x24.png")
 	click("lang-close")
-	openPage("peers.list", "set-table-peers.list")
-	click("set-table-peers.list")
+	openPage("peers.list", "cfg-tbl-peers.list")
+	click("cfg-tbl-peers.list")
 	waitFor("peer list", func() bool { return has("set-table-add") })
 	click("set-table-add")
 	waitFor("peer form", func() bool { return has("set-field-url") })

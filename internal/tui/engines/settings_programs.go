@@ -83,6 +83,7 @@ type programConfirm struct {
 type ProgramsPanelProps struct {
 	Runtime    *rt.Runtime
 	Programs   []*packagesv1.Program
+	Compact    bool
 	OnNavigate func(nav.Route)
 	OnNotice   func(string)
 }
@@ -476,57 +477,62 @@ var ProgramsPanel = component.New(func(c *state.Ctx, p ProgramsPanelProps) eleme
 	}
 
 	// Every block keeps its slot, nil when hidden, so focus and scroll stay put as blocks come and go.
-	top := []element.Node{
-		kit.SectionHead(t, "Programs", "Server-managed helper runtimes and CLI binaries",
-			kit.SplitButton(kit.SplitButtonProps{
-				ID:        "prog-check-all",
-				Label:     "Check all",
-				OnDefault: func() { check(nil, "Checking installed programs...") },
-				Options: []kit.SplitOption{
-					{ID: "defaults", Label: "Install missing defaults", Run: func() {
-						setConfirm(&programConfirm{
-							Title:   "Install missing defaults?",
-							Message: "Installs required programs and default helper packages that have not been removed from this profile.",
-							Label:   "Install",
-							Tone:    style.Primary,
-							Run:     installDefaults,
-						})
-					}},
-					{ID: "resolve", Label: "Find command", Run: func() {
-						setResolveInput("")
-						updateData(func(d *programsData) { d.Resolve, d.ResolveCmd, d.ResolveErr, d.Resolving = nil, "", "", false })
-						setResolveOpen(true)
-					}},
-					{ID: "env", Label: "Environment", Run: func() { showEnv(nil, "Environment") }},
-					{ID: "clean", Label: "Clean up", DividerBefore: true, Danger: true, Run: func() {
-						setConfirm(&programConfirm{
-							Title:   "Clean up programs?",
-							Message: "This deletes unused downloads and stale Python environments.",
-							Label:   "Clean up",
-							Tone:    style.Danger,
-							Run:     clean,
-						})
-					}},
-				},
-			}),
-		),
-		kit.SegmentedBar("prog-tab", []kit.SegmentOption{
-			{ID: "prog-tab-programs", Label: "Programs", Value: "programs"},
-			{ID: "prog-tab-updates", Label: "Updates", Value: "updates"},
-			{ID: "prog-tab-verify", Label: "Verify", Value: "verify"},
-			{ID: "prog-tab-history", Label: "History", Value: "history"},
-		}, tab, func(next string) {
-			setTab(next)
-			switch {
-			case next == "updates" && data.Updates == nil:
-				findUpdates()
-			case next == "verify" && data.Verify == nil:
-				verify(false)
-			case next == "history":
-				reload()
-			}
-		}),
+	progCheckBtn := kit.SplitButton(kit.SplitButtonProps{
+		ID:        "prog-check-all",
+		Label:     "Check all",
+		OnDefault: func() { check(nil, "Checking installed programs...") },
+		Options: []kit.SplitOption{
+			{ID: "defaults", Label: "Install missing defaults", Run: func() {
+				setConfirm(&programConfirm{
+					Title:   "Install missing defaults?",
+					Message: "Installs required programs and default helper packages that have not been removed from this profile.",
+					Label:   "Install",
+					Tone:    style.Primary,
+					Run:     installDefaults,
+				})
+			}},
+			{ID: "resolve", Label: "Find command", Run: func() {
+				setResolveInput("")
+				updateData(func(d *programsData) { d.Resolve, d.ResolveCmd, d.ResolveErr, d.Resolving = nil, "", "", false })
+				setResolveOpen(true)
+			}},
+			{ID: "env", Label: "Environment", Run: func() { showEnv(nil, "Environment") }},
+			{ID: "clean", Label: "Clean up", DividerBefore: true, Danger: true, Run: func() {
+				setConfirm(&programConfirm{
+					Title:   "Clean up programs?",
+					Message: "This deletes unused downloads and stale Python environments.",
+					Label:   "Clean up",
+					Tone:    style.Danger,
+					Run:     clean,
+				})
+			}},
+		},
+	})
+	var top []element.Node
+	if p.Compact {
+		top = append(top, component.Row(component.Props{Width: style.Full, JustifyContent: style.SpaceBetween, AlignItems: style.Center, Gap: 2, FlexShrink: style.Off},
+			component.Text("Managed programs", style.Style{FG: t.FGHighlight, Attrs: style.Bold}),
+			progCheckBtn,
+		))
+	} else {
+		top = append(top, kit.SectionHead(t, "Programs", "Server-managed helper runtimes and CLI binaries", progCheckBtn))
 	}
+	top = append(top, kit.SegmentedBar("prog-tab", []kit.SegmentOption{
+		{ID: "prog-tab-programs", Label: "Programs", Value: "programs"},
+		{ID: "prog-tab-updates", Label: "Updates", Value: "updates"},
+		{ID: "prog-tab-verify", Label: "Verify", Value: "verify"},
+		{ID: "prog-tab-history", Label: "History", Value: "history"},
+	}, tab, func(next string) {
+		setTab(next)
+		switch {
+		case next == "updates" && data.Updates == nil:
+			findUpdates()
+		case next == "verify" && data.Verify == nil:
+			verify(false)
+		case next == "history":
+			reload()
+		}
+	}))
 
 	var busyRow, resultBar, dialog element.Node
 	if data.Busy != "" {
@@ -702,7 +708,7 @@ var ProgramsPanel = component.New(func(c *state.Ctx, p ProgramsPanelProps) eleme
 					sec := prog.GetSection()
 					onOpenSection = func() {
 						setManage("")
-						p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: sec})
+						p.OnNavigate(nav.ResolveConfigRoute(sec, sec))
 					}
 				}
 				dialog = programManageDialog(t, prog, pinVersion, setPinVersion,

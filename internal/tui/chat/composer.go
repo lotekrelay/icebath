@@ -14,6 +14,7 @@ import (
 	"github.com/lotekrelay/matrix/style"
 	"github.com/lotekrelay/matrix/text"
 
+	"github.com/lotekrelay/icebath/v3/internal/tui/keys"
 	"github.com/lotekrelay/icebath/v3/internal/tui/nav"
 	"github.com/lotekrelay/icebath/v3/internal/tui/rt"
 	"github.com/lotekrelay/icebath/v3/internal/tui/theme"
@@ -51,8 +52,21 @@ type ComposerProps struct {
 	Compose               ComposeProps
 }
 
+type composerArgs struct {
+	Theme style.Theme
+	Props ComposerProps
+}
+
 // Composer renders the clean full-width input well as the bottom-most element of Chat.
 func Composer(t style.Theme, p ComposerProps) *element.Element {
+	return composerComp(composerArgs{Theme: t, Props: p})
+}
+
+var composerComp = component.New(func(c *state.Ctx, args composerArgs) element.Node {
+	t, p := args.Theme, args.Props
+	sessHint := keys.Hint(c, keys.CmdSessions)
+	modelsHint := keys.Hint(c, keys.CmdModels)
+	stopHint := keys.Hint(c, keys.CmdBack)
 	surf := style.Surface{Material: style.Panel, Elevation: -1}
 	restBG, restFG, _ := t.Paint(surf, 0)
 	rest := style.Style{Ink: style.Ink{BG: restBG, FG: restFG}}
@@ -179,7 +193,7 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 			ID:         "chat-sessions-toggle",
 			Label:      sessTip,
 			Tooltip:    sessTip,
-			Shortcut:   "Ctrl+B",
+			Shortcut:   sessHint,
 			Role:       "button",
 			Focusable:  false,
 			FlexShrink: style.Off,
@@ -285,7 +299,8 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 		rightRail = append(rightRail, component.Box(component.Props{
 			ID:         "composer-stop",
 			Label:      "Stop",
-			Tooltip:    "Stop response (Esc)",
+			Tooltip:    "Stop response",
+			Shortcut:   stopHint,
 			Role:       "button",
 			TabIndex:   -1,
 			FlexShrink: style.Off,
@@ -301,6 +316,27 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 				}
 			},
 		}, component.Text(stopLabel, style.Style{TextWrap: style.WrapNone})))
+	} else if p.Shell.Connected && !HasModel(p.Shell, p.Session) && p.OnRoute != nil {
+		cfgLabel := "Configure model →"
+		if p.Compact {
+			cfgLabel = "Configure →"
+		}
+		rightRail = append(rightRail, component.Box(component.Props{
+			ID:         "composer-configure-model",
+			Label:      "Configure model",
+			Tooltip:    "Open Settings / Integrations / Providers",
+			Role:       "button",
+			TabIndex:   -1,
+			FlexShrink: style.Off,
+			MouseShape: style.MouseShapePointer,
+			FG:         t.Primary,
+			When: style.When{
+				style.Hovered: {Ink: style.Ink{FG: t.FGHighlight, Underline: style.UnderlineSingle}},
+			},
+			OnClick: func(*event.MouseEvent) {
+				p.OnRoute(nav.SettingsRoute(nav.SettingsIntegrations, "providers", "providers", ""))
+			},
+		}, component.Text(cfgLabel, style.Style{TextWrap: style.WrapNone})))
 	}
 	if p.OnToggleModels != nil {
 		mdlFG := t.FGSecondary
@@ -317,7 +353,7 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 			ID:         "chat-models-toggle",
 			Label:      mdlTip,
 			Tooltip:    mdlTip,
-			Shortcut:   "Alt+M",
+			Shortcut:   modelsHint,
 			Role:       "button",
 			Focusable:  false,
 			FlexShrink: style.Off,
@@ -396,7 +432,7 @@ func Composer(t style.Theme, p ComposerProps) *element.Element {
 		Gap:        0,
 		FlexShrink: style.Off,
 	}, rail, bar)
-}
+})
 
 func composerPlaceholder(p ComposerProps) string {
 	if !p.Shell.Connected {

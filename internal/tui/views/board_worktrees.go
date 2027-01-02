@@ -545,7 +545,7 @@ var pruneWorktreesDialog = component.New(func(c *state.Ctx, p pruneWorktreesProp
 
 	body := []element.Node{
 		boardField(t, "Scope", kit.SegmentedBar("wt-prune-scope", []kit.SegmentOption{
-			{Label: "Worktrees & branches", Value: "both"},
+			{Label: "Worktrees and branches", Value: "both"},
 			{Label: "Worktrees only", Value: "trees"},
 			{Label: "Branches only", Value: "branches"},
 		}, scope, setScope)),

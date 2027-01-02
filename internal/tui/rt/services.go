@@ -48,7 +48,6 @@ import (
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/mcp/v1/mcpv1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/messaging/v1/messagingv1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/nemorelay/v1/nemorelayv1connect"
-	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/pet/v1/petv1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/projects/v1/projectsv1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/relay/v1/relayv1connect"
 	"github.com/lotekrelay/icebath-server/v2/pkg/gen/icebath/plugins/rooms/v1/roomsv1connect"
@@ -137,7 +136,6 @@ type Services struct {
 	MCP              mcpv1connect.McpServiceClient
 	Messaging        messagingv1connect.MessagingServiceClient
 	NemoRelay        nemorelayv1connect.NemoRelayServiceClient
-	Pet              petv1connect.PetServiceClient
 	Projects         projectsv1connect.ProjectServiceClient
 	Relay            relayv1connect.RelayServiceClient
 	Rooms            roomsv1connect.RoomsServiceClient
@@ -234,7 +232,6 @@ func NewServices(conn *connect.Client) *Services {
 		MCP:              mcpv1connect.NewMcpServiceClient(conn),
 		Messaging:        messagingv1connect.NewMessagingServiceClient(conn),
 		NemoRelay:        nemorelayv1connect.NewNemoRelayServiceClient(conn),
-		Pet:              petv1connect.NewPetServiceClient(conn),
 		Projects:         projectsv1connect.NewProjectServiceClient(conn),
 		Relay:            relayv1connect.NewRelayServiceClient(conn),
 		Rooms:            roomsv1connect.NewRoomsServiceClient(conn),

@@ -1,0 +1,1063 @@
+1. Command Approvals
+  - Test Command Rules
+  - Suggest Allowlist Rules
+  - List Approval Rules
+  - Allow Command
+  - Disallow Command
+  - Edit Allowlist Rule
+  - Set Profile Approval Mode
+  - Set Session Approval Mode
+2. Backups
+  - List Archives
+  - Create Archive
+  - Verify Backup
+  - Restore Backup
+  - Delete Archive
+  - Prune Archives
+  - List Snapshots
+  - Create Snapshot
+  - Delete Snapshot
+  - Prune Snapshots
+  - Preview Backup Contents
+  - Check Databases
+  - Download Archive
+  - Upload Archive
+  - Upload Archive Part
+3. Agent Desktop
+  - Get Desktop Status
+  - Start Desktop
+  - Stop Desktop
+  - Capture Thumbnail
+  - Take Control
+  - Release Control
+  - Install Desktop Packages
+  - Submit Install Password
+  - Switch Sandbox Image
+  - Watch Desktop Status
+  - Stream Desktop Display
+  - Issue Viewer Ticket
+4. Settings
+  - List Settings
+  - Get Setting
+  - Set Setting Value
+  - Set Multiple Settings
+  - Rename Table Entry
+  - Validate Setting
+  - Search Settings
+  - List Setting Options
+  - Resolve Setting Value
+  - Save Typed Setting
+  - Unset Setting
+  - List Config Files
+  - Check Config Health
+  - Show Profile Summary
+  - Read Raw File
+  - Write Raw File
+  - Seed Default File
+  - Watch Settings
+5. Debug Reports
+  - Collect Debug Report
+  - Share Debug Report
+  - Delete Shared Paste
+  - List Pending Pastes
+6. Runtime Profiler
+  - Capture Heap Dump
+  - List Memory Dumps
+  - Capture CPU Profile
+7. Health Checks
+  - List Health Checks
+  - Run Health Checks
+  - Dismiss Health Finding
+8. Client Health Checks
+  - Stream Client Check Requests
+  - Submit Client Check Results
+9. Extensions
+  - List Extensions
+  - Browse Extension Catalog
+  - Inspect Extension Source
+  - Review Extension Update
+  - Install Extension
+  - Cancel Extension Review
+  - Toggle Extension
+  - Remove Extension
+  - Verify Extension Checksums
+  - Check Extension Updates
+  - Restart Extension
+  - Watch Extensions
+  - Preview Extension Pack
+  - Install Extension Pack
+  - Cancel Pack Review
+  - Export Extension Pack
+  - List Installed Packs
+  - Remove Extension Pack
+  - Validate Extension Source
+  - List Project Extensions
+  - Decide Project Extension Approval
+  - Toggle Project Extension
+  - Forget Project Approval
+  - Set Project Extension Setting
+  - Update All Extensions
+  - List Idle Tasks
+  - Toggle Idle Task Pause
+  - Stream Extension Events
+  - Check Host Programs
+  - List Onboarding Extensions
+10. Extension Widgets
+  - List Widgets
+  - Watch Widgets
+  - Open Widget
+  - Send Widget Key
+  - Tick Widget
+  - Render Widget
+11. Chat App Access
+  - List Access Rules
+  - Approve Pairing Request
+  - Deny Pairing Request
+  - Add Allowed User
+  - Revoke User Access
+  - Block User
+  - Unblock User
+  - Clear Pairing Codes
+12. Chat Apps
+  - List Chat Apps
+  - Watch Chat Apps
+  - Reconnect Chat App
+  - Toggle Chat App
+  - Repair Chat App
+  - List Known Chats
+  - Queue Session Handoff
+  - Get Handoff Status
+  - Cancel Pending Handoff
+  - Mute Chat
+  - Pause Reconnect Retries
+13. Server Daemon
+  - Get Daemon Status
+  - Install Daemon
+  - Remove Daemon
+  - Start Daemon
+  - Stop Daemon
+  - Restart Daemon
+  - List Ticket Purposes
+  - Mint Auth Ticket
+14. Languages
+  - List Languages
+  - Get Translation Catalog
+  - Resolve Language
+  - Pick Window Language
+  - Register Client Translations
+  - Export Untranslated Strings
+15. Logs
+  - List Log Files
+  - Read Log Entries
+  - Follow Log Stream
+16. Host Machine
+  - Get Host Facts
+17. Agent Memory
+  - Get Memory State
+  - Add Memory Entry
+  - Edit Memory Entry
+  - Remove Memory Entry
+  - Approve Memory Write
+  - Reject Memory Write
+  - List Learning Journey
+  - Get Journey Node
+  - Edit Journey Node
+  - Delete Journey Node
+  - Reset Memory Notes
+  - Configure External Memory
+18. Migrations
+  - List Migration Sources
+  - Plan Migration
+  - Edit Migration Plan
+  - Apply Migration
+  - Resync Migration
+  - Undo Migration
+  - Archive Source Config
+  - List Completed Imports
+  - Watch Migrations
+19. Telemetry
+  - Get Telemetry Overview
+  - Watch Telemetry Overview
+  - Get Process Metrics
+  - List Telemetry Events
+  - Test Telemetry Export
+  - Flush Telemetry Queues
+  - Get Metrics Token
+20. Managed Packages
+  - List Packages
+  - Install Packages
+  - Remove Packages
+  - Repair Packages
+  - Check Package Updates
+  - Update Packages
+  - Pin Package Version
+  - Clean Package Cache
+  - Get Package Environment
+  - List Run History
+  - Read Step Log
+  - Verify Package Integrity
+  - Prepare Python Environment
+  - Resolve Command Path
+21. Emergency Stop
+  - Get Pause Status
+  - Activate Emergency Stop
+  - Lift Emergency Stop
+  - Watch Pause Status
+22. Peer Servers
+  - List Peers
+  - Save Peer
+  - Remove Peer
+  - Check Peer Connection
+  - Start Peer Run
+  - Get Peer Run Status
+  - Stop Peer Run
+  - List Peer Runs
+  - Watch Peer Runs
+  - Forget Peer Run
+23. Agent Turns
+  - Send Input
+  - Stop Reply
+  - Watch Session Stream
+  - Run Single Turn
+  - Close Client Window
+  - Preview Window Closure
+  - Summarize Session Visit
+  - Compare Spawn Trees
+  - List Live Sessions
+  - Unload Session
+  - End Session
+  - Renew Session
+  - Leave Session
+  - Edit User Message
+  - Approve Prompt
+  - Deny Prompt
+  - Confirm Destructive Command
+  - Answer Agent Question
+  - Dismiss Agent Questions
+  - List Subagents
+  - Interrupt Subagent
+  - Steer Active Reply
+  - Pause Subagent Spawning
+  - Tail Subagent Transcript
+  - List Spawn Trees
+  - Load Spawn Tree
+  - Pin Provider Account
+  - Handle Account Limit
+  - Finalize Sessions
+  - Report Client Command
+  - Get Session Overrides
+  - Set Session Model
+  - Set Reasoning Effort
+  - Set Busy Queue Mode
+  - Set Speed Tier
+  - Set Mixture Preset
+  - List Standing Goals
+  - Set Standing Goal
+  - Pause Standing Goal
+  - Resume Standing Goal
+  - Clear Standing Goal
+  - Wake Standing Goal
+  - Add Subgoal Criterion
+  - Remove Subgoal Criterion
+  - Clear Subgoal Criteria
+  - Check Fallback Models
+  - Add Verification Gate
+  - Remove Verification Gate
+  - Clear Verification Gates
+  - List Queued Messages
+  - Edit Queued Message
+  - Remove Queued Message
+  - Reorder Queued Message
+  - Promote Queued Message
+  - Release Held Queue
+  - Clear Message Queue
+  - Watch Live Sessions
+  - Run One-Shot Completion
+  - Get Context Usage
+  - List Session Worktrees
+  - Stage Attachment
+  - Remove Staged Attachment
+  - List Staged Attachments
+  - Detect Dropped Files
+  - React To Message
+  - Redirect Running Reply
+  - Resize Terminal View
+  - List Session Events
+  - Get Replay Buffer Stats
+  - Get Session Controls
+  - Apply Session Control
+  - Acknowledge Prompt Delivery
+  - List Active Work Roster
+  - Run Slash Command
+  - Inject External Message
+  - List Extension Methods
+  - Call Extension Method
+  - Watch Change Signals
+  - Get Session Tasks
+  - Get Host Battery
+  - Reload Environment File
+  - Set File Edit Policy
+  - Repair Working Directory
+  - Ask Side Question
+  - Start Background Task
+  - List Model Aliases
+  - Save Model Alias
+  - Remove Model Alias
+  - List Quick Commands
+  - Save Quick Command
+  - Remove Quick Command
+  - List Personalities
+  - Save Personality
+  - Remove Personality
+24. Batch Runs
+  - Get Batch Options
+  - Get Batch Details
+  - List Batch Rows
+  - Start Batch Run
+25. Bots
+  - List Bot Roster
+  - Get Bot Details
+  - Register Bot
+  - Unregister Bot
+  - Open Bot Session
+  - Archive Bot Session
+  - Send Bot Message
+  - List Bot Messages
+  - Get Bot Message
+  - Stop Bot Message
+  - Resend Bot Message
+  - Lift Bot Loop Pause
+  - List Teammate Deliveries
+  - Sync Relayed Bots
+  - Claim Relayed Messages
+  - Watch Relay Outbox
+  - Submit Relayed Reply
+  - Deliver Relayed Message
+  - Watch Bot Roster
+26. Browser Control
+  - Get Browser Status
+  - Connect Browser
+  - Disconnect Browser
+  - Close Local Browser
+  - List Browser Providers
+  - List Installed Browsers
+  - Stream One-Time Code Requests
+  - Submit One-Time Code
+27. File Checkpoints
+  - List Checkpoints
+  - Diff Checkpoint
+  - Restore Checkpoint
+  - Get Store Status
+  - Prune Checkpoints
+  - Clear Checkpoints
+28. Codex App
+  - Get Codex Status
+  - Switch Provider Backend
+  - List Codex Extras
+29. Computer Use
+  - Get Driver Status
+  - Check Driver Health
+  - List Driver Permissions
+  - Request Driver Permission
+  - List Available Drivers
+30. Relay Account Links
+  - Get Connector Status
+  - Request Link Code
+  - Get Link Code Status
+31. Scheduled Jobs
+  - List Scheduled Jobs
+  - Watch Scheduled Jobs
+  - Save Scheduled Job
+  - Pause Scheduled Job
+  - Resume Scheduled Job
+  - Remove Scheduled Job
+  - Run Job Now
+  - Cancel Job Run
+  - List Run Outputs
+  - Read Run Output
+  - List Job Notes
+  - Update Job Note
+  - List Job Blueprints
+  - Create Job From Blueprint
+  - List Job Suggestions
+  - Accept Job Suggestion
+  - Dismiss Job Suggestion
+  - Preview Schedule Expression
+  - List Job Incidents
+  - Acknowledge Job Incident
+  - Lift Rate Limit Hold
+  - List Job Inbox
+  - Mark Inbox Item
+  - Trigger Scheduler Tick
+  - Get Scheduler Status
+  - Seed Starter Suggestions
+  - Clear Accepted Suggestions
+32. Skill Curator
+  - Get Curator State
+  - Run Curator Pass
+  - Stop Curator Run
+  - Pause Curator Schedule
+  - Pin Skill
+  - Lock Skill
+  - Adopt Skill
+  - Archive Skill
+  - Restore Archived Skill
+  - Undo Curator Run
+  - Prune Unused Skills
+  - Purge Archived Skills
+  - List Skill Changes
+  - Revert Skill Change
+  - List Skill Snapshots
+  - Diff Skill Snapshot
+  - Restore Skill Snapshot
+  - Delete Skill Snapshot
+  - Take Skill Snapshot
+33. Design Packs
+  - Get Design Pack Status
+34. Client Device Bridge
+  - Bridge Client Device
+35. Disk Cleanup
+  - Get Cleanup Status
+  - Watch Cleanup Status
+  - Run Cleanup Pass
+  - Track Temporary Path
+  - Untrack Path
+  - Delete Tracked Path
+36. Egress Firewall
+  - Get Firewall Status
+  - Toggle Egress Firewall
+  - Reload Proxy Rules
+37. Media Generation
+  - List Media Services
+  - List Service Models
+  - Choose Media Service
+  - Set Generation Model
+  - Toggle Video Generation
+  - Generate Image
+  - Preview Media Image
+38. Google Meet
+  - Get Call Status
+  - Join Meeting
+  - Leave Meeting
+  - Speak In Meeting
+  - Get Call Transcript
+  - List Recorded Calls
+39. Event Hooks
+  - List Event Hooks
+  - Watch Event Hooks
+  - Add Shell Hook
+  - Edit Shell Hook
+  - Remove Shell Hook
+  - Approve Shell Hook
+  - Revoke Shell Hook
+  - Test Shell Hook
+  - Validate Hooks
+  - Approve All Hooks
+  - Test Tool Matcher
+  - Add Outbound Webhook
+  - Edit Outbound Webhook
+  - Remove Outbound Webhook
+  - Test Outbound Webhook
+  - Approve Hook Folder
+  - Revoke Hook Folder
+  - Toggle Hook Folder
+  - Test Hook Folder
+40. Kanban Boards
+  - List Boards
+  - Watch Boards
+  - Save Board
+  - Set Active Board
+  - Remove Board
+  - Get Board Details
+  - Export Board
+  - Import Board
+  - Initialize Board
+  - List Board Tasks
+  - Get Task Details
+  - Save Task
+  - Move Task
+  - Add Task Comment
+  - Assign Task
+  - Remove Task
+  - Reclaim Running Task
+  - Set Task Model
+  - Set Task Workspace
+  - Claim Task Manually
+  - Renew Task Heartbeat
+  - Attach Task File
+  - Remove Task Attachment
+  - Download Task Attachment
+  - Link Task Dependency
+  - Unlink Task Dependency
+  - Specify Triage Task
+  - Decompose Triage Task
+  - Apply Bulk Task Change
+  - Create Task Swarm
+  - Read Swarm Blackboard
+  - Post Blackboard Entry
+  - Estimate Task Size
+  - Get Worker Context
+  - Read Worker Log
+  - List Task Attempts
+  - Get Task Attempt
+  - List Active Workers
+  - Inspect Worker Status
+  - Terminate Worker Attempt
+  - Get Board Stats
+  - List Board Assignees
+  - List Task Diagnostics
+  - Get Board Workflow
+  - Configure Board Orchestration
+  - Subscribe To Task
+  - List Task Subscriptions
+  - Unsubscribe From Task
+  - List Home Channels
+  - Subscribe Home Channel
+  - Unsubscribe Home Channel
+  - Run Board Dispatch
+  - Garbage Collect Board
+  - Repair Board Database
+  - List Board Events
+  - Watch Board Events
+  - List Event Kinds
+41. Inline Shell
+  - Run Shell Command
+  - List Shell Commands
+42. Local Models
+  - Get Local Models Overview
+  - Watch Local Models Overview
+  - List Model Catalog
+  - Watch Model Catalog
+  - Refresh Model Catalog
+  - Search Hugging Face
+  - List Repository Builds
+  - Get Repository License
+  - Discover Local Servers
+  - Install Inference Engine
+  - Download Local Model
+  - Activate Local Model
+  - Select Downloaded Model
+  - Verify Model Checksums
+  - Delete Local Model
+  - Clear Engine Failure
+43. Session Loops
+  - List Session Loops
+  - Watch Session Loops
+  - Get Loop Status
+  - Configure Session Loop
+  - Configure Idle Heartbeat
+  - Set Loop Writable Folders
+  - Pause Session Loop
+  - Resume Session Loop
+  - Stop Session Loop
+  - Remove Session Loop
+44. Language Servers
+  - Get Language Server Status
+  - Install Language Servers
+  - Locate Server Binary
+  - Stop Language Servers
+  - Add Language Server
+  - Toggle Language Server
+  - Remove Language Server
+  - Trust Workspace Directories
+45. MCP Servers
+  - List MCP Servers
+  - Browse MCP Catalog
+  - Save MCP Server
+  - Validate MCP Settings
+  - Remove MCP Server
+  - Toggle MCP Server
+  - Get MCP Server
+  - Probe MCP Server
+  - Set Tool Filter
+  - Toggle Server Tools
+  - Change Server Transport
+  - Save Secret Value
+  - Check Secret Value
+  - Save Bearer Token
+  - Save Server API Key
+  - Preview Catalog Config
+  - Clone Catalog Server
+  - Add MCP Server
+  - Reload MCP Servers
+  - Watch Connection Prompts
+  - Answer Connection Prompt
+  - Recheck Connection Prompt
+  - Retry Failed Connections
+  - Get Connection Prompt
+  - Call Served Agent Tool
+  - List Served MCP Tools
+  - Call Served Chat Tool
+  - Relay MCP Stream
+  - Get MCP Endpoint
+  - List Event Subscriptions
+  - Manage Event Subscription
+46. Outbound Messaging
+  - Send Chat Message
+  - List Message Targets
+  - React To Chat Message
+47. NeMo Relay
+  - Get NeMo Relay Status
+  - Watch NeMo Relay Status
+  - Toggle NeMo Relay
+  - Read Plugins Config
+  - Save Plugins Config
+48. Projects
+  - List Projects
+  - Create Project
+  - Update Project Details
+  - Add Project Folder
+  - Remove Project Folder
+  - Set Main Folder
+  - Label Project Folder
+  - Archive Project
+  - Delete Project
+  - Set Default Project
+  - Enter Project Folder
+  - Bind Task Board
+  - Get Project Tree
+  - List Project Sessions
+  - Locate Folder Project
+  - Detect Folder Facts
+  - List Repositories
+  - Record Client Repositories
+49. Model API Relay
+  - Get Relay Status
+  - Create Relay Client
+  - Rotate Client Key
+  - Update Relay Client
+  - Remove Relay Client
+  - List Exposed Models
+  - Watch Relay Status
+50. Group Rooms
+  - Get Room Capabilities
+  - List Rooms
+  - Get Room State
+  - Read Room Log
+  - Create Room
+  - Rename Room
+  - Disband Room
+  - Send Room Message
+  - Upload Room File
+  - Withdraw Pending Upload
+  - Download Room File
+  - List Room Files
+  - Stop Room Replies
+  - Continue Room Discussion
+  - Retry Deferred Reply
+  - Discard Deferred Reply
+  - Approve Member Prompt
+  - List Shareable Peers
+  - Share Room With Peer
+  - Unshare Room From Peer
+  - Get Replica Sync State
+  - Promote Room Replica
+  - Get Room Hosting History
+  - Get Room Settings
+  - Update Room Settings
+  - Replace Room Members
+  - Demote Room Host
+  - Watch Room List
+  - Follow Room Stream
+51. Code Security Scanner
+  - Get Scanner Status
+  - Watch Scanner Status
+  - Scan Code Patterns
+52. Skills
+  - List Skills
+  - Get Skill Details
+  - Toggle Skill
+  - Reset Built-In Skill
+  - List Modified Skills
+  - Diff Built-In Skill
+  - Toggle Skill Seeding
+  - Repair Official Skills
+  - Reload Skills
+  - List Skill Bundles
+  - Save Skill Bundle
+  - Delete Skill Bundle
+  - Search Skill Hub
+  - Browse Skill Registry
+  - Inspect Hub Skill
+  - Stage Hub Skill
+  - Commit Staged Skill
+  - Discard Staged Skill
+  - Check Skill Updates
+  - Update Hub Skills
+  - Audit Installed Skills
+  - Uninstall Hub Skill
+  - List Publish Registries
+  - Publish Local Skill
+  - Export Installed Skills
+  - List Skill Taps
+  - Manage Skill Tap
+  - Trust Project Skills
+  - List Pending Skill Writes
+  - Decide Skill Write
+  - Revise Skill Write
+  - Import Skill Snapshot
+  - Watch Secret Prompts
+  - Answer Secret Prompt
+53. Spotify
+  - Get Playback State
+  - List Spotify Devices
+  - Control Playback
+54. Microsoft Teams
+  - Get Pipeline Status
+  - List Meeting Jobs
+  - Get Meeting Summary
+  - Retry Meeting Job
+  - Watch Meeting Pipeline
+55. Project Verification
+  - Run Project Verification
+  - Get Verification Status
+56. Web Search
+  - List Search Backends
+  - Choose Search Backend
+57. Inbound Webhooks
+  - List Webhooks
+  - Watch Webhooks
+  - Watch Webhook Deliveries
+  - Save Webhook
+  - Remove Webhook
+  - Rotate Webhook Secret
+  - Test Webhook
+  - List Webhook Deliveries
+  - Renew External Subscriptions
+58. Workspace Files
+  - Get Workspace Info
+  - List Directory Entries
+  - Read File
+  - Stream File
+  - Stat File
+  - Write File
+  - Rename Path
+  - Get Git Repository
+59. Git Worktrees
+  - Get Repository Root
+  - List Worktrees
+  - Audit Worktrees
+  - Prune Stale Worktrees
+  - Restore Archived Worktree
+  - Create Worktree
+  - Open Session Worktree
+  - Enter Worktree
+  - Check Worktree Cleanliness
+  - List Owned Worktrees
+  - Settle Worktree
+  - Finish Session Worktrees
+  - Recreate Removed Worktree
+60. Profiles
+  - List Profiles
+  - Get Profile Details
+  - Create Profile
+  - Delete Profile
+  - Rename Profile
+  - Export Profile Archive
+  - Upload Profile Archive
+  - Import Profile Archive
+  - Plan Distribution Install
+  - Install Profile Distribution
+  - Update Profile Distribution
+  - Get Distribution Manifest
+  - Toggle Bundled Skills
+  - Toggle Import Sync
+  - Watch Profile Lifecycle
+  - Validate Profile Switch
+  - Set Startup Profile
+  - Manage Profile Description
+  - Collapse Long Paste
+  - Manage Profile Launcher
+  - List Profile Launchers
+  - Settle Profile Cleanup
+  - Mark Profile Remote
+  - Manage Profile Persona
+61. System Prompts
+  - Measure Prompt Size
+  - List Prompt Surfaces
+62. Model Providers
+  - List Configured Providers
+  - List Provider Templates
+  - List Provider Models
+  - Evaluate Model Guards
+  - Allow Guarded Model
+  - Set Primary Model
+  - Add Provider
+  - Remove Provider
+  - Rename Provider
+  - Set Provider URL
+  - Connect Provider Credentials
+  - Remove Provider Account
+  - Select Active Account
+  - Toggle Account Rotation
+  - Toggle External Credentials
+  - Toggle Model Visibility
+  - Toggle Provider Enabled
+  - List Limit Overrides
+  - Save Limit Override
+  - Remove Limit Override
+  - Get Account Usage
+  - Renew Account Token
+  - Reset Rate Limits
+  - Reorder Account Priority
+  - Rename Provider Account
+  - Get Auth Status
+  - Import Environment Key
+  - Sign Out Provider
+  - List Retired Models
+  - Replace Retired Model
+  - Set Default Model
+  - Set Allowed Models
+  - Set Exhausted Behavior
+  - Set Model Timeouts
+  - Remove Model Timeouts
+  - Load Provider Model
+  - Unload Provider Model
+63. Sign-In Proxy
+  - Get Sign-In Proxy Status
+64. Prompt References
+  - Complete Reference Token
+  - List Reference Prefixes
+  - Format Path Reference
+  - Preview Link
+  - List Link Previewers
+  - Preview GitHub Pull Request
+  - Preview Linear Issue
+65. Remote Server
+  - Get Remote Target
+  - Watch Remote Target
+  - Set Remote Target
+  - Test Remote Connection
+66. Background Runner
+  - List Unattended Runs
+  - Watch Unattended Runs
+  - Cancel Unattended Run
+  - List Delivery Target Kinds
+  - Validate Delivery Addresses
+  - List Background Services
+  - Watch Background Services
+  - Control Background Service
+  - Wait For Services
+  - List Background Jobs
+  - Watch Background Jobs
+  - Follow Background Job
+  - Stop Background Job
+  - Resume Background Job
+  - Remove Background Job
+  - List Run Attempts
+  - Get Session Run Attempt
+  - List Origin Runs
+  - List Queued Deliveries
+  - Resend Delivery
+  - Drop Pending Delivery
+  - List Dead Targets
+  - Revive Dead Target
+67. Secret Stores
+  - List Secret Stores
+  - Reload Secret Stores
+  - Toggle Secret Store
+  - Bind Secret Variable
+  - Unbind Secret Variable
+  - Rename Bound Variable
+  - Reorder Secret Stores
+  - Forget Store Token
+  - Test Secret Store
+  - Save Store Token
+  - Get Store Setup Fields
+  - Configure Secret Store
+  - Preview Store Variables
+68. Security Audits
+  - Run Security Audit
+  - Get Latest Report
+  - Repair Security Findings
+  - Dismiss Security Finding
+69. Server Runtime
+  - Check Server Health
+  - Ping Server
+  - Get Server Capabilities
+  - Declare Client Capabilities
+  - Connect Client Session
+  - Report User Activity
+  - List Session Viewers
+  - Get Active Workload
+  - Watch Host Ownership
+  - Build Remote Link
+70. Sessions
+  - Create Session
+  - List Sessions
+  - Get Session
+  - Resolve Session
+  - Pick Session To Continue
+  - Rename Session
+  - Delete Session
+  - Update Session Flags
+  - Branch Session
+  - Search Session Messages
+  - List Rewindable Prompts
+  - Get Message Page
+  - Expand Display Message
+  - List Prompt Timeline
+  - Jump To Timeline Prompt
+  - Poll Stored Messages
+  - Export Sessions
+  - Import Transcripts
+  - Save Or Upload Sessions
+  - List Upload Destinations
+  - Restore Session Export
+  - Upload Session Export
+  - Upload Session Export Part
+  - List External Importers
+  - List Importable Sessions
+  - Adopt External Session
+  - Preview External Session
+  - List Filter Conditions
+  - Parse Session Filter
+  - Prune Sessions
+  - Archive Sessions
+  - Get Store Stats
+  - Maintain Session Store
+  - Refresh System Prompts
+  - Repair System Prompts
+  - List Lost Turns
+  - Discard Lost Turns
+  - Watch Session Changes
+  - Get Store Notices
+  - Get Usage Insights
+  - Get Usage Analytics
+  - Recap Session Activity
+  - Get Session Inventory
+71. Chat App Setup
+  - List Setup Status
+  - Install Catalog Chat App
+  - Get Vendor Setup Material
+  - Watch Setup Status
+72. First-Run Setup
+  - Get Setup Plan
+  - Record Step Action
+  - Verify Setup Step
+  - Reset Setup Plan
+  - Preview Minimal Mode
+  - Apply Minimal Mode
+  - Get Setup State
+  - Start Setup Run
+  - Skip Setup Run
+  - Watch Setup State
+73. Shell PATH
+  - Audit Shell PATH
+  - Repair Shell PATH
+74. Account Sign-In
+  - List Sign-In Subjects
+  - Start Sign-In Flow
+  - Answer Sign-In Prompt
+  - Cancel Sign-In Flow
+  - Renew Sign-In Session
+  - Sign Out Account
+75. Slash Commands
+  - List Slash Commands
+  - Complete Slash Command
+  - Resolve Named Commands
+  - Suggest Command Continuation
+76. Speech Engine
+  - Get Speech Status
+  - Synthesize Speech
+  - Transcribe Audio
+  - Start Live Dictation
+  - Feed Dictation Audio
+  - Manage Warm-Up Lease
+  - Arm Wake-Word Listener
+  - Disarm Wake-Word Listener
+  - Pause Wake Microphone
+  - Resume Wake Microphone
+  - Feed Wake Audio
+  - Get Wake-Word Status
+  - Get Direct Speech Routes
+  - Get Live Voice Status
+  - Start WebRTC Voice Session
+  - List Speech Services
+  - Add Speech Program
+  - Edit Speech Program
+  - Remove Speech Program
+  - List Microphones
+  - List Speakers
+  - Check Audio Environment
+  - Install Wake Engine
+  - List Setting Choices
+  - Choose Speech Service
+  - Configure Wake Word
+77. Voice Conversations
+  - Run Duplex Voice Stream
+  - Open Voice Stream
+  - Push Voice Input
+  - List Active Conversations
+  - Watch Voice Conversation
+  - Check Stop Phrase
+  - Start Local Voice Mode
+  - Stop Local Voice Mode
+  - Get Local Voice Status
+78. System Status
+  - Build Status Report
+  - Dump Diagnostic Text
+  - Get Live Process Health
+79. Client Status
+  - Stream Client Status Requests
+  - Submit Client Status Sections
+80. Background Processes
+  - List Processes
+  - Kill Process
+  - Stop Session Processes
+  - Send Process Input
+  - Follow Process Output
+  - Watch Processes
+81. Execution Backends
+  - List Execution Backends
+  - Prepare Execution Backend
+  - Select Execution Backend
+82. Sudo Prompts
+  - Stream Sudo Prompts
+  - Submit Sudo Password
+83. Agent Tools
+  - List Tools
+  - Toggle Tools
+  - Search Tools
+  - Configure Toolset Placement
+  - Stream Saved Tool Output
+  - Get Client Environment Rules
+84. Trajectories
+  - List Trajectory Files
+  - Toggle Trajectory Saving
+  - Upload Trajectory File
+  - Compress Trajectory
+  - Get Compression Job
+85. Uninstaller
+  - Plan Removal
+  - Run Removal
+86. Software Updates
+  - Get Update Status
+  - Check For Updates
+  - Plan Update
+  - Apply Update
+  - Set Release Channel
+  - List Release Channels
+  - List Update History
+  - Get Update Receipt
+  - Watch Update Events
+  - Settle Follow-Up Steps
+  - List Running Fleet
+  - Restart Outdated Servers
+  - Restart Current Server
+87. Autofill Vault
+  - List Vault Items
+  - Add Vault Item
+  - Get Vault Item
+  - Edit Vault Item
+  - Remove Vault Item
+  - Toggle Password Manager
+  - Move Encryption Key
+  - Unlock Password Manager
+  - Lock Password Manager
+88. Web Client
+  - Get Web Client Status
+  - Watch Web Client Status
+  - Toggle Web Client
+  - Mint Browser Sign-In Link
+  - Sign Out Browsers

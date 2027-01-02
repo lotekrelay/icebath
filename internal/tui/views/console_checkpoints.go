@@ -133,6 +133,242 @@ var checkpointDiffDialog = component.New(func(c *state.Ctx, p checkpointDiffDial
 	}, component.Col(component.Props{Width: style.Full, Gap: 1}, body...))
 })
 
+// CheckpointsDialogProps configures Chat's inline File undo (checkpoints) modal.
+type CheckpointsDialogProps struct {
+	Runtime  *rt.Runtime
+	OnClose  func()
+	OnNotice func(string)
+}
+
+type cpDialogSnap struct {
+	Rev         uint64
+	Loaded      bool
+	Err         string
+	List        *checkpointsv1.ListResponse
+	LastRestore *checkpointsv1.RestoreResponse
+}
+
+// CheckpointsDialog opens workspace file checkpoints directly over Chat so users can inspect diffs and undo edits in 1 click.
+var CheckpointsDialog = component.New(func(c *state.Ctx, p CheckpointsDialogProps) element.Node {
+	t := state.Use(c, app.Theme)
+	sessSnap := state.Use(c, p.Runtime.SessionStore)
+	storeRef := state.UseRef(c, state.NewStore(cpDialogSnap{}))
+	snap := state.Use(c, storeRef.Current)
+	diffCP, setDiffCP := state.UseState[*checkpointsv1.Checkpoint](c, nil)
+	confirmCP, setConfirmCP := state.UseState[*checkpointsv1.Checkpoint](c, nil)
+	confirmFile, setConfirmFile := state.UseState(c, "")
+	confirmAll, setConfirmAll := state.UseState(c, false)
+	reloadTick, setReloadTick := state.UseState(c, 0)
+
+	svcs := p.Runtime.Services()
+	sid := sessSnap.SessionID
+
+	state.UseEffect(c, func() state.Cleanup {
+		if svcs == nil || svcs.Checkpoints == nil || strings.TrimSpace(sid) == "" {
+			storeRef.Current.Set(cpDialogSnap{Rev: storeRef.Current.Get().Rev + 1, Loaded: true})
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(p.Runtime.Ctx(), 12*time.Second)
+		go func() {
+			defer cancel()
+			resp, err := svcs.Checkpoints.List(ctx, &checkpointsv1.ListRequest{SessionId: sid})
+			if ctx.Err() == context.Canceled {
+				return
+			}
+			cur := storeRef.Current.Get()
+			cur.Rev++
+			cur.Loaded = true
+			if err != nil {
+				cur.Err = rt.DescribeError(err).Message
+			} else {
+				cur.Err = ""
+				cur.List = resp
+			}
+			storeRef.Current.Set(cur)
+		}()
+		return cancel
+	}, state.On(p.Runtime, sid, reloadTick))
+
+	notice := func(msg string) {
+		if msg != "" && p.OnNotice != nil {
+			p.OnNotice(msg)
+		}
+	}
+	doRestore := func(hash, short, file string, all bool) {
+		if svcs == nil || svcs.Checkpoints == nil {
+			return
+		}
+		if sessSnap.Busy {
+			notice("Wait for the current response to finish before restoring files.")
+			return
+		}
+		go func() {
+			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 20*time.Second)
+			defer cancel()
+			resp, err := svcs.Checkpoints.Restore(bg, &checkpointsv1.RestoreRequest{
+				SessionId:  sid,
+				Checkpoint: hash,
+				File:       file,
+				All:        all,
+				RequestId:  rand.Text(),
+			})
+			if err != nil {
+				notice(rt.DescribeError(err).Message)
+				return
+			}
+			cur := storeRef.Current.Get()
+			cur.Rev++
+			cur.LastRestore = resp
+			storeRef.Current.Set(cur)
+			notice("Restored checkpoint " + short)
+			setReloadTick(reloadTick + 1)
+		}()
+	}
+
+	var body []element.Node
+	if svcs == nil || svcs.Checkpoints == nil {
+		body = append(body, kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to inspect file checkpoints.", nil))
+	} else if !snap.Loaded {
+		body = append(body, kit.LoadingRow(t, "Loading file checkpoints..."))
+	} else {
+		if snap.Err != "" {
+			body = append(body, kit.TintPanel(t, style.Danger, 2, 0,
+				component.Text(snap.Err, style.Style{FG: t.Danger, TextWrap: style.WrapWord}),
+			))
+		}
+		if lr := snap.LastRestore; lr != nil {
+			var undoBtn element.Node
+			if safety := strings.TrimSpace(lr.GetSafety()); safety != "" {
+				undoBtn = kit.SecondaryBtn("cp-dlg-undo-restore", "Undo restore", style.Warning, func() {
+					doRestore(safety, safety, "", true)
+				})
+			}
+			body = append(body, kit.TintPanel(t, style.Success, 2, 0,
+				kit.ListRow(t, "Restored "+lr.GetRestoredTo(), "", fmt.Sprintf("%s restored · %s deleted",
+					kit.Plural(len(lr.GetRestored()), "file", "files"),
+					kit.Plural(len(lr.GetDeleted()), "file", "files")), undoBtn),
+			))
+		}
+		cps := snap.List.GetCheckpoints()
+		if strings.TrimSpace(sid) == "" {
+			body = append(body, kit.EmptyState(t, "No active session", "Start or open a session with agent file edits to inspect diffs and restore checkpoints.", nil))
+		} else if len(cps) == 0 && snap.Err == "" {
+			body = append(body, kit.EmptyState(t, "No file checkpoints yet", "Checkpoints are captured automatically before the agent edits workspace files.", nil))
+		} else if len(cps) > 0 {
+			var cpRows []element.Node
+			for i, cpItem := range cps {
+				cp := cpItem
+				when := ""
+				if cp.GetWhen() != nil {
+					when = cp.GetWhen().AsTime().Local().Format("Jan 2 15:04")
+				}
+				meta := fmt.Sprintf("%s · +%d -%d", kit.Plural(int(cp.GetFiles()), "file", "files"), cp.GetInsertions(), cp.GetDeletions())
+				if when != "" {
+					meta = when + " · " + meta
+				}
+				cpRows = append(cpRows, kit.ListRow(t, cp.GetShort(), meta, cp.GetReason(),
+					kit.SecondaryBtn(fmt.Sprintf("cp-dlg-diff-%d", i), "Diff", style.ToneAuto, func() { setDiffCP(cp) }),
+					kit.SecondaryBtn(fmt.Sprintf("cp-dlg-restore-%d", i), "Restore", style.Danger, func() {
+						if sessSnap.Busy {
+							notice("Wait for the current response to finish before restoring files.")
+							return
+						}
+						setConfirmFile("")
+						setConfirmAll(false)
+						setConfirmCP(cp)
+					}),
+				))
+			}
+			body = append(body, kit.GroupCard(t, "Checkpoints", kit.Plural(len(cpRows), "snapshot", "snapshots"), nil, cpRows...))
+		}
+		body = append(body, checkpointStorePanel(checkpointStorePanelProps{
+			Runtime:   p.Runtime,
+			Listed:    snap.List,
+			OnChanged: func() { setReloadTick(reloadTick + 1) },
+			OnNotice:  p.OnNotice,
+		}))
+	}
+
+	sub := "Revert workspace edits captured before agent changes"
+	if dir := strings.TrimSpace(snap.List.GetDirectory()); dir != "" {
+		sub = dir
+	}
+	nodes := []element.Node{
+		kit.ModalDialog(t, kit.ModalDialogProps{
+			ID:       "checkpoints-dialog",
+			Title:    "File undo",
+			Subtitle: sub,
+			MaxWidth: 84,
+			OnClose:  p.OnClose,
+			Actions:  []element.Node{kit.SecondaryBtn("checkpoints-dialog-done", "Close", style.ToneAuto, p.OnClose)},
+		}, component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, body...)),
+	}
+	if diffCP != nil {
+		chk := diffCP
+		nodes = append(nodes, checkpointDiffDialog(checkpointDiffDialogProps{
+			Runtime:    p.Runtime,
+			SessionID:  sid,
+			Checkpoint: chk,
+			OnRestore: func() {
+				if sessSnap.Busy {
+					notice("Wait for the current response to finish before restoring files.")
+					return
+				}
+				setConfirmFile("")
+				setConfirmAll(false)
+				setConfirmCP(chk)
+			},
+			OnRestoreFile: func(file string) {
+				if sessSnap.Busy {
+					notice("Wait for the current response to finish before restoring files.")
+					return
+				}
+				setConfirmFile(file)
+				setConfirmAll(false)
+				setConfirmCP(chk)
+			},
+			OnClose: func() { setDiffCP(nil) },
+		}))
+	}
+	if confirmCP != nil {
+		chk := confirmCP
+		tf := confirmFile
+		title := "Restore workspace to " + chk.GetShort() + "?"
+		msg := fmt.Sprintf("Reverts %s (+%d -%d) to this checkpoint.", kit.Plural(int(chk.GetFiles()), "file", "files"), chk.GetInsertions(), chk.GetDeletions())
+		if tf != "" {
+			title = "Restore " + tf + "?"
+			msg = fmt.Sprintf("Restores %s to checkpoint %s.", tf, chk.GetShort())
+		}
+		nodes = append(nodes, kit.ModalDialog(t, kit.ModalDialogProps{
+			ID:       "cp-dlg-confirm",
+			Title:    title,
+			Subtitle: chk.GetReason(),
+			MaxWidth: 66,
+			OnClose:  func() { setConfirmCP(nil); setConfirmFile("") },
+			Actions: []element.Node{
+				kit.SecondaryBtn("cp-dlg-confirm-cancel", "Cancel", style.ToneAuto, func() { setConfirmCP(nil); setConfirmFile("") }),
+				kit.PrimaryBtn("cp-dlg-confirm-ok", "Restore", style.Danger, func() {
+					all := confirmAll
+					setConfirmCP(nil)
+					setConfirmFile("")
+					setDiffCP(nil)
+					doRestore(chk.GetHash(), chk.GetShort(), tf, all)
+				}),
+			},
+		},
+			component.Text(msg, style.Style{FG: t.FG, TextWrap: style.WrapWord}),
+			kit.SettingRow(t, "Also overwrite my edits", "", "When off, files you edited since this checkpoint are preserved.",
+				component.Switch(component.ToggleProps{
+					Field: component.Field[bool]{
+						Props: component.Props{ID: "cp-dlg-restore-all"},
+						Value: state.Bind(confirmAll, setConfirmAll),
+					},
+				}), false),
+		))
+	}
+	return component.Col(component.Props{Width: style.Full, FlexShrink: style.Off}, nodes...)
+})
+
 type checkpointStorePanelProps struct {
 	Runtime   *rt.Runtime
 	Listed    *checkpointsv1.ListResponse // reloads the store when the list was refreshed
@@ -205,7 +441,8 @@ var checkpointStorePanel = component.New(func(c *state.Ctx, p checkpointStorePan
 		rows = append(rows, checkpointProjectRow(t, pr))
 	}
 	nodes := []element.Node{
-		kit.GroupCard(t, "Storage", kit.Plural(len(status.GetProjects()), "project", "projects"), nil, rows...),
+		kit.GroupCard(t, "Storage", kit.Plural(len(status.GetProjects()), "project", "projects"),
+			kit.SecondaryBtn("cp-refresh", "Refresh", style.ToneAuto, changed), rows...),
 	}
 	if pruneOpen {
 		nodes = append(nodes, checkpointPruneDialog(checkpointPruneDialogProps{

@@ -188,9 +188,9 @@ var PromptSizePanel = component.New(func(c *state.Ctx, p PromptSizePanelProps) e
 		}
 		hasDetails := len(sz.GetSections()) > 0 || len(sz.GetToolsets()) > 0
 		if hasDetails {
-			lbl := "Show sections & toolsets"
+			lbl := "Show sections"
 			if showBreakdown {
-				lbl = "Hide sections & toolsets"
+				lbl = "Hide sections"
 			}
 			rows = append(rows, kit.ListRow(t, "Breakdown",
 				fmt.Sprintf("%s · %s", kit.Plural(len(sz.GetSections()), "section", "sections"), kit.Plural(len(sz.GetToolsets()), "toolset", "toolsets")),

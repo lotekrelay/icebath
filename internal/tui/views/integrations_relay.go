@@ -550,7 +550,7 @@ func intgNemoDetailCards(
 	}
 	if logName := strings.TrimSpace(st.GetLog()); logName != "" && p.OnNavigate != nil {
 		runtimeActs = append(runtimeActs, kit.SecondaryBtn("nemo-view-log", "View log", style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewConsole, Section: "logs", Target: "logs", Argument: logName})
+			p.OnNavigate(nav.CanvasRoute(nav.ViewActivity, "logs", "", "logs", logName))
 		}))
 	}
 	if len(runtimeMeta) > 0 || len(verBits) > 0 || len(runtimeActs) > 0 || st.GetRestartSaid() != "" {

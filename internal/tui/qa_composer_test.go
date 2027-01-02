@@ -156,7 +156,7 @@ func TestQAComposer(t *testing.T) {
 		return tr.Queue().GetMessages()
 	}
 	clear := func() {
-		h.Press("alt+a")
+		h.Press("ctrl+a")
 		h.Press("backspace")
 		h.Advance(60 * time.Millisecond)
 	}
@@ -323,7 +323,7 @@ func TestQAComposer(t *testing.T) {
 	row := h.Get(utility.Query{ID: "ws-ref-README.md"}).Layout().Bounds
 	h.ClickAt(style.Point{X: row.X - 40, Y: row.Y})
 	waitFor("editor", func() bool { return has("ws-editor") })
-	h.Press("alt+a")
+	h.Press("ctrl+a")
 	h.Type("# Changed")
 	waitFor("typed edit", func() bool { return shows("# Changed") })
 	shot("13_workspace_edit_dark")

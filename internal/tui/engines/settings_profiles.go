@@ -22,16 +22,19 @@ import (
 )
 
 type profilesSnapshot struct {
-	Rev     uint64
-	Busy    bool
-	Err     string
-	Aliases []*profilev1.ShellAlias
+	Rev      uint64
+	Loaded   bool
+	Busy     bool
+	Err      string
+	Profiles *profilev1.ListResponse
+	Aliases  []*profilev1.ShellAlias
 }
 
-// ProfilesPanelProps configures the profile list in Settings.
+// ProfilesPanelProps configures the profile list in Settings or the header Profiles dialog.
 type ProfilesPanelProps struct {
 	Runtime   *rt.Runtime
 	Profiles  *profilev1.ListResponse
+	Compact   bool
 	NewName   string
 	OnNewName func(string)
 	OnArchive func(action ArchiveAction, target string)
@@ -46,6 +49,7 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 	storeRef := state.UseRef(c, state.NewStore(profilesSnapshot{}))
 	muRef := state.UseRef(c, &sync.Mutex{})
 	snap := state.Use(c, storeRef.Current)
+	localNewName, setLocalNewName := state.UseState(c, "")
 	detail, setDetail := state.UseState(c, "")
 	installOpen, setInstallOpen := state.UseState(c, false)
 	importOpen, setImportOpen := state.UseState(c, false)
@@ -80,23 +84,50 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 		}
 	}
 	svcs := p.Runtime.Services()
+	newName := p.NewName
+	setNewName := p.OnNewName
+	if setNewName == nil {
+		newName = localNewName
+		setNewName = setLocalNewName
+	}
 
-	// The profile list reloads after every change, so aliases reload with it.
-	state.UseEffect(c, func() state.Cleanup {
+	loadProfiles := func() {
 		if svcs == nil || svcs.Profiles == nil {
-			return nil
+			update(func(s *profilesSnapshot) { s.Loaded = true })
+			return
 		}
 		go func() {
 			bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
 			defer cancel()
-			resp, err := svcs.Profiles.Aliases(bg, &profilev1.AliasesRequest{})
-			if err != nil {
-				return
+			var listResp *profilev1.ListResponse
+			if p.Profiles == nil {
+				listResp, _ = svcs.Profiles.List(bg, &profilev1.ListRequest{})
 			}
-			update(func(s *profilesSnapshot) { s.Aliases = resp.GetAliases() })
+			aliasResp, _ := svcs.Profiles.Aliases(bg, &profilev1.AliasesRequest{})
+			update(func(s *profilesSnapshot) {
+				s.Loaded = true
+				if listResp != nil {
+					s.Profiles = listResp
+				}
+				if aliasResp != nil {
+					s.Aliases = aliasResp.GetAliases()
+				}
+			})
 		}()
+	}
+
+	// Reload profiles (when self-hosted) and aliases whenever runtime, profile, or parent list changes.
+	state.UseEffect(c, func() state.Cleanup {
+		loadProfiles()
 		return nil
-	}, state.On(p.Runtime, p.Profiles))
+	}, state.On(p.Runtime, shellSnap.Profile, p.Profiles))
+
+	reloadAll := func() {
+		if p.OnReload != nil {
+			p.OnReload()
+		}
+		loadProfiles()
+	}
 
 	run := func(timeout time.Duration, fn func(context.Context) (string, error)) {
 		if svcs == nil || svcs.Profiles == nil || storeRef.Current.Get().Busy {
@@ -113,7 +144,7 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 				return
 			}
 			notice(msg)
-			p.OnReload()
+			reloadAll()
 		}()
 	}
 
@@ -128,15 +159,20 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 			if err != nil {
 				return "", err
 			}
-			p.OnNewName("")
+			setNewName("")
 			setCreateOpen(false)
 			return setCreateProfileSummary(req.Name, resp), nil
 		})
 	}
 
+	profiles := p.Profiles
+	if profiles == nil {
+		profiles = snap.Profiles
+	}
+
 	hasModel := shellSnap.PrimaryModel != ""
 	missingDesc := 0
-	for _, pr := range p.Profiles.GetProfiles() {
+	for _, pr := range profiles.GetProfiles() {
 		if pr.GetModel() != "" {
 			hasModel = true
 		}
@@ -217,8 +253,14 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 			setImportOpen(true)
 		}),
 	)
-	nodes := []element.Node{
-		kit.SectionHead(t, "Profiles", "Isolated configurations and sessions", headActs...),
+	var nodes []element.Node
+	if !p.Compact {
+		nodes = append(nodes, kit.SectionHead(t, "Profiles", "Isolated configurations and sessions", headActs...))
+	} else if len(headActs) > 0 {
+		nodes = append(nodes, component.Row(component.Props{Width: style.Full, JustifyContent: style.End, AlignItems: style.Center, Gap: 1, FlexWrap: style.On, FlexShrink: style.Off}, headActs...))
+	}
+	if !snap.Loaded && profiles == nil {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, append(nodes, kit.LoadingRow(t, "Loading profiles..."))...)
 	}
 	if snap.Err != "" {
 		nodes = append(nodes, kit.TintBar(t, style.Danger, 2,
@@ -230,14 +272,14 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 	}
 
 	var rows []element.Node
-	for _, pr := range p.Profiles.GetProfiles() {
+	for _, pr := range profiles.GetProfiles() {
 		prof := pr
-		isActive := prof.GetName() == p.Profiles.GetActive()
+		isActive := prof.GetName() == profiles.GetActive()
 		var metaParts []string
 		if isActive {
 			metaParts = append(metaParts, "Active")
 		}
-		if prof.GetName() == p.Profiles.GetOpeningProfile() && len(p.Profiles.GetProfiles()) > 1 {
+		if prof.GetName() == profiles.GetOpeningProfile() && len(profiles.GetProfiles()) > 1 {
 			metaParts = append(metaParts, "Start profile")
 		}
 		if dn := prof.GetDisplayName(); dn != "" {
@@ -264,28 +306,28 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 						notice(rt.DescribeError(err).Message)
 						return
 					}
-					p.OnReload()
+					reloadAll()
 				}()
 			}))
 		}
-		acts = append(acts,
-			kit.SecondaryBtn("prof-exp-"+prof.GetName(), "Export", style.ToneAuto, func() {
+		if p.OnArchive != nil {
+			acts = append(acts, kit.SecondaryBtn("prof-exp-"+prof.GetName(), "Export", style.ToneAuto, func() {
 				p.OnArchive(ArchiveExportProfile, prof.GetName())
-			}),
-			kit.SecondaryBtn("prof-detail-"+prof.GetName(), "Details", style.ToneAuto, func() { setDetail(prof.GetName()) }),
-		)
+			}))
+		}
+		acts = append(acts, kit.SecondaryBtn("prof-detail-"+prof.GetName(), "Details", style.ToneAuto, func() { setDetail(prof.GetName()) }))
 		rows = append(rows, kit.ListRow(t, prof.GetName(), strings.Join(metaParts, " · "), desc, acts...))
 	}
 
 	quickCreate := func() {
-		submitCreate(&profilev1.CreateRequest{Name: p.NewName})
+		submitCreate(&profilev1.CreateRequest{Name: newName})
 	}
 	rows = append(rows, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center},
 		component.Input(component.InputProps{
 			TextField: component.TextField{
 				Field: component.Field[string]{
 					Props: component.Props{ID: "prof-new-input", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
-					Value: state.Bind(p.NewName, p.OnNewName),
+					Value: state.Bind(newName, setNewName),
 				},
 				Placeholder: "New profile name...",
 				OnSubmit:    func(string) { quickCreate() },
@@ -294,7 +336,7 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 		kit.PrimaryBtn("prof-create-btn", "Create", style.Primary, quickCreate),
 		kit.SecondaryBtn("prof-create-opts", "Options", style.ToneAuto, func() {
 			setCreateClone(false)
-			setCreateFrom(p.Profiles.GetActive())
+			setCreateFrom(profiles.GetActive())
 			setCreateAll(false)
 			setCreateChannels(false)
 			setCreateNoCreds(false)
@@ -313,7 +355,7 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 	}
 
 	var cleanupRows []element.Node
-	for _, u := range p.Profiles.GetUnfinished() {
+	for _, u := range profiles.GetUnfinished() {
 		name := u.GetName()
 		cleanupRows = append(cleanupRows, kit.DotListRow(t, t.Warning, name, "Deleted profile", strings.Join(u.GetUnsettled(), " "),
 			kit.SecondaryBtn("prof-settle-"+name, "Retry", style.ToneAuto, func() {
@@ -344,7 +386,7 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 
 	if createOpen {
 		var fromOpts []component.Choice[string]
-		for _, pr := range p.Profiles.GetProfiles() {
+		for _, pr := range profiles.GetProfiles() {
 			fromOpts = append(fromOpts, component.Choice[string]{
 				Item:  component.Item{Label: pr.GetName()},
 				Value: pr.GetName(),
@@ -489,10 +531,10 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 		nodes = append(nodes, ProfileDialog(ProfileDialogProps{
 			Runtime:     p.Runtime,
 			Name:        detail,
-			DefaultName: p.Profiles.GetDefaultProfile(),
+			DefaultName: profiles.GetDefaultProfile(),
 			OnClose:     func() { setDetail("") },
 			OnRenamed:   setDetail,
-			OnReload:    p.OnReload,
+			OnReload:    reloadAll,
 			OnNotice:    p.OnNotice,
 		}).Key("prof-dialog"))
 	}
@@ -500,7 +542,7 @@ var ProfilesPanel = component.New(func(c *state.Ctx, p ProfilesPanelProps) eleme
 		nodes = append(nodes, ProfileInstallDialog(ProfileInstallDialogProps{
 			Runtime:  p.Runtime,
 			OnClose:  func() { setInstallOpen(false) },
-			OnReload: p.OnReload,
+			OnReload: reloadAll,
 			OnNotice: p.OnNotice,
 		}).Key("prof-install"))
 	}

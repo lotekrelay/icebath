@@ -23,7 +23,6 @@ import (
 	"github.com/lotekrelay/matrix/event"
 	"github.com/lotekrelay/matrix/state"
 	"github.com/lotekrelay/matrix/style"
-	"github.com/lotekrelay/matrix/text"
 
 	"github.com/lotekrelay/icebath/v3/internal/tui/engines"
 	"github.com/lotekrelay/icebath/v3/internal/tui/kit"
@@ -34,7 +33,7 @@ import (
 const (
 	modelsLocalService = "local-models"
 	modelsLocalUnit    = "server"
-	modelsFallbacksKey = "agent.fallbacks"
+	modelsFallbacksKey = "agent.fallback_providers"
 )
 
 type connectTarget struct {
@@ -69,13 +68,6 @@ type confirmModelAction struct {
 	Run     func()
 }
 
-type modelsTreeNode struct {
-	Key      string
-	Label    string
-	IsFolder bool
-	Children []modelsTreeNode
-}
-
 type modelsData struct {
 	Rev              uint64
 	ProvidersLoading bool
@@ -104,6 +96,8 @@ type ModelsViewProps struct {
 	Target     string
 	NavSeq     uint64
 	RefreshRev int
+	Embedded   bool
+	InlineFlow bool
 	OnNavigate func(nav.Route)
 	OnSignIn   func(engines.SignInRequest)
 	OnNotice   func(string)
@@ -145,22 +139,12 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 
 	resolveTab := func(sec string) string {
 		switch sec {
-		case "routing", "fallbacks":
-			return "routing"
-		case "templates", "add", "add-provider":
-			return "templates"
-		case "acp", "agents":
-			return "acp"
-		case "llamacpp", "local", "runtime":
-			return "llamacpp"
-		case "catalog", "model-catalog":
-			return "catalog"
-		case "codex", "codex-app":
-			return "codex"
-		case "media", "images", "videos":
-			return "media"
-		case "relay", "nemorelay":
-			return "relay"
+		case "llamacpp", "local", "runtime", "catalog", "model-catalog":
+			return "local"
+		case "acp", "agents", "codex", "codex-app":
+			return "agents"
+		case "usage", "insights":
+			return "usage"
 		default:
 			return "providers"
 		}
@@ -168,7 +152,6 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 	initTab := resolveTab(p.InitialSec)
 	selected, setSelected := state.UseState(c, initTab)
 	pendingProvFocus, setPendingProvFocus := state.UseState(c, "")
-	expanded, setExpanded := state.UseState(c, []string{"grp:providers", "grp:agents", "grp:local"})
 	specFilter, setSpecFilter := state.UseState(c, "")
 	localFilter, setLocalFilter := state.UseState(c, "")
 	expandedProvs, setExpandedProvs := state.UseState(c, map[string]bool{})
@@ -448,8 +431,11 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 		}
 	}, state.On(p.Runtime, p.RefreshRev, shellSnap.Profile))
 
-	// Decoupled streaming WatchOverview + WatchCatalog for Local models (never blocked by a 20s timeout).
+	// Decoupled streaming WatchOverview + WatchCatalog for Local models, active only when on Local models.
 	state.UseEffect(c, func() state.Cleanup {
+		if selected != "local" {
+			return nil
+		}
 		cli := p.Runtime.Client()
 		if cli == nil {
 			updateData(func(d *modelsData) {
@@ -459,26 +445,34 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 			return nil
 		}
 		updateData(func(d *modelsData) {
-			d.LocalLoading = true
-			d.CatalogLoading = true
+			d.LocalLoading = d.Local == nil
+			d.CatalogLoading = len(d.Catalog) == 0
 		})
 		fOver := cli.FollowLocalModels(p.Runtime.Ctx(), &llamacppv1.OverviewRequest{}, func(resp *llamacppv1.OverviewResponse) {
 			updateData(func(d *modelsData) {
 				d.Local = resp
 				d.LocalLoading = false
 			})
-		}, icebath.FollowOptions{})
+		}, icebath.FollowOptions{Events: func(ev icebath.FollowEvent) {
+			if ev.Err != nil {
+				updateData(func(d *modelsData) { d.LocalLoading = false })
+			}
+		}})
 		fCat := cli.FollowModelCatalog(p.Runtime.Ctx(), &llamacppv1.CatalogRequest{}, func(resp *llamacppv1.CatalogResponse) {
 			updateData(func(d *modelsData) {
 				d.Catalog = resp.GetFits()
 				d.CatalogLoading = false
 			})
-		}, icebath.FollowOptions{})
+		}, icebath.FollowOptions{Events: func(ev icebath.FollowEvent) {
+			if ev.Err != nil {
+				updateData(func(d *modelsData) { d.CatalogLoading = false })
+			}
+		}})
 		return func() {
 			fOver.Stop()
 			fCat.Stop()
 		}
-	}, state.On(p.Runtime, shellSnap.Profile))
+	}, state.On(p.Runtime, shellSnap.Profile, selected == "local"))
 
 	state.UseEffect(c, func() state.Cleanup {
 		tab := resolveTab(p.InitialSec)
@@ -495,11 +489,12 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 			want := strings.TrimSpace(p.Argument)
 			if want == "" && tgt != "" {
 				switch strings.ToLower(tgt) {
-				case "providers", "models", "model", "llamacpp", "catalog", "codex", "codex-app":
+				case "providers", "models", "model", "routing", "templates", "add", "add-provider", "llamacpp", "local", "catalog", "codex", "codex-app", "acp", "usage", "insights":
 				default:
 					want = tgt
 				}
 			}
+			want = strings.TrimPrefix(want, "prov:")
 			setPendingProvFocus(want)
 		} else {
 			setPendingProvFocus("")
@@ -508,7 +503,7 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 	}, state.On(p.InitialSec, p.Target, p.Argument, p.NavSeq))
 
 	state.UseEffect(c, func() state.Cleanup {
-		want := strings.TrimSpace(pendingProvFocus)
+		want := strings.TrimSpace(strings.TrimPrefix(pendingProvFocus, "prov:"))
 		if want == "" {
 			return nil
 		}
@@ -525,7 +520,7 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 			}
 		}
 		if !data.ProvidersLoading && !data.SpecsLoading {
-			setSelected("templates")
+			setSelected("providers")
 			setSpecFilter(want)
 			setPendingProvFocus("")
 		}
@@ -950,15 +945,6 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 	}
 
 	var extraLeft []element.Node
-	if data.Providers != nil && data.Providers.GetPrimaryModel() != "" {
-		extraLeft = append(extraLeft,
-			component.Divider(component.Props{Width: style.Full, FG: t.Border}),
-			component.Col(component.Props{Width: style.Full, Padding: style.XY(1, 0), Gap: 0, FlexShrink: style.Off},
-				kit.StatusDot(t.Success, t.FGSecondary, data.Providers.GetPrimaryProvider()),
-				component.Text(data.Providers.GetPrimaryModel(), style.Style{FG: t.FG, TextWrap: style.WrapTruncate}),
-			),
-		)
-	}
 
 	var rightNodes []element.Node
 	if data.Err != "" {
@@ -984,11 +970,11 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 		}
 	}
 
-	// Helper to collect ready provider/model choices for Routing selectors.
-	collectModelChoices := func(excludePrimary bool) []component.Choice[string] {
+	// Helper to collect ready LLM provider/model choices (excluding ACP coding harnesses).
+	collectModelChoices := func(excludePrimary bool, sep string) []component.Choice[string] {
 		var opts []component.Choice[string]
 		seen := map[string]bool{}
-		for _, pr := range cfgProvs {
+		for _, pr := range modelProvs {
 			if pr.GetDisabled() || !pr.GetReady() {
 				continue
 			}
@@ -1004,18 +990,18 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 				mlist = []string{pr.GetDefaultModel()}
 			}
 			for _, m := range mlist {
-				ref := pname + "/" + m
+				ref := pname + sep + m
 				if seen[ref] || (excludePrimary && pname == primaryProv && m == primaryModel) {
 					continue
 				}
 				seen[ref] = true
-				opts = append(opts, component.Choice[string]{Item: component.Item{Label: ref}, Value: ref})
+				opts = append(opts, component.Choice[string]{Item: component.Item{Label: pname + " / " + m}, Value: ref})
 			}
 		}
 		return opts
 	}
 
-	// Helper to render one dedicated Provider Instance view (used ONLY for prov:<name>).
+	// Helper to render one dedicated Provider Instance drill-in view (used for prov:<name>).
 	renderProviderInstance := func(prov *providerv1.Provider) []element.Node {
 		pname := prov.GetName()
 		isPrimary := pname == primaryProv
@@ -1023,7 +1009,14 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 		if title == "" {
 			title = pname
 		}
+		backTarget := "providers"
+		backLabel := "← Providers"
+		if strings.EqualFold(prov.GetApiMode(), "acp") {
+			backTarget = "agents"
+			backLabel = "← Coding agents"
+		}
 		var acts []element.Node
+		acts = append(acts, kit.SecondaryBtn("prov-back-"+pname, backLabel, style.ToneAuto, func() { setSelected(backTarget) }))
 		acts = append(acts, buildAuthSplit(
 			"prov-signin-"+pname,
 			false,
@@ -1259,28 +1252,37 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 						tone = style.Primary
 						fg = t.Primary
 					}
-					mdlTip := "Click to set as default model"
+					mdlTip := "Click or press Enter to set as primary model"
 					if isPrimary && mdl == primaryModel {
-						mdlTip = "Current default model"
+						mdlTip = "Current primary model"
+					}
+					selectModel := func() {
+						if prov.GetReady() {
+							requestSetPrimary(pname, mdl, pname+"/"+mdl)
+						}
 					}
 					modelTags = append(modelTags, component.Box(component.Props{
 						ID:         "mdl-" + pname + "-" + mdl,
 						Label:      mdl,
 						Tooltip:    mdlTip,
 						Role:       "button",
+						Focusable:  true,
 						Material:   style.Tint,
 						Tone:       tone,
 						Padding:    style.XY(1, 0),
 						FlexShrink: style.Off,
 						MouseShape: style.MouseShapePointer,
 						When: style.When{
-							style.Hovered: {Ink: style.Ink{FG: t.FGHighlight}},
+							style.Hovered:      {Ink: style.Ink{FG: t.FGHighlight}},
+							style.FocusVisible: {Ink: style.Ink{FG: t.FGHighlight, Attrs: style.Bold}},
 						},
-						OnClick: func(*event.MouseEvent) {
-							if prov.GetReady() {
-								requestSetPrimary(pname, mdl, pname+"/"+mdl)
+						OnKeyDown: func(ev *event.KeyEvent) {
+							if ev.Mod == 0 && (ev.Key == event.KeyEnter || ev.Key == event.KeySpace) && !ev.Repeat {
+								ev.StopPropagation()
+								selectModel()
 							}
 						},
+						OnClick: func(*event.MouseEvent) { selectModel() },
 					}, component.Text(mdl, style.Style{FG: fg, TextWrap: style.WrapNone})))
 				}
 				if len(allModels) > 12 {
@@ -1306,7 +1308,6 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 				mdlRows = append(mdlRows, component.Text("Connect an account to list models.", style.Style{FG: t.FGSecondary}))
 			}
 			var mdlHeadActs []element.Node
-			mdlHeadActs = append(mdlHeadActs, kit.SecondaryBtn("mdl-routing-"+pname, "Model routing", style.ToneAuto, func() { setSelected("routing") }))
 			if svcs != nil && svcs.Providers != nil && prov.GetReady() {
 				mdlHeadActs = append(mdlHeadActs, kit.SecondaryBtn("mdl-refresh-"+pname, "Refresh", style.ToneAuto, func() {
 					go func() {
@@ -1328,8 +1329,11 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 					}()
 				}))
 			}
-			mdlHeadRight := component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, mdlHeadActs...)
-			if card := kit.GroupCard(t, "Offered models", "Models exposed by this provider instance", mdlHeadRight, mdlRows...); card != nil {
+			var mdlHeadRight element.Node
+			if len(mdlHeadActs) > 0 {
+				mdlHeadRight = component.Row(component.Props{Gap: 1, AlignItems: style.Center, FlexShrink: style.Off}, mdlHeadActs...)
+			}
+			if card := kit.GroupCard(t, "Available models", "Select a model to make it your primary model", mdlHeadRight, mdlRows...); card != nil {
 				nodes = append(nodes, card)
 			}
 		}
@@ -1349,22 +1353,27 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 	}
 
 	switch {
-	case selected == "llamacpp":
+	case selected == "local":
 		rightNodes = append(rightNodes, renderLocalRuntime(t, p, data, setConfirmDlg, reloadProviders)...)
-		rightNodes = append(rightNodes, LocalServersPanel(LocalServersPanelProps{
-			Runtime:   p.Runtime,
-			OnConnect: openConnect,
-			OnChanged: reloadProviders,
-			OnNotice:  p.OnNotice,
-		}))
+		if svcs != nil {
+			rightNodes = append(rightNodes, LocalServersPanel(LocalServersPanelProps{
+				Runtime:   p.Runtime,
+				OnConnect: openConnect,
+				OnChanged: reloadProviders,
+				OnNotice:  p.OnNotice,
+			}))
+			rightNodes = append(rightNodes, renderModelCatalog(t, p, data, localFilter, setLocalFilter, catOpenRepo, catOpenRepoSeq, func(repo string) {
+				setCatOpenRepo(repo)
+				setCatOpenRepoSeq(catOpenRepoSeq + 1)
+			})...)
+		}
 
-	case selected == "catalog":
-		rightNodes = append(rightNodes, renderModelCatalog(t, p, data, localFilter, setLocalFilter, catOpenRepo, catOpenRepoSeq, func(repo string) {
-			setCatOpenRepo(repo)
-			setCatOpenRepoSeq(catOpenRepoSeq + 1)
-		})...)
-
-	case selected == "codex":
+	case selected == "agents":
+		rightNodes = append(rightNodes, kit.SectionHead(t, "Coding agents", "Connect external coding agents like Codex or Claude Code"))
+		if svcs == nil {
+			rightNodes = append(rightNodes, kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to manage coding agents.", nil))
+			break
+		}
 		rightNodes = append(rightNodes, CodexPanel(CodexPanelProps{
 			Runtime:    p.Runtime,
 			RefreshRev: p.RefreshRev,
@@ -1374,217 +1383,16 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 			OnSignIn:   p.OnSignIn,
 			OnNotice:   p.OnNotice,
 		}))
-
-	case selected == "routing":
-		rightNodes = append(rightNodes, kit.SectionHead(t, "Model routing", "Default model and fallback order",
-			kit.SecondaryBtn("prov-refresh", "Refresh", style.ToneAuto, reloadProviders),
-		))
-		if data.ProvidersLoading && data.Providers == nil {
-			rightNodes = append(rightNodes, kit.LoadingRow(t, "Loading models..."))
-			break
-		}
-		// 1. Primary model selector card
-		allPrimaryOpts := collectModelChoices(false)
-		curPrimaryRef := ""
-		if primaryProv != "" && primaryModel != "" {
-			curPrimaryRef = primaryProv + "/" + primaryModel
-		}
-		primDot := t.Warning
-		primTitle := "No primary model selected"
-		primDesc := "Connect a provider and choose a model for new chat sessions."
-		if curPrimaryRef != "" {
-			primDot = t.Success
-			primTitle = curPrimaryRef
-			primDesc = "Default model used when starting a new session."
-		}
-		applyPrimaryRef := func(ref string) {
-			ref = strings.TrimSpace(ref)
-			provPart, mdlPart, ok := strings.Cut(ref, "/")
-			if !ok || provPart == "" || mdlPart == "" {
-				return
-			}
-			provTitle := provPart
-			for _, pr := range cfgProvs {
-				if pr.GetName() == provPart && pr.GetDisplayName() != "" {
-					provTitle = pr.GetDisplayName()
-					break
-				}
-			}
-			requestSetPrimary(provPart, mdlPart, provTitle)
-			setPrimaryPick("")
-		}
-		var primaryRows []element.Node
-		primaryRows = append(primaryRows, kit.DotListRow(t, primDot, primTitle, "", primDesc))
-		if len(allPrimaryOpts) > 0 {
-			primaryRows = append(primaryRows, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
-				component.Select(component.SelectProps[string]{
-					Field: component.Field[string]{
-						Props: component.Props{ID: "models-primary-select", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
-						Value: state.Bind(primaryPick, setPrimaryPick),
-					},
-					Choices: component.Choices[string]{
-						Options: allPrimaryOpts,
-						Filter:  component.Filter{Show: true, Placeholder: "Search provider/model..."},
-					},
-					Placeholder: "Choose primary model...",
-				}),
-				kit.MarkTall(component.Button(component.ButtonProps{
-					Props: component.Props{
-						ID:         "models-primary-set",
-						Label:      "Set primary",
-						Material:   style.Solid,
-						Tone:       style.Primary,
-						Disabled:   strings.TrimSpace(primaryPick) == "",
-						FlexShrink: style.Off,
-						OnClick: func(*event.MouseEvent) {
-							if strings.TrimSpace(primaryPick) != "" {
-								applyPrimaryRef(primaryPick)
-							}
-						},
-					},
-				})),
-			))
-		} else {
-			primaryRows = append(primaryRows, kit.ListRow(t, "No ready models", "", "Add and connect a provider first.",
-				kit.PrimaryBtn("models-routing-add-prov", "Add provider", style.Primary, func() { setSelected("templates") }),
-			))
-		}
-		if card := kit.GroupCard(t, "Primary model", "", nil, primaryRows...); card != nil {
-			rightNodes = append(rightNodes, card)
-		}
-
-		// 2. Fallback models chain
-		if svcs != nil && svcs.Config != nil && len(cfgProvs) > 0 {
-			fbOpts := collectModelChoices(true)
-			addFallback := func(ref string) {
-				ref = strings.TrimSpace(ref)
-				if ref == "" {
-					return
-				}
-				saveFallbacks(func(cur []string) []string {
-					if slices.Contains(cur, ref) {
-						return cur
-					}
-					return append(cur, ref)
-				}, "Added fallback "+ref)
-				setFallbackPick("")
-			}
-			var fbRows []element.Node
-			for i, fb := range data.Fallbacks {
-				idx := i
-				ref := fb
-				var btns []element.Node
-				if idx > 0 {
-					btns = append(btns, kit.SecondaryBtn(fmt.Sprintf("models-fb-up-%d", idx), "Up", style.ToneAuto, func() {
-						saveFallbacks(func(cur []string) []string {
-							if idx > 0 && idx < len(cur) {
-								cur[idx-1], cur[idx] = cur[idx], cur[idx-1]
-							}
-							return cur
-						}, "")
-					}))
-				}
-				if idx < len(data.Fallbacks)-1 {
-					btns = append(btns, kit.SecondaryBtn(fmt.Sprintf("models-fb-down-%d", idx), "Down", style.ToneAuto, func() {
-						saveFallbacks(func(cur []string) []string {
-							if idx >= 0 && idx+1 < len(cur) {
-								cur[idx], cur[idx+1] = cur[idx+1], cur[idx]
-							}
-							return cur
-						}, "")
-					}))
-				}
-				btns = append(btns, kit.SecondaryBtn(fmt.Sprintf("models-fb-rm-%d", idx), "Remove", style.ToneAuto, func() {
-					saveFallbacks(func(cur []string) []string {
-						return slices.DeleteFunc(cur, func(x string) bool { return x == ref })
-					}, "Removed fallback "+ref)
-				}))
-				fbRows = append(fbRows, kit.ListRow(t, ref, fmt.Sprintf("Fallback #%d", idx+1), "", btns...))
-			}
-			fbRows = append(fbRows, component.Row(component.Props{Width: style.Full, Gap: 1, AlignItems: style.Center, FlexShrink: style.Off},
-				component.Select(component.SelectProps[string]{
-					Field: component.Field[string]{
-						Props: component.Props{ID: "models-fb-select", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
-						Value: state.Bind(fallbackPick, setFallbackPick),
-					},
-					Choices: component.Choices[string]{
-						Options:  fbOpts,
-						Filter:   component.Filter{Show: true, Placeholder: "Pick or type provider/model..."},
-						OnCustom: func(q string) { addFallback(q) },
-					},
-					Placeholder: "Add fallback model...",
-				}),
-				kit.MarkTall(component.Button(component.ButtonProps{
-					Props: component.Props{
-						ID:         "models-fb-add",
-						Label:      "+ Add",
-						Material:   style.Tint,
-						Tone:       style.Primary,
-						Disabled:   strings.TrimSpace(fallbackPick) == "",
-						FlexShrink: style.Off,
-						OnClick: func(*event.MouseEvent) {
-							if strings.TrimSpace(fallbackPick) != "" {
-								addFallback(fallbackPick)
-							}
-						},
-					},
-				})),
-			))
-			var fbHeaderRight element.Node
-			if p.OnNavigate != nil {
-				fbHeaderRight = kit.SecondaryBtn("models-fb-settings", "Settings", style.ToneAuto, func() {
-					p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: modelsFallbacksKey})
-				})
-			}
-			fbSub := "Tried in order if the primary model fails or hits a rate limit"
-			if len(data.Fallbacks) > 0 {
-				fbSub = kit.Plural(len(data.Fallbacks), "fallback", "fallbacks")
-			}
-			if card := kit.GroupCard(t, "Fallback models", fbSub, fbHeaderRight, fbRows...); card != nil {
-				rightNodes = append(rightNodes, card)
-			}
-		}
-
-		// 3. Retired models
-		var retiredRows []element.Node
-		for i, rm := range data.Retired {
-			retiredRows = append(retiredRows, renderRetiredModel(t, p, data, i, rm, reloadProviders))
-		}
-		if len(retiredRows) > 0 {
-			var retiredRight element.Node
-			if svcs != nil && svcs.Providers != nil {
-				retiredRight = kit.SecondaryBtn("retired-refresh", "Check again", style.ToneAuto, func() {
-					go func() {
-						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 30*time.Second)
-						defer cancel()
-						rr, err := svcs.Providers.Retired(bg, &providerv1.RetiredRequest{Refresh: true})
-						if err != nil {
-							notice(rt.DescribeError(err).Message)
-							return
-						}
-						updateData(func(d *modelsData) { d.Retired = rr.GetModels() })
-						notice("Checked retired models.")
-					}()
-				})
-			}
-			if card := kit.GroupCard(t, "Retired models", "", retiredRight, retiredRows...); card != nil {
-				rightNodes = append(rightNodes, card)
-			}
-		}
-
-	case selected == "acp":
-		rightNodes = append(rightNodes, kit.SectionHead(t, "Coding agents (ACP)", "External local coding agents",
-			kit.SecondaryBtn("prov-refresh", "Refresh", style.ToneAuto, reloadProviders),
-		))
-		if (data.ProvidersLoading || data.SpecsLoading) && data.Providers == nil && len(data.Specs) == 0 {
-			rightNodes = append(rightNodes, kit.LoadingRow(t, "Loading coding agents..."))
-			break
-		}
+		configuredACP := map[string]bool{}
 		if len(acpProvs) > 0 {
 			var rows []element.Node
 			for _, pr := range acpProvs {
 				prov := pr
 				pname := prov.GetName()
+				configuredACP[strings.ToLower(strings.TrimSpace(pname))] = true
+				if sp := strings.ToLower(strings.TrimSpace(prov.GetSpec())); sp != "" {
+					configuredACP[sp] = true
+				}
 				title := modelsFirstNonEmpty(prov.GetDisplayName(), pname)
 				dot := t.FGDisabled
 				if !prov.GetDisabled() {
@@ -1595,12 +1403,33 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 					}
 				}
 				desc := modelsFirstNonEmpty(prov.GetStanding(), prov.GetWhy(), prov.GetDescription())
-				rows = append(rows, kit.DotListRow(t, dot, title, prov.GetState(), desc,
+				var rowActs []element.Node
+				rowActs = append(rowActs,
 					kit.SecondaryBtn("prov-open-"+pname, "Open", style.ToneAuto, func() { setSelected("prov:" + pname) }),
 					kit.SecondaryBtn("prov-cfg-"+pname, "Settings", style.ToneAuto, func() { setProvDlg(pname) }),
-				))
+				)
+				if svcs.Providers != nil {
+					rowActs = append(rowActs, component.Switch(component.ToggleProps{
+						Field: component.Field[bool]{
+							Props: component.Props{ID: "prov-en-" + pname, Tooltip: "Enable or disable " + title},
+							Value: state.Bind(!prov.GetDisabled(), func(enabled bool) {
+								go func() {
+									bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+									defer cancel()
+									if _, err := svcs.Providers.SetEnabled(bg, &providerv1.SetEnabledRequest{Provider: pname, On: enabled}); err != nil {
+										notice(rt.DescribeError(err).Message)
+										return
+									}
+									p.Runtime.RefreshProviders()
+									reloadProviders()
+								}()
+							}),
+						},
+					}))
+				}
+				rows = append(rows, kit.DotListRow(t, dot, title, prov.GetState(), desc, rowActs...))
 			}
-			if card := kit.GroupCard(t, "Configured coding agents", "", nil, rows...); card != nil {
+			if card := kit.GroupCard(t, "Connected coding agents", "", nil, rows...); card != nil {
 				rightNodes = append(rightNodes, card)
 			}
 		}
@@ -1610,144 +1439,32 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 			if !spec.GetUsable() || !strings.EqualFold(spec.GetApiMode(), "acp") {
 				continue
 			}
+			if configuredACP[strings.ToLower(strings.TrimSpace(spec.GetName()))] && !spec.GetOwn() {
+				continue
+			}
 			title := modelsFirstNonEmpty(spec.GetDisplayName(), spec.GetName())
 			act := buildAuthSplit(
 				"spec-signin-"+spec.GetName(),
-				true,
+				false,
 				icebath.SignInProviderKind,
 				spec.GetName(),
 				title,
 				spec.GetSignsIn(),
-				false,
+				spec.GetKeyed(),
 				spec.GetKeyEnv(),
 				spec.GetNeedsAddress(),
 				"",
 				spec.GetSignupUrl(),
-				true,
+				spec.GetSkipsCredentials(),
 			)
 			acpSpecRows = append(acpSpecRows, kit.ListRow(t, title, "", strings.TrimSpace(spec.GetDescription()), act))
 		}
-		if card := kit.GroupCard(t, "Add coding agent", "", nil, acpSpecRows...); card != nil {
+		if card := kit.GroupCard(t, "Available coding agents", "", nil, acpSpecRows...); card != nil {
 			rightNodes = append(rightNodes, card)
-		} else if len(acpProvs) == 0 {
-			rightNodes = append(rightNodes, kit.EmptyState(t, "No ACP coding agents available", "Install an ACP-compatible agent binary to add it here.", nil))
 		}
 
-	case selected == "templates":
-		rightNodes = append(rightNodes, kit.SectionHead(t, "Add provider", "Choose a provider template to connect an API key or account",
-			kit.SecondaryBtn("prov-refresh", "Refresh", style.ToneAuto, reloadProviders),
-		))
-		if data.SpecsLoading && len(data.Specs) == 0 {
-			rightNodes = append(rightNodes, kit.LoadingRow(t, "Loading provider templates..."))
-			break
-		}
-		usableTemplates := 0
-		for _, sp := range data.Specs {
-			if sp.GetUsable() && !strings.EqualFold(sp.GetApiMode(), "acp") {
-				usableTemplates++
-			}
-		}
-		var filterRowItems []element.Node
-		filterRowItems = append(filterRowItems, component.Input(component.InputProps{
-			TextField: component.TextField{
-				Field: component.Field[string]{
-					Props: component.Props{ID: "models-spec-filter", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Zero},
-					Value: state.Bind(specFilter, setSpecFilter),
-				},
-				Placeholder: fmt.Sprintf("Filter %s...", kit.Plural(usableTemplates, "provider template", "provider templates")),
-			},
-			Prefix: "⌕ ",
-		}))
-		if data.SpecsLoading {
-			filterRowItems = append(filterRowItems, component.Spinner(component.SpinnerProps{Props: component.Props{FG: t.Primary, FlexShrink: style.Off}}))
-		}
-		rightNodes = append(rightNodes, component.Row(component.Props{
-			Width:      style.Full,
-			Gap:        1,
-			AlignItems: style.Center,
-			FlexShrink: style.Off,
-		}, filterRowItems...))
-		q := strings.ToLower(strings.TrimSpace(specFilter))
-
-		configuredBySpec := map[string]*providerv1.Provider{}
-		for _, pr := range modelProvs {
-			configuredBySpec[strings.ToLower(strings.TrimSpace(pr.GetName()))] = pr
-			if sp := strings.ToLower(strings.TrimSpace(pr.GetSpec())); sp != "" {
-				configuredBySpec[sp] = pr
-			}
-		}
-		type specBucket struct {
-			title string
-			rows  []element.Node
-		}
-		var buckets []*specBucket
-		bucketByTitle := map[string]*specBucket{}
-		for _, sp := range data.Specs {
-			spec := sp
-			if !spec.GetUsable() || strings.EqualFold(spec.GetApiMode(), "acp") {
-				continue
-			}
-			title := modelsFirstNonEmpty(spec.GetDisplayName(), spec.GetName())
-			if q != "" && !strings.Contains(strings.ToLower(title+" "+spec.GetName()+" "+spec.GetDescription()+" "+strings.Join(spec.GetAliases(), " ")), q) {
-				continue
-			}
-			existing := configuredBySpec[strings.ToLower(strings.TrimSpace(spec.GetName()))]
-			var rowActs []element.Node
-			specMeta := ""
-			if src := strings.TrimSpace(spec.GetDetectedSource()); src != "" {
-				specMeta = "Detected: " + src
-			}
-			if existing != nil {
-				exName := existing.GetName()
-				if specMeta != "" {
-					specMeta += " · Configured"
-				} else {
-					specMeta = "Configured"
-				}
-				rowActs = append(rowActs, kit.SecondaryBtn("spec-open-"+spec.GetName(), "Open", style.ToneAuto, func() {
-					setSelected("prov:" + exName)
-				}))
-			}
-			if existing == nil || spec.GetOwn() {
-				rowActs = append(rowActs, buildAuthSplit(
-					"spec-signin-"+spec.GetName(),
-					existing == nil,
-					icebath.SignInProviderKind,
-					spec.GetName(),
-					title,
-					spec.GetSignsIn(),
-					spec.GetKeyed(),
-					spec.GetKeyEnv(),
-					spec.GetNeedsAddress(),
-					"",
-					spec.GetSignupUrl(),
-					spec.GetSkipsCredentials(),
-				))
-			}
-			row := kit.ListRow(t, title, specMeta, strings.TrimSpace(spec.GetDescription()), rowActs...)
-			gt := strings.TrimSpace(spec.GetGroupTitle())
-			if gt == "" {
-				gt = "Online"
-			}
-			b, ok := bucketByTitle[gt]
-			if !ok {
-				b = &specBucket{title: gt}
-				bucketByTitle[gt] = b
-				buckets = append(buckets, b)
-			}
-			b.rows = append(b.rows, row)
-		}
-		if len(buckets) > 0 {
-			for _, b := range buckets {
-				if card := kit.GroupCard(t, b.title, "", nil, b.rows...); card != nil {
-					rightNodes = append(rightNodes, card)
-				}
-			}
-		} else if q != "" {
-			rightNodes = append(rightNodes, kit.EmptyState(t, "No templates match \""+specFilter+"\"", "Clear the filter to see all provider templates.", nil))
-		} else {
-			rightNodes = append(rightNodes, kit.EmptyState(t, "No provider templates reported", "Refresh to query available provider templates.", kit.SecondaryBtn("specs-refresh-empty", "Refresh", style.ToneAuto, reloadProviders)))
-		}
+	case selected == "usage":
+		// Rendered directly as embedded Usage & cost view below.
 
 	case strings.HasPrefix(selected, "prov:"):
 		focusProv := strings.TrimPrefix(selected, "prov:")
@@ -1771,293 +1488,427 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 		}
 
 	default:
-		// Providers -> Configured: clean compact summary of configured model provider instances ONLY
-		// (zero inline model chip walls, zero inline account lists, zero 60 provider templates dumped below!).
+		// Unified Providers & routing page: Active primary model + fallbacks, connected providers,
+		// and available/detected providers all on ONE scannable page — zero dead empty screen, zero 3x Add CTA.
+		provSub := "Connect a provider and choose your default model"
+		if primaryProv != "" && primaryModel != "" {
+			provSub = fmt.Sprintf("Default model: %s / %s · %s connected", primaryProv, primaryModel, kit.Plural(len(modelProvs), "provider", "providers"))
+		} else if len(modelProvs) > 0 {
+			provSub = fmt.Sprintf("%s connected", kit.Plural(len(modelProvs), "provider", "providers"))
+		}
 		var provHeadActs []element.Node
-		if svcs != nil && svcs.SignInProxy != nil {
-			pxLbl := "Sign-in proxy"
-			if data.ProxyStatus != nil && data.ProxyStatus.GetListening() {
-				pxLbl = "Sign-in proxy · on"
-			}
-			provHeadActs = append(provHeadActs, kit.SecondaryBtn("models-proxy-btn", pxLbl, style.ToneAuto, openProxyDialog))
+		if svcs != nil && svcs.Providers != nil {
+			provHeadActs = append(provHeadActs, kit.SecondaryBtn("prov-refresh", "Refresh", style.ToneAuto, reloadProviders))
 		}
-		provHeadActs = append(provHeadActs, kit.PrimaryBtn("models-add-prov", "+ Add provider", style.Primary, func() { setSelected("templates") }))
-		provHeadActs = append(provHeadActs, kit.SecondaryBtn("prov-refresh", "Refresh", style.ToneAuto, reloadProviders))
-		provSub := "Manage connected model providers"
-		if len(modelProvs) > 0 {
-			provSub = fmt.Sprintf("%s configured", kit.Plural(len(modelProvs), "provider", "providers"))
+		if !p.InlineFlow {
+			rightNodes = append(rightNodes, kit.SectionHead(t, "Providers", provSub, provHeadActs...))
+		} else if len(provHeadActs) > 0 {
+			rightNodes = append(rightNodes, component.Row(component.Props{Width: style.Full, JustifyContent: style.End, Gap: 1, FlexShrink: style.Off}, provHeadActs...))
 		}
-		rightNodes = append(rightNodes, kit.SectionHead(t, "Configured providers", provSub, provHeadActs...))
 
-		if data.ProvidersLoading && data.Providers == nil {
+		if svcs == nil {
+			rightNodes = append(rightNodes, kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to configure providers and models.", nil))
+			break
+		}
+		if data.ProvidersLoading && data.Providers == nil && len(data.Specs) == 0 {
 			rightNodes = append(rightNodes, kit.LoadingRow(t, "Loading providers..."))
 			break
 		}
 
-		if len(modelProvs) == 0 {
-			rightNodes = append(rightNodes, kit.EmptyState(t,
-				"No providers configured yet",
-				"Pick a provider template to connect an API key or sign in with an account.",
-				kit.PrimaryBtn("models-empty-add", "Browse provider templates", style.Primary, func() { setSelected("templates") }),
-			))
-			break
-		}
+		// 1. Default model & fallback order (shown inline whenever providers exist)
+		allPrimaryOpts := collectModelChoices(false, "/")
+		if len(modelProvs) > 0 || primaryModel != "" {
+			curPrimaryRef := ""
+			if primaryProv != "" && primaryModel != "" {
+				curPrimaryRef = primaryProv + " / " + primaryModel
+			}
+			primDot := t.Warning
+			primTitle := "No default model selected"
+			primDesc := "Pick any ready model below for new chat sessions."
+			if curPrimaryRef != "" {
+				primDot = t.Success
+				primTitle = curPrimaryRef
+				primDesc = "Used by default for new chat sessions."
+			}
+			applyPrimaryRef := func(ref string) {
+				ref = strings.TrimSpace(ref)
+				provPart, mdlPart, ok := strings.Cut(ref, "/")
+				if !ok || provPart == "" || mdlPart == "" {
+					return
+				}
+				provTitle := provPart
+				for _, pr := range modelProvs {
+					if pr.GetName() == provPart && pr.GetDisplayName() != "" {
+						provTitle = pr.GetDisplayName()
+						break
+					}
+				}
+				requestSetPrimary(provPart, mdlPart, provTitle)
+				setPrimaryPick("")
+			}
+			var routeRows []element.Node
+			routeRows = append(routeRows, kit.DotListRow(t, primDot, primTitle, "", primDesc))
+			if len(allPrimaryOpts) > 0 {
+				setMat := style.Tint
+				if curPrimaryRef == "" {
+					setMat = style.Solid
+				}
+				routeRows = append(routeRows, component.Row(component.Props{Width: style.Full, Gap: 1, FlexWrap: style.On, AlignItems: style.Center, FlexShrink: style.Off},
+					component.Select(component.SelectProps[string]{
+						Field: component.Field[string]{
+							Props: component.Props{ID: "models-primary-select", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Cells(24)},
+							Value: state.Bind(primaryPick, setPrimaryPick),
+						},
+						Choices: component.Choices[string]{
+							Options: allPrimaryOpts,
+							Filter:  component.Filter{Show: true, Placeholder: "Search models..."},
+						},
+						Placeholder: "Change default model...",
+					}),
+					kit.MarkTall(component.Button(component.ButtonProps{
+						Props: component.Props{
+							ID:         "models-primary-set",
+							Label:      "Set default",
+							Material:   setMat,
+							Tone:       style.Primary,
+							Disabled:   strings.TrimSpace(primaryPick) == "",
+							FlexShrink: style.Off,
+							OnClick: func(*event.MouseEvent) {
+								if strings.TrimSpace(primaryPick) != "" {
+									applyPrimaryRef(primaryPick)
+								}
+							},
+						},
+					})),
+				))
+			}
 
-		if primaryModel != "" {
-			rightNodes = append(rightNodes, kit.TintBar(t, style.Primary, 2,
-				component.Text("Primary model: "+primaryProv+" / "+primaryModel, style.Style{FG: t.FGHighlight, Attrs: style.Bold}),
-				kit.SecondaryBtn("models-open-routing", "Routing", style.ToneAuto, func() { setSelected("routing") }),
-			))
-		}
-
-		var rows []element.Node
-		for _, pr := range modelProvs {
-			prov := pr
-			pname := prov.GetName()
-			title := modelsFirstNonEmpty(prov.GetDisplayName(), pname)
-			dot := t.FGDisabled
-			if !prov.GetDisabled() {
-				if prov.GetReady() {
-					dot = t.Success
-				} else {
-					dot = t.Warning
+			// Fallback order inline (using the real agent.fallback_providers key + provider:model format)
+			if svcs.Config != nil {
+				fbOpts := collectModelChoices(true, ":")
+				addFallback := func(ref string) {
+					ref = strings.TrimSpace(ref)
+					if ref == "" {
+						return
+					}
+					if !strings.Contains(ref, ":") && strings.Contains(ref, "/") {
+						pPart, mPart, _ := strings.Cut(ref, "/")
+						ref = strings.TrimSpace(pPart) + ":" + strings.TrimSpace(mPart)
+					}
+					saveFallbacks(func(cur []string) []string {
+						if slices.Contains(cur, ref) {
+							return cur
+						}
+						return append(cur, ref)
+					}, "Added fallback "+ref)
+					setFallbackPick("")
+				}
+				for i, fb := range data.Fallbacks {
+					idx := i
+					ref := fb
+					var btns []element.Node
+					if idx > 0 {
+						btns = append(btns, kit.SecondaryBtn(fmt.Sprintf("models-fb-up-%d", idx), "Up", style.ToneAuto, func() {
+							saveFallbacks(func(cur []string) []string {
+								if idx > 0 && idx < len(cur) {
+									cur[idx-1], cur[idx] = cur[idx], cur[idx-1]
+								}
+								return cur
+							}, "")
+						}))
+					}
+					if idx < len(data.Fallbacks)-1 {
+						btns = append(btns, kit.SecondaryBtn(fmt.Sprintf("models-fb-down-%d", idx), "Down", style.ToneAuto, func() {
+							saveFallbacks(func(cur []string) []string {
+								if idx >= 0 && idx+1 < len(cur) {
+									cur[idx], cur[idx+1] = cur[idx+1], cur[idx]
+								}
+								return cur
+							}, "")
+						}))
+					}
+					btns = append(btns, kit.SecondaryBtn(fmt.Sprintf("models-fb-rm-%d", idx), "Remove", style.ToneAuto, func() {
+						saveFallbacks(func(cur []string) []string {
+							return slices.DeleteFunc(cur, func(x string) bool { return x == ref })
+						}, "Removed fallback "+ref)
+					}))
+					routeRows = append(routeRows, kit.ListRow(t, ref, fmt.Sprintf("Fallback #%d", idx+1), "", btns...))
+				}
+				if len(fbOpts) > 0 || len(data.Fallbacks) > 0 {
+					routeRows = append(routeRows, component.Row(component.Props{Width: style.Full, Gap: 1, FlexWrap: style.On, AlignItems: style.Center, FlexShrink: style.Off},
+						component.Select(component.SelectProps[string]{
+							Field: component.Field[string]{
+								Props: component.Props{ID: "models-fb-select", FlexGrow: 1, FlexBasis: style.Zero, MinWidth: style.Cells(24)},
+								Value: state.Bind(fallbackPick, setFallbackPick),
+							},
+							Choices: component.Choices[string]{
+								Options:  fbOpts,
+								Filter:   component.Filter{Show: true, Placeholder: "Search fallback model..."},
+								OnCustom: func(q string) { addFallback(q) },
+							},
+							Placeholder: "Add fallback model...",
+						}),
+						kit.MarkTall(component.Button(component.ButtonProps{
+							Props: component.Props{
+								ID:         "models-fb-add",
+								Label:      "+ Add fallback",
+								Material:   style.Tint,
+								Tone:       style.Primary,
+								Disabled:   strings.TrimSpace(fallbackPick) == "",
+								FlexShrink: style.Off,
+								OnClick: func(*event.MouseEvent) {
+									if strings.TrimSpace(fallbackPick) != "" {
+										addFallback(fallbackPick)
+									}
+								},
+							},
+						})),
+					))
 				}
 			}
-			var metaParts []string
-			if nAcc := len(prov.GetAccounts()); nAcc > 0 {
-				metaParts = append(metaParts, kit.Plural(nAcc, "account", "accounts"))
+			if card := kit.GroupCard(t, "Routing", "Tried in order if your default model hits a limit or error", nil, routeRows...); card != nil {
+				rightNodes = append(rightNodes, card)
 			}
-			if bu := strings.TrimSpace(prov.GetBaseUrl()); bu != "" {
-				metaParts = append(metaParts, bu)
+		}
+
+		// Retired models warning inline if any
+		var retiredRows []element.Node
+		for i, rm := range data.Retired {
+			retiredRows = append(retiredRows, renderRetiredModel(t, p, data, i, rm, reloadProviders))
+		}
+		if len(retiredRows) > 0 {
+			if card := kit.GroupCard(t, "Retired models", "Configured models no longer offered by their provider", nil, retiredRows...); card != nil {
+				rightNodes = append(rightNodes, card)
 			}
-			desc := modelsFirstNonEmpty(prov.GetStanding(), prov.GetWhy())
-			var rowActs []element.Node
-			rowActs = append(rowActs, kit.SecondaryBtn("prov-open-"+pname, "Open", style.ToneAuto, func() { setSelected("prov:" + pname) }))
-			if svcs != nil && svcs.Providers != nil {
-				rowActs = append(rowActs, kit.SecondaryBtn("prov-cfg-"+pname, "Settings", style.ToneAuto, func() { setProvDlg(pname) }))
-				rowActs = append(rowActs, component.Switch(component.ToggleProps{
-					Field: component.Field[bool]{
-						Props: component.Props{ID: "prov-en-" + pname, Tooltip: "Enable or disable " + title},
-						Value: state.Bind(!prov.GetDisabled(), func(enabled bool) {
-							go func() {
-								bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
-								defer cancel()
-								if _, err := svcs.Providers.SetEnabled(bg, &providerv1.SetEnabledRequest{Provider: pname, On: enabled}); err != nil {
-									notice(rt.DescribeError(err).Message)
-									return
+		}
+
+		// 2. Connected providers
+		if len(modelProvs) > 0 {
+			var rows []element.Node
+			for _, pr := range modelProvs {
+				prov := pr
+				pname := prov.GetName()
+				title := modelsFirstNonEmpty(prov.GetDisplayName(), pname)
+				dot := t.FGDisabled
+				if !prov.GetDisabled() {
+					if prov.GetReady() {
+						dot = t.Success
+					} else {
+						dot = t.Warning
+					}
+				}
+				var metaParts []string
+				if nAcc := len(prov.GetAccounts()); nAcc > 0 {
+					metaParts = append(metaParts, kit.Plural(nAcc, "account", "accounts"))
+				}
+				if bu := strings.TrimSpace(prov.GetBaseUrl()); bu != "" {
+					metaParts = append(metaParts, bu)
+				}
+				desc := modelsFirstNonEmpty(prov.GetStanding(), prov.GetWhy())
+				var rowActs []element.Node
+				rowActs = append(rowActs, kit.SecondaryBtn("prov-open-"+pname, "Open", style.ToneAuto, func() { setSelected("prov:" + pname) }))
+				if svcs.Providers != nil {
+					rowActs = append(rowActs, kit.SecondaryBtn("prov-cfg-"+pname, "Settings", style.ToneAuto, func() { setProvDlg(pname) }))
+					rowActs = append(rowActs, component.Switch(component.ToggleProps{
+						Field: component.Field[bool]{
+							Props: component.Props{ID: "prov-en-" + pname, Tooltip: "Enable or disable " + title},
+							Value: state.Bind(!prov.GetDisabled(), func(enabled bool) {
+								go func() {
+									bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 10*time.Second)
+									defer cancel()
+									if _, err := svcs.Providers.SetEnabled(bg, &providerv1.SetEnabledRequest{Provider: pname, On: enabled}); err != nil {
+										notice(rt.DescribeError(err).Message)
+										return
+									}
+									p.Runtime.RefreshProviders()
+									reloadProviders()
+								}()
+							}),
+						},
+					}))
+				}
+				rows = append(rows, kit.DotListRow(t, dot, title, strings.Join(metaParts, " · "), desc, rowActs...))
+			}
+			if card := kit.GroupCard(t, "Connected providers", "", nil, rows...); card != nil {
+				rightNodes = append(rightNodes, card)
+			}
+		}
+
+		// 3. Available & detected providers inline right here (never a dead EmptyState behind 3 Add buttons!)
+		configuredBySpec := map[string]*providerv1.Provider{}
+		for _, pr := range modelProvs {
+			configuredBySpec[strings.ToLower(strings.TrimSpace(pr.GetName()))] = pr
+			if sp := strings.ToLower(strings.TrimSpace(pr.GetSpec())); sp != "" {
+				configuredBySpec[sp] = pr
+			}
+		}
+		usableSpecs := 0
+		for _, sp := range data.Specs {
+			if sp.GetUsable() && !strings.EqualFold(sp.GetApiMode(), "acp") {
+				usableSpecs++
+			}
+		}
+		if usableSpecs > 0 {
+			rightNodes = append(rightNodes, component.Input(component.InputProps{
+				TextField: component.TextField{
+					Field: component.Field[string]{
+						Props: component.Props{
+							ID:    "models-spec-filter",
+							Width: style.Full,
+							OnKeyDown: func(ev *event.KeyEvent) {
+								if ev.Mod == 0 && ev.Key == event.KeyEscape && specFilter != "" {
+									ev.StopPropagation()
+									setSpecFilter("")
 								}
-								p.Runtime.RefreshProviders()
-								reloadProviders()
-							}()
-						}),
+							},
+						},
+						Value: state.Bind(specFilter, setSpecFilter),
 					},
+					Placeholder: fmt.Sprintf("Filter %s...", kit.Plural(usableSpecs, "available provider", "available providers")),
+				},
+				Prefix: "⌕ ",
+			}))
+		}
+		q := strings.ToLower(strings.TrimSpace(specFilter))
+		var detectedRows, availableRows []element.Node
+		for _, sp := range data.Specs {
+			spec := sp
+			if !spec.GetUsable() || strings.EqualFold(spec.GetApiMode(), "acp") {
+				continue
+			}
+			existing := configuredBySpec[strings.ToLower(strings.TrimSpace(spec.GetName()))]
+			if existing != nil && !spec.GetOwn() && q == "" {
+				continue // Already visible above under Connected providers.
+			}
+			title := modelsFirstNonEmpty(spec.GetDisplayName(), spec.GetName())
+			if q != "" && !strings.Contains(strings.ToLower(title+" "+spec.GetName()+" "+spec.GetDescription()+" "+strings.Join(spec.GetAliases(), " ")), q) {
+				continue
+			}
+			var rowActs []element.Node
+			specMeta := ""
+			if src := strings.TrimSpace(spec.GetDetectedSource()); src != "" {
+				specMeta = "Detected: " + src
+			}
+			if existing != nil {
+				exName := existing.GetName()
+				if specMeta != "" {
+					specMeta += " · Connected"
+				} else {
+					specMeta = "Connected"
+				}
+				rowActs = append(rowActs, kit.SecondaryBtn("spec-open-"+spec.GetName(), "Open", style.ToneAuto, func() {
+					setSelected("prov:" + exName)
 				}))
 			}
-			rows = append(rows, kit.DotListRow(t, dot, title, strings.Join(metaParts, " · "), desc, rowActs...))
+			if existing == nil || spec.GetOwn() {
+				rowActs = append(rowActs, buildAuthSplit(
+					"spec-signin-"+spec.GetName(),
+					false,
+					icebath.SignInProviderKind,
+					spec.GetName(),
+					title,
+					spec.GetSignsIn(),
+					spec.GetKeyed(),
+					spec.GetKeyEnv(),
+					spec.GetNeedsAddress(),
+					"",
+					spec.GetSignupUrl(),
+					spec.GetSkipsCredentials(),
+				))
+			}
+			row := kit.ListRow(t, title, specMeta, strings.TrimSpace(spec.GetDescription()), rowActs...)
+			if strings.TrimSpace(spec.GetDetectedSource()) != "" && existing == nil {
+				detectedRows = append(detectedRows, row)
+			} else {
+				availableRows = append(availableRows, row)
+			}
 		}
-		if card := kit.GroupCard(t, "", "", nil, rows...); card != nil {
-			rightNodes = append(rightNodes, card)
+		if len(detectedRows) > 0 {
+			if card := kit.GroupCard(t, "Detected on this machine", "Ready to connect", nil, detectedRows...); card != nil {
+				rightNodes = append(rightNodes, card)
+			}
+		}
+		if len(availableRows) > 0 {
+			availTitle := "Connect a provider"
+			if len(modelProvs) > 0 {
+				availTitle = "Add another provider"
+			}
+			if card := kit.GroupCard(t, availTitle, "", nil, availableRows...); card != nil {
+				rightNodes = append(rightNodes, card)
+			}
+		} else if q != "" {
+			rightNodes = append(rightNodes, kit.EmptyState(t, "No providers match \""+specFilter+"\"", "Press Esc or clear the filter to see all providers.", nil))
+		} else if len(modelProvs) == 0 && len(detectedRows) == 0 {
+			if data.SpecsLoading {
+				rightNodes = append(rightNodes, kit.LoadingRow(t, "Loading available providers..."))
+			} else {
+				rightNodes = append(rightNodes, kit.EmptyState(t, "No providers available yet", "Check your server connection or refresh.", nil))
+			}
 		}
 	}
 
-	// Uniform 2-level Tree rail separating Models (routing), Providers (instances + templates), Coding agents, and Local:
-	//   ⌄ Models        -> Routing
-	//   ⌄ Providers     -> Configured, Add provider, <configured model providers...>
-	//   ⌄ Coding agents -> Codex app, ACP agents, <configured ACP agents...>
-	//   ⌄ Local         -> Runtime, Catalog
-	provChildren := make([]modelsTreeNode, 0, len(modelProvs)+2)
-	provChildren = append(provChildren,
-		modelsTreeNode{Key: "providers", Label: "Configured"},
-		modelsTreeNode{Key: "templates", Label: "Add provider"},
-	)
-	for _, pr := range modelProvs {
-		pname := pr.GetName()
-		lbl := modelsFirstNonEmpty(pr.GetDisplayName(), pname)
-		if trimmed := strings.TrimSpace(strings.TrimSuffix(lbl, " ("+pname+")")); trimmed != "" {
-			lbl = trimmed
-		}
-		provChildren = append(provChildren, modelsTreeNode{Key: "prov:" + pname, Label: lbl})
-	}
-
-	agentChildren := make([]modelsTreeNode, 0, len(acpProvs)+2)
-	agentChildren = append(agentChildren,
-		modelsTreeNode{Key: "codex", Label: "Codex app"},
-		modelsTreeNode{Key: "acp", Label: "ACP agents"},
-	)
-	for _, pr := range acpProvs {
-		pname := pr.GetName()
-		lbl := modelsFirstNonEmpty(pr.GetDisplayName(), pname)
-		if trimmed := strings.TrimSpace(strings.TrimSuffix(lbl, " ("+pname+")")); trimmed != "" {
-			lbl = trimmed
-		}
-		agentChildren = append(agentChildren, modelsTreeNode{Key: "prov:" + pname, Label: lbl})
-	}
-
-	treeRoots := []modelsTreeNode{
-		{Key: "routing", Label: "Routing"},
-		{
-			Key:      "grp:providers",
-			Label:    "Providers",
-			IsFolder: true,
-			Children: provChildren,
-		},
-		{
-			Key:      "grp:agents",
-			Label:    "Coding agents",
-			IsFolder: true,
-			Children: agentChildren,
-		},
-		{
-			Key:      "grp:local",
-			Label:    "Local",
-			IsFolder: true,
-			Children: []modelsTreeNode{
-				{Key: "llamacpp", Label: "Runtime"},
-				{Key: "catalog", Label: "Catalog"},
-			},
-		},
-		{Key: "media", Label: "Media generation"},
-		{Key: "relay", Label: "API relay"},
-	}
-
-	longest := text.Width("Coding agents")
-	for _, pr := range cfgProvs {
-		lbl := modelsFirstNonEmpty(pr.GetDisplayName(), pr.GetName())
-		if w := text.Width(lbl); w > longest {
-			longest = w
-		}
-	}
-	leftCols := longest + 12
-	minLeft := 22
-	maxLeft := 28
-	if p.Viewport.W >= 130 {
-		minLeft = 30
-		maxLeft = 32
-	}
-	if leftCols < minLeft {
-		leftCols = minLeft
-	}
-	if leftCols > maxLeft {
-		leftCols = maxLeft
-	}
-
-	var compactTop, leftPane element.Node
-	if p.Viewport.W < kit.WideFrom {
-		choices := []component.Choice[string]{
-			{Item: component.Item{Label: "Models · Routing"}, Value: "routing"},
-			{Item: component.Item{Label: "Providers · Configured"}, Value: "providers"},
-			{Item: component.Item{Label: "Providers · Add provider"}, Value: "templates"},
-		}
-		for _, pr := range modelProvs {
-			lbl := modelsFirstNonEmpty(pr.GetDisplayName(), pr.GetName())
-			choices = append(choices, component.Choice[string]{
-				Item:  component.Item{Label: "Providers · " + lbl},
-				Value: "prov:" + pr.GetName(),
-			})
-		}
-		choices = append(choices,
-			component.Choice[string]{Item: component.Item{Label: "Coding agents · Codex app"}, Value: "codex"},
-			component.Choice[string]{Item: component.Item{Label: "Coding agents · ACP agents"}, Value: "acp"},
-		)
+	// Clean 4-item flat SidebarWorkbench (backed by Matrix NavRail — zero Tree, zero folders, zero dynamic prov:<name> spam).
+	activeNav := selected
+	if strings.HasPrefix(activeNav, "prov:") {
+		focusProv := strings.TrimPrefix(activeNav, "prov:")
+		activeNav = "providers"
 		for _, pr := range acpProvs {
-			lbl := modelsFirstNonEmpty(pr.GetDisplayName(), pr.GetName())
-			choices = append(choices, component.Choice[string]{
-				Item:  component.Item{Label: "Coding agents · " + lbl},
-				Value: "prov:" + pr.GetName(),
-			})
+			if pr.GetName() == focusProv {
+				activeNav = "agents"
+				break
+			}
 		}
-		choices = append(choices,
-			component.Choice[string]{Item: component.Item{Label: "Local · Runtime"}, Value: "llamacpp"},
-			component.Choice[string]{Item: component.Item{Label: "Local · Catalog"}, Value: "catalog"},
-			component.Choice[string]{Item: component.Item{Label: "Media generation"}, Value: "media"},
-			component.Choice[string]{Item: component.Item{Label: "API relay"}, Value: "relay"},
-		)
-		compactTop = component.Box(component.Props{Width: style.Full, Padding: style.Edges{Right: 1}, FlexShrink: style.Off},
-			component.Select(component.SelectProps[string]{
-				Field: component.Field[string]{
-					Props: component.Props{ID: "models-split-compact-sec", Width: style.Full},
-					Value: state.Bind(selected, setSelected),
-				},
-				Choices: component.Choices[string]{Options: choices},
-			}),
-		)
-	} else {
-		leftChildren := []element.Node{
-			component.Text("Models", style.Style{
-				FG:         t.FGHighlight,
-				Attrs:      style.Bold,
-				Padding:    style.Edges{Left: 1, Bottom: 1},
-				FlexShrink: style.Off,
-			}),
-			component.Tree(component.TreeProps[modelsTreeNode]{
-				Collection: component.Collection[modelsTreeNode]{
-					Props:    component.Props{ID: "models-tree", Label: "Models navigation", Width: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinHeight: style.Zero},
-					Items:    treeRoots,
-					ItemKey:  func(it modelsTreeNode) string { return it.Key },
-					ItemText: func(it modelsTreeNode) string { return it.Label },
-					Selected: state.Bind(selected, nil),
-					OnSelect: func(e component.Entry[modelsTreeNode]) {
-						if !e.Item.IsFolder {
-							setSelected(e.Key)
-						}
-					},
-					ScrollMargin: 1,
-				},
-				Children: func(it modelsTreeNode) []modelsTreeNode { return it.Children },
-				Leaf:     func(it modelsTreeNode) bool { return !it.IsFolder },
-				Expanded: state.Bind(expanded, setExpanded),
-				Render: func(e component.Entry[modelsTreeNode]) element.Node {
-					look := style.Style{TextWrap: style.WrapTruncate, FG: t.FGSecondary}
-					switch {
-					case e.Item.IsFolder:
-						look.Ink = style.Ink{FG: t.FG, Attrs: style.Bold}
-					case e.Key == selected:
-						look.Ink = style.Ink{FG: t.Primary, Attrs: style.Bold}
-					}
-					return component.Text(e.Item.Label, look)
-				},
-			}),
+	}
+	navItems := []kit.SegmentOption{
+		{ID: "models-nav-providers", Label: "Providers", Value: "providers"},
+		{ID: "models-nav-local", Label: "Local", Value: "local"},
+		{ID: "models-nav-agents", Label: "Bridges", Value: "agents"},
+		{ID: "models-nav-usage", Label: "Usage", Value: "usage"},
+	}
+	if len(modelProvs) > 0 {
+		navItems[0].Badge = fmt.Sprintf("%d", len(modelProvs))
+	}
+	onNavSelect := func(val string) {
+		setSelected(val)
+		if p.OnNavigate != nil {
+			switch val {
+			case "local":
+				p.OnNavigate(nav.Route{View: nav.ViewSettings, Category: nav.SettingsIntegrations, Leaf: "providers", Tab: "local", Target: "llamacpp"})
+			case "agents":
+				p.OnNavigate(nav.Route{View: nav.ViewSettings, Category: nav.SettingsIntegrations, Leaf: "providers", Tab: "bridges", Target: "acp"})
+			case "usage":
+				p.OnNavigate(nav.SettingsRoute(nav.SettingsData, "usage", "insights", ""))
+			default:
+				p.OnNavigate(nav.Route{View: nav.ViewSettings, Category: nav.SettingsIntegrations, Leaf: "providers", Tab: "providers", Target: "providers"})
+			}
 		}
-		if len(extraLeft) > 0 {
-			leftChildren = append(leftChildren, component.Col(component.Props{
-				Width:      style.Full,
-				Padding:    style.Edges{Right: 1, Bottom: 1},
-				Gap:        1,
-				FlexShrink: style.Off,
-			}, extraLeft...))
-		}
-		leftPane = component.Col(component.Props{
-			Width:     style.Full,
-			Height:    style.Full,
-			FlexGrow:  1,
-			FlexBasis: style.Zero,
-			MinWidth:  style.Zero,
-			MinHeight: style.Zero,
-			Padding:   style.Edges{Top: 1},
-		}, leftChildren...)
 	}
 
-	// Zero-remount ResponsiveWorkbench + keyed scroll body so crossing 104 cols preserves panels & dialogs,
-	// while switching sections resets scroll cleanly. Media & API relay embed seamlessly inside Models.
 	var rightBody element.Node
-	if selected == "media" || selected == "relay" {
-		rightBody = IntegrationsView(IntegrationsViewProps{
+	if selected == "usage" {
+		rightBody = ConsoleView(ConsoleViewProps{
 			Runtime:    p.Runtime,
 			Viewport:   p.Viewport,
-			InitialSec: selected,
+			InitialSec: "insights",
 			Argument:   p.Argument,
 			Target:     p.Target,
 			NavSeq:     p.NavSeq,
-			RefreshRev: p.RefreshRev,
 			Embedded:   true,
+			InlineFlow: p.InlineFlow,
 			OnNavigate: p.OnNavigate,
-			OnSignIn:   p.OnSignIn,
 			OnNotice:   p.OnNotice,
 		})
+	} else if p.InlineFlow {
+		rightBody = kit.InlineBody("models-inline-"+selected, rightNodes...)
 	} else {
 		rightBody = kit.KeyedScrollBody("models-scroll-"+selected, false, rightNodes...)
 	}
-	workbench := kit.ResponsiveWorkbench("models-split", p.Viewport, leftCols, compactTop, leftPane, rightBody)
+	var workbench element.Node
+	if p.Embedded || p.InlineFlow {
+		workbench = rightBody
+	} else {
+		workbench = kit.SidebarWorkbench(t, "models-split", p.Viewport, "Models", navItems, activeNav, onNavSelect, extraLeft, rightBody)
+	}
 
 	var overlays []element.Node
 
@@ -2647,6 +2498,9 @@ var ModelsView = component.New(func(c *state.Ctx, p ModelsViewProps) element.Nod
 	}
 
 	// Always return a consistent root Col wrapper so opening/closing overlays never remounts workbench.
+	if p.InlineFlow {
+		return component.Col(component.Props{Width: style.Full, Gap: 1, FlexShrink: style.Off}, append([]element.Node{workbench}, overlays...)...)
+	}
 	return component.Col(component.Props{Width: style.Full, FlexGrow: 1, FlexBasis: style.Zero, MinHeight: style.Zero}, append([]element.Node{workbench}, overlays...)...)
 })
 
@@ -2667,14 +2521,12 @@ func renderLocalRuntime(
 	reload func(),
 ) []element.Node {
 	svcs := p.Runtime.Services()
-	var headActs []element.Node
-	if p.OnNavigate != nil {
-		headActs = append(headActs, kit.SecondaryBtn("local-settings", "Settings", style.ToneAuto, func() {
-			p.OnNavigate(nav.Route{View: nav.ViewSettings, Section: "config", Target: "llamacpp"})
-		}))
-	}
 	nodes := []element.Node{
-		kit.SectionHead(t, "Local runtime", "Run local models on this machine", headActs...),
+		kit.SectionHead(t, "Local models", "Run and download local models on this machine"),
+	}
+	if svcs == nil {
+		nodes = append(nodes, kit.EmptyState(t, "Server not connected", "Start or connect to an Icebath server to run local models.", nil))
+		return nodes
 	}
 
 	controlServer := func(verb string) {
@@ -3223,13 +3075,7 @@ func renderModelCatalog(
 		}()
 	}
 
-	var catHeadActs []element.Node
-	if data.CatalogLoading && len(data.Catalog) > 0 {
-		catHeadActs = append(catHeadActs, component.Spinner(component.SpinnerProps{Props: component.Props{FG: t.Primary, FlexShrink: style.Off}}))
-	}
-	catHeadActs = append(catHeadActs, kit.SecondaryBtn("local-refresh", "Refresh catalog", style.ToneAuto, refreshCatalog))
 	nodes := []element.Node{
-		kit.SectionHead(t, "Model catalog", "Hardware-fit local models", catHeadActs...),
 		HubSearchPanel(HubSearchPanelProps{
 			Runtime:     p.Runtime,
 			Filter:      localFilter,
@@ -3240,24 +3086,13 @@ func renderModelCatalog(
 		}),
 	}
 
-	// Render live download/setup jobs right on Catalog too so clicking Download/Use shows immediate progress.
-	if jobs := engines.JobsPanel(engines.JobsPanelProps{
-		Runtime:       p.Runtime,
-		FilterOwner:   modelsLocalService,
-		HideWhenEmpty: true,
-		Title:         "Downloads and setup",
-		OnNotice:      p.OnNotice,
-	}); jobs != nil {
-		nodes = append(nodes, jobs)
-	}
-
 	if len(data.Catalog) == 0 {
 		if data.CatalogLoading {
-			nodes = append(nodes, kit.LoadingRow(t, "Fetching hardware-fit model catalog..."))
+			nodes = append(nodes, kit.LoadingRow(t, "Loading hardware-matched model catalog..."))
 			return nodes
 		}
-		nodes = append(nodes, kit.EmptyState(t, "No catalog entries loaded", "Refresh the catalog to browse GGUF models that fit this machine",
-			kit.PrimaryBtn("local-scan", "Refresh catalog", style.Primary, refreshCatalog),
+		nodes = append(nodes, kit.EmptyState(t, "No catalog models loaded", "Refresh the catalog to browse local models that fit this machine.",
+			kit.SecondaryBtn("local-refresh", "Refresh catalog", style.ToneAuto, refreshCatalog),
 		))
 		return nodes
 	}
@@ -3307,7 +3142,7 @@ func renderModelCatalog(
 			}
 			if f.GetDownloaded() != "" {
 				dlID := f.GetDownloaded()
-				right = append(right, kit.PrimaryBtn("local-cat-use-"+f.GetId(), "Use", style.Primary, func() {
+				right = append(right, kit.SecondaryBtn("local-cat-use-"+f.GetId(), "Use", style.Primary, func() {
 					go func() {
 						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 20*time.Second)
 						defer cancel()
@@ -3331,7 +3166,7 @@ func renderModelCatalog(
 			} else {
 				entryID := f.GetId()
 				fname := f.GetName()
-				right = append(right, kit.PrimaryBtn("local-dl-"+entryID, "Download", style.Primary, func() {
+				right = append(right, kit.SecondaryBtn("local-dl-"+entryID, "Download", style.ToneAuto, func() {
 					go func() {
 						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 15*time.Second)
 						defer cancel()
@@ -3369,7 +3204,7 @@ func renderModelCatalog(
 	}
 	if len(catRows) == 0 {
 		nodes = append(nodes, kit.EmptyState(t, "No models match \""+localFilter+"\"", "Clear the filter to see all catalog entries.", nil))
-	} else if card := kit.GroupCard(t, "Model catalog", kit.Plural(len(catRows), "model", "models"), nil, catRows...); card != nil {
+	} else if card := kit.GroupCard(t, "Downloadable models", kit.Plural(len(catRows), "model", "models"), kit.SecondaryBtn("local-refresh", "Refresh catalog", style.ToneAuto, refreshCatalog), catRows...); card != nil {
 		nodes = append(nodes, card)
 	}
 	return nodes

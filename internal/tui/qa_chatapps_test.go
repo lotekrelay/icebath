@@ -121,8 +121,11 @@ func TestQAChatApps(t *testing.T) {
 	click := func(id string) {
 		t.Helper()
 		waitFor(id, 5*time.Second, func() bool { return has(id) })
-		h.Get(utility.Query{ID: id}).ScrollIntoView(style.Center)
-		h.Advance(60 * time.Millisecond)
+		h.Act(func() { h.Get(utility.Query{ID: id}).ScrollIntoView(style.Center) })
+		h.Advance(40 * time.Millisecond)
+		if h.Get(utility.Query{ID: id}).Layout().Visible.Empty() {
+			h.Act(func() { h.Get(utility.Query{ID: id}).ScrollIntoView(style.Center) })
+		}
 		clickID(t, h, id)
 	}
 	shot := func(name string) {
@@ -302,6 +305,22 @@ func TestQAChatApps(t *testing.T) {
 		}
 	}
 	click("bot-dlg-all")
+	waitFor("newer messages settled", 25*time.Second, func() bool {
+		if !hasText("Check 19") || !hasText("Check 0") {
+			return false
+		}
+		now, err := svcs.Bots.Messages(ctx, &botsv1.MessagesRequest{Bot: "icebath", Limit: 20})
+		if err != nil || len(now.GetMessages()) < 20 {
+			return false
+		}
+		for _, m := range now.GetMessages() {
+			if m.GetEnded() == nil {
+				return false
+			}
+		}
+		return !hasText("queued") && !hasText("running") && !hasText("sending")
+	})
+	h.Advance(6 * time.Second)
 	click("bot-dlg-older")
 	waitFor("oldest message", 15*time.Second, func() bool { return has("bot-view-" + id) })
 
@@ -322,15 +341,21 @@ func TestQAChatApps(t *testing.T) {
 
 	// Open chat, then start a new session.
 	open("Bots")
+	waitFor("bots section loaded", 10*time.Second, func() bool {
+		return has("bot-open-icebath") && !hasText("Loading chat apps...") && !hasText("Loading bot roster...")
+	})
 	click("bot-open-icebath")
 	waitFor("bot dialog", 10*time.Second, func() bool { return has("bot-dlg-chat") })
 	click("bot-dlg-chat")
 	waitFor("bot session", 15*time.Second, func() bool { return runtime.ActiveSessionID() != "" })
-	waitFor("chat view", 5*time.Second, func() bool { return !has("rooms-nav-bots") })
+	waitFor("chat view", 5*time.Second, func() bool { return !has("ws-conn-chatapps") })
 	session := runtime.ActiveSessionID()
 	shot("bots_08_chat_dark.png")
 	h.Advance(6 * time.Second)
 	open("Bots")
+	waitFor("bots section loaded", 10*time.Second, func() bool {
+		return has("bot-open-icebath") && !hasText("Loading chat apps...") && !hasText("Loading bot roster...")
+	})
 	click("bot-open-icebath")
 	waitFor("new session button", 10*time.Second, func() bool { return has("bot-dlg-fresh") })
 	click("bot-dlg-fresh")

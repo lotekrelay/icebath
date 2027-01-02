@@ -253,7 +253,7 @@ var approvalEditDialog = component.New(func(c *state.Ctx, p approvalEditProps) e
 		}
 		setErrText("")
 		if p.OnConfirm != nil {
-			p.OnClose()
+			// Keep the edit dialog mounted beneath the confirmation so Cancel returns to the user's draft.
 			p.OnConfirm(&secConfirmAction{
 				ID:      "appr-change-confirm",
 				Title:   "Update allowlist rule?",
@@ -261,6 +261,7 @@ var approvalEditDialog = component.New(func(c *state.Ctx, p approvalEditProps) e
 				Label:   "Update rule",
 				Tone:    style.Danger,
 				Run: func() {
+					p.OnClose()
 					go func() {
 						bg, cancel := context.WithTimeout(p.Runtime.Ctx(), 8*time.Second)
 						defer cancel()
@@ -333,7 +334,6 @@ var approvalDenyEditDialog = component.New(func(c *state.Ctx, p approvalDenyEdit
 			p.OnClose()
 			return
 		}
-		p.OnClose()
 		if p.OnSave != nil {
 			p.OnSave(p.Pattern, next)
 		}
